@@ -1,0 +1,63 @@
+# Codemagic 编译未签名 IPA（GitHub Actions 排队时的替代编译机）
+#
+# 使用前需在 codemagic.io 用 GitHub 账号注册，并把本仓库授权给
+# Codemagic CI/CD GitHub App（Add application → GitHub → 选本仓库）。
+# 授权后 push 到 main 会自动触发，也可在 Codemagic 网页手动 Start new build。
+# 编译产物 BazhouWeather-unsigned.ipa 在该次 build 的 Artifacts 里下载，
+# 再用自己的证书签名安装。仓库里不放任何证书。
+workflows:
+  ios-unsigned-ipa:
+    name: iOS unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+      # 新 push 取消旧的排队/进行中编译，避免堆积
+      cancel_previous_builds: true
+    scripts:
+      - name: Show Xcode version
+        script: xcodebuild -version
+      # 不签名编译：签名由使用者用自己的证书完成
+      - name: Build (no code signing)
+        script: |
+          set -o pipefail
+          xcodebuild \
+            -project BazhouWeather.xcodeproj \
+            -scheme BazhouWeather \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log
+      # 确认小组件 extension 已嵌入 .app/PlugIns，缺了直接报错
+      - name: Verify widget extension embedded
+        script: |
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "App: $APP_PATH"
+          ls -R "$APP_PATH/PlugIns"
+          test -d "$APP_PATH/PlugIns/BazhouWeatherWidget.appex"
+          ls "$APP_PATH" | grep -i appicon || echo "WARN: no AppIcon files in .app"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" "$APP_PATH/Info.plist" || true
+      # 未签名 IPA 打包：Payload 文件夹里放 .app（内含 PlugIns 小组件），zip 后改名 .ipa
+      - name: Package unsigned IPA
+        script: |
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "App: $APP_PATH"
+          rm -rf Payload BazhouWeather-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r BazhouWeather-unsigned.ipa Payload
+          ls -lh BazhouWeather-unsigned.ipa
+    artifacts:
+      - BazhouWeather-unsigned.ipa
+      - build.log

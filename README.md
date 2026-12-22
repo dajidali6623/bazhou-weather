@@ -106,6 +106,19 @@ Open-Meteo 数据遵循 CC BY 4.0，App 页脚已标注来源。
 
 也可手动触发（workflow_dispatch）。
 
+## Codemagic 打包未签名 IPA（替代编译机）
+
+GitHub Actions 的 macOS runner 排队太久时，可用 Codemagic 的 Mac 编译，配置在仓库根目录 `codemagic.yaml`，流程与上面一致（不签名编译 → 校验小组件嵌入 → 打包 `BazhouWeather-unsigned.ipa`）。
+
+首次使用需注册授权（只需一次）：
+
+1. 打开 codemagic.io，用 GitHub 账号注册/登录（免费，不用绑卡；个人账号每月 500 分钟 Mac 编译额度）。
+2. Applications 页点 **Add application**，选 **GitHub**。
+3. 点 **Authorize Codemagic CI/CD** 授权，再 **Install GitHub App**：选自己的账号，仓库访问选 **Only select repositories** 并勾上本仓库，点 **Install & Authorize**。
+4. 回到 Codemagic 选本仓库，项目类型选 **iOS App**（或 Native iOS），点 **Finish: Add application**。
+
+之后 push 到 `main` 会自动编译（新 push 会取消旧的排队编译），也可在 Codemagic 网页手动 **Start new build**。编译完成后在该次 build 的 **Artifacts** 里下载 `BazhouWeather-unsigned.ipa`，再用自己的证书签名安装。Codemagic 里不需要填证书、不需要 Apple ID。
+
 ## 工程结构
 
 ```
@@ -128,6 +141,7 @@ BazhouWeatherWidget/           WidgetKit 小组件 extension
   WeatherWidgetViews.swift         小/中/锁屏视图、降雨柱状图
   Info.plist / *.entitlements      extension 声明与 App Group
 .github/workflows/build.yml    未签名 IPA 打包（含小组件嵌入校验）
+codemagic.yaml                 Codemagic 未签名 IPA 打包（替代编译机）
 ```
 
 共识合成在服务层完成（`synthesizeConsensus`），新增数据源只需让它参与中位数与距离打分，界面无需改动。
