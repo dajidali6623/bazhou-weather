@@ -590,30 +590,30 @@ struct AnimatedWeatherBackground: View {
     /// 大小/速度/转速各不相同。每层所有雪花合并成一条路径描边两次
     /// （冰蓝底 + 白芯，浅色背景上也看得清），总数克制、20fps，滚动时暂停。
     private func drawSnow(context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
-        // 远层：小雪点，慢而淡，营造纵深。
-        for index in 0..<36 {
+        // 远层：小圆点，慢而淡，营造纵深（参考图的小雪点）。
+        for index in 0..<30 {
             let seedX = Particles.unit(index, salt: 31)
             let seedY = Particles.unit(index, salt: 32)
-            let speed = 26 + Particles.unit(index, salt: 33) * 34 // pt/s
-            let radius = 1.2 + Particles.unit(index, salt: 34) * 1.5
+            let speed = 20 + Particles.unit(index, salt: 33) * 26 // pt/s
+            let radius = 1.0 + Particles.unit(index, salt: 34) * 1.4
             let travel = size.height + 40
             let y = wrap(seedY * travel + time * speed, modulus: travel) - 20
-            let sway = sin(time * (0.6 + seedX * 0.7) + seedY * 6.28) * 12
+            let sway = sin(time * (0.6 + seedX * 0.7) + seedY * 6.28) * 10
             let x = seedX * size.width + sway
             let rect = CGRect(x: x - radius, y: y - radius,
                               width: radius * 2, height: radius * 2)
             context.fill(Path(ellipseIn: rect),
-                         with: .color(Color(red: 0.62, green: 0.78, blue: 0.95)
-                             .opacity(0.80)))
+                         with: .color(Color(red: 0.68, green: 0.80, blue: 0.94)
+                             .opacity(0.55)))
         }
-        // 中层：看得清形状的六角雪花。
+        // 中层：小六角雪花，稀疏淡蓝灰。
         drawSnowflakeLayer(context: &context, size: size, time: time,
-                           count: 20, radiusRange: 5...9, speedRange: 42...78,
-                           swayAmplitude: 16, lineWidth: 1.1, alpha: 0.78, salt: 41)
-        // 近层：少数大雪花，飘得快、摆得大、略透明，像贴近镜头掠过。
+                           count: 14, radiusRange: 3.5...5.5, speedRange: 34...58,
+                           swayAmplitude: 12, lineWidth: 0.8, alpha: 0.55, salt: 41)
+        // 近层：稍大一点的小雪花，仍克制，不抢画面。
         drawSnowflakeLayer(context: &context, size: size, time: time,
-                           count: 8, radiusRange: 11...17, speedRange: 62...98,
-                           swayAmplitude: 26, lineWidth: 1.5, alpha: 0.60, salt: 61)
+                           count: 7, radiusRange: 6...8.5, speedRange: 48...72,
+                           swayAmplitude: 16, lineWidth: 1.0, alpha: 0.48, salt: 61)
     }
 
     /// 一层六角雪花：全部雪花拼进同一条 Path，一次描边画完。
@@ -646,13 +646,13 @@ struct AnimatedWeatherBackground: View {
             appendSnowflake(to: &path, center: CGPoint(x: x, y: y),
                             radius: radius, rotation: rotation)
         }
-        // 双层描边：先冰蓝粗底勾出轮廓，再白芯提亮，雪花在浅底上立得住。
+        // 双层描边：淡蓝灰底 + 白芯，轻氛围不抢字。
         context.stroke(path,
-                       with: .color(Color(red: 0.52, green: 0.70, blue: 0.92)
+                       with: .color(Color(red: 0.62, green: 0.76, blue: 0.92)
                            .opacity(alpha)),
-                       style: StrokeStyle(lineWidth: lineWidth * 1.9, lineCap: .round))
+                       style: StrokeStyle(lineWidth: lineWidth * 1.7, lineCap: .round))
         context.stroke(path,
-                       with: .color(Color.white.opacity(alpha * 0.95)),
+                       with: .color(Color.white.opacity(alpha * 0.85)),
                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
     }
 
