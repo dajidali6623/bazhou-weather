@@ -272,6 +272,11 @@ enum APIDate {
         string(date, format: "HH时", timeZone: timeZone)
     }
 
+    /// 只显示小时数字（半宽小卡迷你柱等窄位置用，避免「16时」截断）。
+    static func hourNumber(_ date: Date, timeZone: TimeZone) -> String {
+        string(date, format: "H", timeZone: timeZone)
+    }
+
     static func timeLabel(_ date: Date?, timeZone: TimeZone) -> String {
         guard let date else { return "—" }
         return string(date, format: "HH:mm", timeZone: timeZone)

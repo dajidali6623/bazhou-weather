@@ -129,6 +129,8 @@ struct Card<Content: View>: View {
     var systemImage: String? = nil
     /// 标题行右侧小字摘要（如 24 小时卡的「5°~11° · 无雨雪」）。
     var trailing: String? = nil
+    /// 半宽双卡并排时撑满同行高度，两张卡上下边缘对齐（内容靠顶，多余留白在底部）。
+    var fillsHeight: Bool = false
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -156,7 +158,9 @@ struct Card<Content: View>: View {
             }
             content
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity,
+               maxHeight: fillsHeight ? CGFloat.infinity : nil,
+               alignment: .topLeading)
         .padding(18)
         .foregroundStyle(AppTheme.ink)
         .glassCard(cornerRadius: 24)
@@ -196,7 +200,9 @@ struct DetailCell: View {
                 .minimumScaleFactor(0.85)
                 .opacity(subValue == nil ? 0 : 1)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // minHeight 定死内容区高度：副行占位 + 最小高度双保险，八个格子严格等高。
+        .frame(maxWidth: .infinity, minHeight: 88, maxHeight: .infinity,
+               alignment: .topLeading)
         .padding(14)
         .glassCard(cornerRadius: 20)
     }

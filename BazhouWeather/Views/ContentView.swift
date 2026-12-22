@@ -134,6 +134,9 @@ struct ContentView: View {
                             cardWithMenu(card, bundle: bundle, compact: true)
                             cardWithMenu(partner, bundle: bundle, compact: true)
                         }
+                        // 行高取两卡较高者，矮卡靠 fillsHeight 撑满，上下边缘对齐；
+                        // fixedSize 防止 maxHeight .infinity 在滚动容器里无限扩张。
+                        .fixedSize(horizontal: false, vertical: true)
                         .cardEntrance(index + 1, appeared: appeared)
                     } else {
                         cardWithMenu(card, bundle: bundle)
@@ -180,9 +183,9 @@ struct ContentView: View {
         case .wind:
             WindCardView(bundle: bundle, compact: compact)
         case .sun:
-            SunCardView(bundle: bundle)
+            SunCardView(bundle: bundle, compact: compact)
         case .lifeIndex:
-            LifeIndexView(bundle: bundle)
+            LifeIndexView(bundle: bundle, compact: compact)
         case .details:
             WeatherDetailsView(bundle: bundle, viewModel: viewModel)
         }

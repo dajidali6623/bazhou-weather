@@ -156,7 +156,7 @@ struct AirQualityView: View {
     var compact: Bool = false
 
     var body: some View {
-        Card(title: "空气质量", systemImage: "leaf.fill") {
+        Card(title: "空气质量", systemImage: "leaf.fill", fillsHeight: compact) {
             if let air = bundle.airQuality, air.usAQI != nil {
                 if compact {
                     compactContent(air)
@@ -304,7 +304,7 @@ struct WindCardView: View {
 
     var body: some View {
         let current = bundle.main.current
-        Card(title: "风", systemImage: "wind") {
+        Card(title: "风", systemImage: "wind", fillsHeight: compact) {
             if compact {
                 compactContent(current: current)
             } else {
@@ -352,10 +352,11 @@ struct WindCardView: View {
                                 .fill(Color.cyan.opacity(0.75))
                                 .frame(width: 10,
                                        height: barHeight(item.speed, maxSpeed: maxSpeed) * 0.62)
-                            Text(item.label)
+                            Text(item.shortLabel)
                                 .font(.system(size: 9))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -441,6 +442,8 @@ struct WindCardView: View {
     private struct WindItem: Identifiable {
         var id: String { label }
         var label: String
+        /// 半宽小卡迷你柱用短标签（「现」/小时数字），避免「16时」被截断。
+        var shortLabel: String
         var speed: Double
     }
 
@@ -455,6 +458,8 @@ struct WindCardView: View {
                   let speed = hourly.windSpeed?[safe: index] ?? nil else { return nil }
             return WindItem(
                 label: offset == 0 ? "现在" : APIDate.hourLabel(date, timeZone: bundle.timeZone),
+                shortLabel: offset == 0 ? "现"
+                    : APIDate.hourNumber(date, timeZone: bundle.timeZone),
                 speed: speed
             )
         }
@@ -474,6 +479,8 @@ struct WindCardView: View {
 /// 下方小字日出/日落时刻与白昼时长。
 struct SunCardView: View {
     var bundle: WeatherBundle
+    /// 半宽双卡并排时撑满同行高度，与生活指数等高对齐。
+    var compact: Bool = false
 
     var body: some View {
         let daily = bundle.main.daily
@@ -484,7 +491,8 @@ struct SunCardView: View {
         let now = Date()
         let isDaytime = sunrise != nil && sunset != nil && now >= sunrise! && now <= sunset!
 
-        Card(title: "日出日落", systemImage: isDaytime ? "sunset.fill" : "sunrise.fill") {
+        Card(title: "日出日落", systemImage: isDaytime ? "sunset.fill" : "sunrise.fill",
+             fillsHeight: compact) {
             if let sunrise, let sunset, sunset > sunrise {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -530,9 +538,11 @@ struct SunCardView: View {
 /// 只是日常参考文案，不作医疗判断；感冒只说风险提示与保暖建议。
 struct LifeIndexView: View {
     var bundle: WeatherBundle
+    /// 半宽双卡并排时撑满同行高度，与日出日落等高对齐。
+    var compact: Bool = false
 
     var body: some View {
-        Card(title: "生活指数", systemImage: "heart") {
+        Card(title: "生活指数", systemImage: "heart", fillsHeight: compact) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(comfortWord)
                     .font(.system(size: 38, weight: .semibold, design: .rounded))
