@@ -21,6 +21,11 @@ struct WeatherWidgetEntry: TimelineEntry {
     /// 背景场景代码：未来几小时明显降水提前切雨/雪、AQI≥200 切雾霾；
     /// nil 时背景跟随当前 weatherCode。
     var sceneCode: Int? = nil
+    /// 当前风速 km/h（中尺寸右下显示），取不到为 nil。
+    var windSpeed: Double? = nil
+    /// 今日日出/日落 "HH:mm"（中尺寸右下显示），取不到为 nil。
+    var sunrise: String? = nil
+    var sunset: String? = nil
 
     struct HourlyItem: Identifiable {
         var id: String { label }
@@ -93,7 +98,8 @@ struct WeatherWidgetEntry: TimelineEntry {
             rainHourly: (0..<12).map { offset in
                 RainItem(label: "\(12 + offset)时", precipitation: 0, probability: 10)
             },
-            usAQI: 68
+            usAQI: 68,
+            windSpeed: 6, sunrise: "07:49", sunset: "17:53"
         )
     }
 }
@@ -179,7 +185,10 @@ enum WidgetWeatherFetcher {
             hourly: hourlyItems(from: main, models: models, timeZone: timeZone),
             rainHourly: rain,
             usAQI: usAQI,
-            sceneCode: sceneCode
+            sceneCode: sceneCode,
+            windSpeed: main.current?.windSpeed,
+            sunrise: timeSuffix(main.daily?.sunrise?.first ?? nil),
+            sunset: timeSuffix(main.daily?.sunset?.first ?? nil)
         )
     }
 
@@ -236,11 +245,11 @@ enum WidgetWeatherFetcher {
             URLQueryItem(name: "longitude", value: String(place.longitude)),
             URLQueryItem(name: "timezone", value: "auto"),
             URLQueryItem(name: "forecast_days", value: "2"),
-            URLQueryItem(name: "current", value: "temperature_2m,is_day,weather_code"),
+            URLQueryItem(name: "current", value: "temperature_2m,is_day,weather_code,wind_speed_10m"),
             URLQueryItem(name: "hourly",
                          value: "temperature_2m,weather_code,is_day,precipitation,precipitation_probability"),
             URLQueryItem(name: "daily",
-                         value: "temperature_2m_max,temperature_2m_min,precipitation_probability_max")
+                         value: "temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset")
         ]
         guard let url = components?.url else { return nil }
         return try? await get(url)
@@ -277,6 +286,12 @@ enum WidgetWeatherFetcher {
         ]
         guard let url = components?.url else { return nil }
         return try? await get(url)
+    }
+
+    /// ISO 时间 "2026-12-22T07:49" 取 "07:49"。
+    private static func timeSuffix(_ iso: String?) -> String? {
+        guard let iso, let t = iso.split(separator: "T").last, t.count >= 5 else { return nil }
+        return String(t.prefix(5))
     }
 
     /// 共识中位数；这是接近共识的合成值，不是历史准确率排名。
@@ -332,12 +347,14 @@ private struct WidgetForecastResponse: Decodable {
         var temperature: Double?
         var isDay: Int?
         var weatherCode: Int?
+        var windSpeed: Double?
 
         enum CodingKeys: String, CodingKey {
             case time
             case temperature = "temperature_2m"
             case isDay = "is_day"
             case weatherCode = "weather_code"
+            case windSpeed = "wind_speed_10m"
         }
     }
 
@@ -363,11 +380,15 @@ private struct WidgetForecastResponse: Decodable {
         var temperatureMax: [Double?]?
         var temperatureMin: [Double?]?
         var precipitationProbabilityMax: [Double?]?
+        var sunrise: [String?]?
+        var sunset: [String?]?
 
         enum CodingKeys: String, CodingKey {
             case temperatureMax = "temperature_2m_max"
             case temperatureMin = "temperature_2m_min"
             case precipitationProbabilityMax = "precipitation_probability_max"
+            case sunrise
+            case sunset
         }
     }
 }
