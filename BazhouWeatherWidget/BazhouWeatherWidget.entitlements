@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- App Group：与主 App 共享当前城市。改成你自己的 App Group ID，
+	     必须与主 App entitlements、SharedPlaceStore.appGroupID 三处一致，
+	     且该 App Group 已在开发者后台注册并包含在描述文件中（见 README）。 -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.example.bazhouweather</string>
+	</array>
+</dict>
+</plist>

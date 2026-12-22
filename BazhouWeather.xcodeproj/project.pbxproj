@@ -1,0 +1,398 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		88E716C7199235658B262606 /* BazhouWeatherApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 818FA009D1D9BA0AA703A9E7 /* BazhouWeatherApp.swift */; };
+		FD2CE079088ED1D00E4BB4B2 /* Place.swift in Sources */ = {isa = PBXBuildFile; fileRef = 205E7AE5585053DC3F10619E /* Place.swift */; };
+		B950A7A17898304D379BABB3 /* WeatherModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98EAEC2C63E81C8303D578F9 /* WeatherModels.swift */; };
+		8921AC89CB285BDA089CE5F6 /* OpenMeteoService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CECC3547B48F0DAB07B747CE /* OpenMeteoService.swift */; };
+		EA5651B36A81A653F708E38D /* LocationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBF99423F195B037C0BFA2E9 /* LocationManager.swift */; };
+		0443B4224EC65287C985174C /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E53A3A533031D57A0581C829 /* KeychainStore.swift */; };
+		B1BFC805677F25B5B42A5BB2 /* AppleWeatherService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6719219A3F9EE6F8904DBEE4 /* AppleWeatherService.swift */; };
+		E5CAFE1F95075CC24B9DA935 /* WeatherViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29C00043822D697A847F2650 /* WeatherViewModel.swift */; };
+		3D4A0FEB16060150BBD7C1F9 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28D04CCB41B0CCBEE07CE479 /* ContentView.swift */; };
+		6264DDA4A119FD3299673925 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE877318D67B62436AA38F0F /* Components.swift */; };
+		21BD9E8C291968747E83ADB0 /* ModelComparisonView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87AA8000401669CFC1CDF8E6 /* ModelComparisonView.swift */; };
+		7087346A4A0AF0391AA0C9D0 /* HourlyChartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CED1827FA7AEE1D4B34073E3 /* HourlyChartView.swift */; };
+		519EC710CFA94E8B9EAA54E1 /* DailyForecastView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43E3B80FE7596B03729D50E8 /* DailyForecastView.swift */; };
+		088A2727B11BA261205E70C9 /* CitySearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DEE75B15903737A94818486 /* CitySearchView.swift */; };
+		FB78050B8882CDA321F6E500 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A376051665A25D25835DFFCC /* SettingsView.swift */; };
+		C373380D11661BA20CD0931A /* MinuteRainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DB1D779DC2B9E779297C8E6 /* MinuteRainView.swift */; };
+		6BDAB315AA364B9E47AC4D98 /* WeatherFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93D2816D1C1D0484DBF2467D /* WeatherFormatting.swift */; };
+		20DDA1EF970C365A16F71374 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7DF371221373A897261298A7 /* Assets.xcassets */; };
+		520A75BE4D964ADA88FF6E49BA50A8DF /* SharedPlaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9D794835E2D4742B1F907897C4DF388 /* SharedPlaceStore.swift */; };
+		4B892854C0AF4F07BF5A09BB4F13301B /* BazhouWeatherWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69C4A1FE133E4DD78429DFA72204394D /* BazhouWeatherWidgetBundle.swift */; };
+		AA8660ED83134A2CB495F22524EADB75 /* BazhouWeatherWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9233B7E7B9284986BEB6B87E7F235AD1 /* BazhouWeatherWidget.swift */; };
+		BB4C7CEDB4AE424ABAC5CD0838F8A42A /* WeatherWidgetProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5430FF757EB042118106E30F7D9D860E /* WeatherWidgetProvider.swift */; };
+		CAEBC838467A418F896515DCA71856FC /* WeatherWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C7D61CE425F4B50A312CE3F134CA2F5 /* WeatherWidgetViews.swift */; };
+		5FB0B884E91D43718AC33F9061ED2D15 /* Place.swift in Sources */ = {isa = PBXBuildFile; fileRef = 205E7AE5585053DC3F10619E /* Place.swift */; };
+		283A0880A1E343CFB7D065AA12A2F483 /* WeatherFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93D2816D1C1D0484DBF2467D /* WeatherFormatting.swift */; };
+		A6FCAC47E79442419B541E8E5290EBAD /* SharedPlaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9D794835E2D4742B1F907897C4DF388 /* SharedPlaceStore.swift */; };
+		0E3558ACB4834CED8100D42B24DACD46 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B07518863ECE4D48B124CC78FA13A162 /* Assets.xcassets */; };
+		AE936C3203BB4260B27320D042C0F6E9 /* BazhouWeatherWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 4152DBF2B67B4F5AB1CEF79FE5278EDE /* BazhouWeatherWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		3AB5DE4022864504B0846CB066C282E0 /* AnimatedWeatherBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = B968C9ED3E0440BB9AD9A2F8C7F429C2 /* AnimatedWeatherBackground.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		F5BF48AA40CAD7891EB709FC /* BazhouWeather.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BazhouWeather.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		818FA009D1D9BA0AA703A9E7 /* BazhouWeatherApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BazhouWeatherApp.swift; sourceTree = "<group>"; };
+		205E7AE5585053DC3F10619E /* Place.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Place.swift; sourceTree = "<group>"; };
+		98EAEC2C63E81C8303D578F9 /* WeatherModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherModels.swift; sourceTree = "<group>"; };
+		CECC3547B48F0DAB07B747CE /* OpenMeteoService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenMeteoService.swift; sourceTree = "<group>"; };
+		EBF99423F195B037C0BFA2E9 /* LocationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationManager.swift; sourceTree = "<group>"; };
+		E53A3A533031D57A0581C829 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		6719219A3F9EE6F8904DBEE4 /* AppleWeatherService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleWeatherService.swift; sourceTree = "<group>"; };
+		29C00043822D697A847F2650 /* WeatherViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherViewModel.swift; sourceTree = "<group>"; };
+		28D04CCB41B0CCBEE07CE479 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		DE877318D67B62436AA38F0F /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		87AA8000401669CFC1CDF8E6 /* ModelComparisonView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelComparisonView.swift; sourceTree = "<group>"; };
+		CED1827FA7AEE1D4B34073E3 /* HourlyChartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HourlyChartView.swift; sourceTree = "<group>"; };
+		43E3B80FE7596B03729D50E8 /* DailyForecastView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyForecastView.swift; sourceTree = "<group>"; };
+		0DEE75B15903737A94818486 /* CitySearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CitySearchView.swift; sourceTree = "<group>"; };
+		A376051665A25D25835DFFCC /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		1DB1D779DC2B9E779297C8E6 /* MinuteRainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinuteRainView.swift; sourceTree = "<group>"; };
+		93D2816D1C1D0484DBF2467D /* WeatherFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherFormatting.swift; sourceTree = "<group>"; };
+		7DF371221373A897261298A7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B40F0CAA7BEE4DB1AF56C9F9 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		8250F8227BCC59E0B9D94661 /* BazhouWeather.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BazhouWeather.entitlements; sourceTree = "<group>"; };
+		4152DBF2B67B4F5AB1CEF79FE5278EDE /* BazhouWeatherWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BazhouWeatherWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B9D794835E2D4742B1F907897C4DF388 /* SharedPlaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedPlaceStore.swift; sourceTree = "<group>"; };
+		69C4A1FE133E4DD78429DFA72204394D /* BazhouWeatherWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BazhouWeatherWidgetBundle.swift; sourceTree = "<group>"; };
+		9233B7E7B9284986BEB6B87E7F235AD1 /* BazhouWeatherWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BazhouWeatherWidget.swift; sourceTree = "<group>"; };
+		5430FF757EB042118106E30F7D9D860E /* WeatherWidgetProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherWidgetProvider.swift; sourceTree = "<group>"; };
+		1C7D61CE425F4B50A312CE3F134CA2F5 /* WeatherWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherWidgetViews.swift; sourceTree = "<group>"; };
+		B07518863ECE4D48B124CC78FA13A162 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		908E86AFDAAC4028834D09FDBC4D8436 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		35F0C45EABA94532A98A43C88B24E7BE /* BazhouWeatherWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BazhouWeatherWidget.entitlements; sourceTree = "<group>"; };
+		B968C9ED3E0440BB9AD9A2F8C7F429C2 /* AnimatedWeatherBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimatedWeatherBackground.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		956934E60556FDCE0710C957 = {
+			isa = PBXGroup;
+			children = (56A1B566039BA486F2D6DC66 /* BazhouWeather */, 448D886D38184BDC9069E4F1D7D67422 /* BazhouWeatherWidget */, CC0F68FE2D81F9614883F277 /* Products */);
+			sourceTree = "<group>";
+		};
+		56A1B566039BA486F2D6DC66 /* BazhouWeather */ = {
+			isa = PBXGroup;
+			children = (AD735352E4FE8FE0803C143C /* App */, F526AAAD9C2FEBCC950ED535 /* Models */, 190B7644C20490392A676579 /* Services */, 4BD1482202DDAAC33D4621DE /* ViewModels */, 9D627FDA59C3F7CC6A0AC4FA /* Views */, DD6657406F0FB50F2D9B7FB4 /* Utilities */, 7CC03F1FDA1649F8A51BA79036EBD5F7 /* Shared */, 7DF371221373A897261298A7 /* Assets.xcassets */, B40F0CAA7BEE4DB1AF56C9F9 /* Info.plist */, 8250F8227BCC59E0B9D94661 /* BazhouWeather.entitlements */);
+			path = BazhouWeather;
+			sourceTree = "<group>";
+		};
+		AD735352E4FE8FE0803C143C /* App */ = {
+			isa = PBXGroup;
+			children = (818FA009D1D9BA0AA703A9E7 /* BazhouWeatherApp.swift */);
+			path = App;
+			sourceTree = "<group>";
+		};
+		F526AAAD9C2FEBCC950ED535 /* Models */ = {
+			isa = PBXGroup;
+			children = (205E7AE5585053DC3F10619E /* Place.swift */, 98EAEC2C63E81C8303D578F9 /* WeatherModels.swift */);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		190B7644C20490392A676579 /* Services */ = {
+			isa = PBXGroup;
+			children = (CECC3547B48F0DAB07B747CE /* OpenMeteoService.swift */, EBF99423F195B037C0BFA2E9 /* LocationManager.swift */, E53A3A533031D57A0581C829 /* KeychainStore.swift */, 6719219A3F9EE6F8904DBEE4 /* AppleWeatherService.swift */);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		4BD1482202DDAAC33D4621DE /* ViewModels */ = {
+			isa = PBXGroup;
+			children = (29C00043822D697A847F2650 /* WeatherViewModel.swift */);
+			path = ViewModels;
+			sourceTree = "<group>";
+		};
+		9D627FDA59C3F7CC6A0AC4FA /* Views */ = {
+			isa = PBXGroup;
+			children = (28D04CCB41B0CCBEE07CE479 /* ContentView.swift */, DE877318D67B62436AA38F0F /* Components.swift */, 87AA8000401669CFC1CDF8E6 /* ModelComparisonView.swift */, CED1827FA7AEE1D4B34073E3 /* HourlyChartView.swift */, 43E3B80FE7596B03729D50E8 /* DailyForecastView.swift */, 0DEE75B15903737A94818486 /* CitySearchView.swift */, A376051665A25D25835DFFCC /* SettingsView.swift */, 1DB1D779DC2B9E779297C8E6 /* MinuteRainView.swift */, B968C9ED3E0440BB9AD9A2F8C7F429C2 /* AnimatedWeatherBackground.swift */);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		DD6657406F0FB50F2D9B7FB4 /* Utilities */ = {
+			isa = PBXGroup;
+			children = (93D2816D1C1D0484DBF2467D /* WeatherFormatting.swift */);
+			path = Utilities;
+			sourceTree = "<group>";
+		};
+		CC0F68FE2D81F9614883F277 /* Products */ = {
+			isa = PBXGroup;
+			children = (F5BF48AA40CAD7891EB709FC /* BazhouWeather.app */, 4152DBF2B67B4F5AB1CEF79FE5278EDE /* BazhouWeatherWidget.appex */);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		7CC03F1FDA1649F8A51BA79036EBD5F7 /* Shared */ = {
+			isa = PBXGroup;
+			children = (B9D794835E2D4742B1F907897C4DF388 /* SharedPlaceStore.swift */);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		448D886D38184BDC9069E4F1D7D67422 /* BazhouWeatherWidget */ = {
+			isa = PBXGroup;
+			children = (69C4A1FE133E4DD78429DFA72204394D /* BazhouWeatherWidgetBundle.swift */, 9233B7E7B9284986BEB6B87E7F235AD1 /* BazhouWeatherWidget.swift */, 5430FF757EB042118106E30F7D9D860E /* WeatherWidgetProvider.swift */, 1C7D61CE425F4B50A312CE3F134CA2F5 /* WeatherWidgetViews.swift */, B07518863ECE4D48B124CC78FA13A162 /* Assets.xcassets */, 908E86AFDAAC4028834D09FDBC4D8436 /* Info.plist */, 35F0C45EABA94532A98A43C88B24E7BE /* BazhouWeatherWidget.entitlements */);
+			path = BazhouWeatherWidget;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXContainerItemProxy section */
+		236EC5307AFE4182AC06B14DD772C00D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DE504EAABA5B4A639927F9AE5536F915;
+			remoteInfo = BazhouWeatherWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		902E32123E8340E6A70532E6519AAF25 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (AE936C3203BB4260B27320D042C0F6E9 /* BazhouWeatherWidget.appex in Embed App Extensions */);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		42A6045D00284F04BA33CC2C990C09C0 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DE504EAABA5B4A639927F9AE5536F915 /* BazhouWeatherWidget */;
+			targetProxy = 236EC5307AFE4182AC06B14DD772C00D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXNativeTarget section */
+		42AEFBAE01D2DFD981F7DA7D /* BazhouWeather */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D47D5D5D94196EECBB2C8757 /* Build configuration list for PBXNativeTarget "BazhouWeather" */;
+			buildPhases = (78B9FD9EA24CAE7E052DA17C /* Sources */, EB741EB20F8932ADC61B0107 /* Frameworks */, 966E70EE9C017A93B235DDBA /* Resources */, 902E32123E8340E6A70532E6519AAF25 /* Embed App Extensions */);
+			buildRules = ();
+			dependencies = (42A6045D00284F04BA33CC2C990C09C0 /* PBXTargetDependency */);
+			name = BazhouWeather;
+			productName = BazhouWeather;
+			productReference = F5BF48AA40CAD7891EB709FC /* BazhouWeather.app */;
+			productType = "com.apple.product-type.application";
+		};
+		DE504EAABA5B4A639927F9AE5536F915 /* BazhouWeatherWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7F762E9729F14380ABFAD2C2F0EF4475 /* Build configuration list for PBXNativeTarget "BazhouWeatherWidget" */;
+			buildPhases = (1A56E6FD900548B19A739009520CA6A6 /* Sources */, 13244F077A74453FB2D851DC2F9972D9 /* Frameworks */, 7859BE3561524A23822874164665CB40 /* Resources */);
+			buildRules = ();
+			dependencies = ();
+			name = BazhouWeatherWidget;
+			productName = BazhouWeatherWidget;
+			productReference = 4152DBF2B67B4F5AB1CEF79FE5278EDE /* BazhouWeatherWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					42AEFBAE01D2DFD981F7DA7D = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 388C81DB06DA9416BE91A80E /* Build configuration list for PBXProject "BazhouWeather" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (en, "zh-Hans", Base);
+			mainGroup = 956934E60556FDCE0710C957;
+			productRefGroup = CC0F68FE2D81F9614883F277 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (42AEFBAE01D2DFD981F7DA7D /* BazhouWeather */, DE504EAABA5B4A639927F9AE5536F915 /* BazhouWeatherWidget */);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		78B9FD9EA24CAE7E052DA17C /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (88E716C7199235658B262606 /* BazhouWeatherApp.swift in Sources */, FD2CE079088ED1D00E4BB4B2 /* Place.swift in Sources */, B950A7A17898304D379BABB3 /* WeatherModels.swift in Sources */, 8921AC89CB285BDA089CE5F6 /* OpenMeteoService.swift in Sources */, EA5651B36A81A653F708E38D /* LocationManager.swift in Sources */, 0443B4224EC65287C985174C /* KeychainStore.swift in Sources */, B1BFC805677F25B5B42A5BB2 /* AppleWeatherService.swift in Sources */, E5CAFE1F95075CC24B9DA935 /* WeatherViewModel.swift in Sources */, 3D4A0FEB16060150BBD7C1F9 /* ContentView.swift in Sources */, 6264DDA4A119FD3299673925 /* Components.swift in Sources */, 21BD9E8C291968747E83ADB0 /* ModelComparisonView.swift in Sources */, 7087346A4A0AF0391AA0C9D0 /* HourlyChartView.swift in Sources */, 519EC710CFA94E8B9EAA54E1 /* DailyForecastView.swift in Sources */, 088A2727B11BA261205E70C9 /* CitySearchView.swift in Sources */, FB78050B8882CDA321F6E500 /* SettingsView.swift in Sources */, C373380D11661BA20CD0931A /* MinuteRainView.swift in Sources */, 6BDAB315AA364B9E47AC4D98 /* WeatherFormatting.swift in Sources */, 520A75BE4D964ADA88FF6E49BA50A8DF /* SharedPlaceStore.swift in Sources */, 3AB5DE4022864504B0846CB066C282E0 /* AnimatedWeatherBackground.swift in Sources */); runOnlyForDeploymentPostprocessing = 0; };
+		1A56E6FD900548B19A739009520CA6A6 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (4B892854C0AF4F07BF5A09BB4F13301B /* BazhouWeatherWidgetBundle.swift in Sources */, AA8660ED83134A2CB495F22524EADB75 /* BazhouWeatherWidget.swift in Sources */, BB4C7CEDB4AE424ABAC5CD0838F8A42A /* WeatherWidgetProvider.swift in Sources */, CAEBC838467A418F896515DCA71856FC /* WeatherWidgetViews.swift in Sources */, 5FB0B884E91D43718AC33F9061ED2D15 /* Place.swift in Sources */, 283A0880A1E343CFB7D065AA12A2F483 /* WeatherFormatting.swift in Sources */, A6FCAC47E79442419B541E8E5290EBAD /* SharedPlaceStore.swift in Sources */); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		EB741EB20F8932ADC61B0107 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		13244F077A74453FB2D851DC2F9972D9 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXResourcesBuildPhase section */
+		966E70EE9C017A93B235DDBA /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (20DDA1EF970C365A16F71374 /* Assets.xcassets in Resources */); runOnlyForDeploymentPostprocessing = 0; };
+		7859BE3561524A23822874164665CB40 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (0E3558ACB4834CED8100D42B24DACD46 /* Assets.xcassets in Resources */); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		353031238BDA95AB9DBE82C9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		D5AC73DEAC54579C62968684 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		2FEEF58FB7BD412542244F5D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = BazhouWeather/BazhouWeather.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BazhouWeather/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.bazhouweather;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		8AA8F0445543AFFB65CB5850 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = BazhouWeather/BazhouWeather.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BazhouWeather/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.bazhouweather;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		766FE752CFC24BC893AF5081EF6B6E52 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = BazhouWeatherWidget/BazhouWeatherWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BazhouWeatherWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.bazhouweather.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		1216113C41C44E70883D9DC06594156F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = BazhouWeatherWidget/BazhouWeatherWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BazhouWeatherWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.bazhouweather.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		388C81DB06DA9416BE91A80E /* Build configuration list for PBXProject "BazhouWeather" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (353031238BDA95AB9DBE82C9 /* Debug */, D5AC73DEAC54579C62968684 /* Release */);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D47D5D5D94196EECBB2C8757 /* Build configuration list for PBXNativeTarget "BazhouWeather" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (2FEEF58FB7BD412542244F5D /* Debug */, 8AA8F0445543AFFB65CB5850 /* Release */);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7F762E9729F14380ABFAD2C2F0EF4475 /* Build configuration list for PBXNativeTarget "BazhouWeatherWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (766FE752CFC24BC893AF5081EF6B6E52 /* Debug */, 1216113C41C44E70883D9DC06594156F /* Release */);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+}

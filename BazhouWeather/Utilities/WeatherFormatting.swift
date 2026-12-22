@@ -1,0 +1,190 @@
+import Foundation
+
+/// WMO 天气代码 → 中文描述与 SF Symbol。
+enum WeatherCodeInfo {
+    static func text(_ code: Int?) -> String {
+        switch code {
+        case 0: return "晴"
+        case 1: return "大部晴朗"
+        case 2: return "多云"
+        case 3: return "阴"
+        case 45, 48: return "雾"
+        case 51, 53, 55: return "毛毛雨"
+        case 56, 57: return "冻毛毛雨"
+        case 61: return "小雨"
+        case 63: return "中雨"
+        case 65: return "大雨"
+        case 66, 67: return "冻雨"
+        case 71: return "小雪"
+        case 73: return "中雪"
+        case 75: return "大雪"
+        case 77: return "雪粒"
+        case 80: return "阵雨"
+        case 81: return "较强阵雨"
+        case 82: return "暴雨"
+        case 85, 86: return "阵雪"
+        case 95: return "雷阵雨"
+        case 96, 99: return "雷阵雨伴冰雹"
+        default: return "—"
+        }
+    }
+
+    static func symbol(_ code: Int?, isDay: Bool = true) -> String {
+        switch code {
+        case 0: return isDay ? "sun.max.fill" : "moon.stars.fill"
+        case 1: return isDay ? "sun.max.fill" : "moon.stars.fill"
+        case 2: return isDay ? "cloud.sun.fill" : "cloud.moon.fill"
+        case 3: return "cloud.fill"
+        case 45, 48: return "cloud.fog.fill"
+        case 51, 53, 55, 56, 57: return "cloud.drizzle.fill"
+        case 61, 63, 66, 67, 80, 81: return "cloud.rain.fill"
+        case 65, 82: return "cloud.heavyrain.fill"
+        case 71, 73, 75, 77, 85, 86: return "cloud.snow.fill"
+        case 95, 96, 99: return "cloud.bolt.rain.fill"
+        default: return "cloud.fill"
+        }
+    }
+}
+
+/// 彩云 skycon 代码 → 中文。
+enum CaiyunSkycon {
+    static func text(_ value: String?) -> String? {
+        switch value {
+        case "CLEAR_DAY", "CLEAR_NIGHT": return "晴"
+        case "PARTLY_CLOUDY_DAY", "PARTLY_CLOUDY_NIGHT": return "多云"
+        case "CLOUDY": return "阴"
+        case "LIGHT_RAIN": return "小雨"
+        case "MODERATE_RAIN": return "中雨"
+        case "HEAVY_RAIN": return "大雨"
+        case "STORM_RAIN": return "暴雨"
+        case "FOG": return "雾"
+        case "LIGHT_SNOW": return "小雪"
+        case "MODERATE_SNOW": return "中雪"
+        case "HEAVY_SNOW": return "大雪"
+        case "STORM_SNOW": return "暴雪"
+        case "DUST": return "浮尘"
+        case "SAND": return "沙尘"
+        case "WIND": return "大风"
+        case "HAZE": return "霾"
+        default: return value
+        }
+    }
+}
+
+enum Format {
+    /// 温度：四舍五入到整数，如 12°；nil 显示 —。
+    static func temp(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return "\(Int(value.rounded()))°"
+    }
+
+    /// 带一位小数的温度差，如 2.5°。
+    static func spread(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return String(format: "%.1f°", value)
+    }
+
+    static func percent(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return "\(Int(value.rounded()))%"
+    }
+
+    /// 风向角度 → 十六方位中文。
+    static func windDirection(_ degrees: Double?) -> String {
+        guard let degrees else { return "—" }
+        let names = ["北", "北东北", "东北", "东东北", "东", "东东南", "东南", "南东南",
+                     "南", "南西南", "西南", "西西南", "西", "西西北", "西北", "北西北"]
+        let index = Int((degrees.truncatingRemainder(dividingBy: 360) + 360 + 11.25) / 22.5) % 16
+        return names[index] + "风"
+    }
+
+    /// 风速 km/h → 蒲福风力等级（0~12 级）。
+    static func beaufortLevel(kmh: Double?) -> Int? {
+        guard let kmh else { return nil }
+        let thresholds: [Double] = [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118]
+        return thresholds.filter { kmh >= $0 }.count
+    }
+
+    static func beaufortText(kmh: Double?) -> String {
+        guard let level = beaufortLevel(kmh: kmh) else { return "—" }
+        return "\(level)级"
+    }
+
+    /// AQI 数值区间 → 等级文字。数值区间与中国 AQI 分级区间一致，
+    /// 但本 App 的数值是 US AQI 口径（见空气质量卡片注明），不等同中国监测 AQI。
+    static func aqiLevel(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        switch value {
+        case ..<51: return "优"
+        case ..<101: return "良"
+        case ..<151: return "轻度污染"
+        case ..<201: return "中度污染"
+        case ..<301: return "重度污染"
+        default: return "严重污染"
+        }
+    }
+
+    static func uvLevel(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        switch value {
+        case ..<3: return "低"
+        case ..<6: return "中等"
+        case ..<8: return "高"
+        case ..<11: return "很高"
+        default: return "极高"
+        }
+    }
+}
+
+/// Open-Meteo 返回的是当地墙钟时间字符串（如 2026-12-22T08:00），
+/// 需配合响应里的时区解析成绝对时间。
+enum APIDate {
+    static func parse(_ string: String, timeZone: TimeZone) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = string.contains("T") ? "yyyy-MM-dd'T'HH:mm" : "yyyy-MM-dd"
+        return formatter.date(from: string)
+    }
+
+    static func hourLabel(_ date: Date, timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "HH时"
+        return formatter.string(from: date)
+    }
+
+    static func timeLabel(_ date: Date?, timeZone: TimeZone) -> String {
+        guard let date else { return "—" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
+    static func weekdayLabel(_ date: Date, timeZone: TimeZone, isToday: Bool) -> String {
+        if isToday { return "今天" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "EEE"
+        return formatter.string(from: date)
+    }
+
+    static func dateLabel(_ date: Date, timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "M月d日"
+        return formatter.string(from: date)
+    }
+}
+
+extension Array {
+    /// 安全下标：越界返回 nil，避免接口数组长度不一致时崩溃。
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
+    }
+}

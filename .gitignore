@@ -1,0 +1,16 @@
+# Xcode
+xcuserdata/
+*.xcuserstate
+build/
+DerivedData/
+*.ipa
+Payload/
+
+# macOS
+.DS_Store
+
+# 切勿把证书、私钥、API Key 提交到仓库
+*.p12
+*.cer
+*.mobileprovision
+*.key
