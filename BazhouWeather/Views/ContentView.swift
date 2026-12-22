@@ -78,9 +78,11 @@ struct ContentView: View {
             .background {
                 // 动态天气背景：随场景代码与昼夜自动切换（雨/雪/雷/晴/夜/雾霾…），
                 // 未来几小时明显降水或重度污染时会提前切对应场景。
+                // 雪/雨不在这里画，改飘在卡片上方的前景层（见 loadedView overlay）。
                 AnimatedWeatherBackground(weatherCode: backgroundWeatherCode,
                                           isDay: currentIsDay,
-                                          paused: isScrolling)
+                                          paused: isScrolling,
+                                          mode: .backgroundOnly)
             }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showCitySearch) {
@@ -164,6 +166,15 @@ struct ContentView: View {
             bottomGlassBar
                 .padding(.horizontal, 26)
                 .padding(.bottom, 10)
+        }
+        // 前景降水层：雪花/雨丝全屏飘在卡片与按钮上方，不再被卡片挡住；
+        // 不挡触摸、透明度克制，滚动时与背景粒子一并暂停保帧率。
+        .overlay {
+            AnimatedWeatherBackground(weatherCode: backgroundWeatherCode,
+                                      isDay: currentIsDay,
+                                      paused: isScrolling,
+                                      mode: .precipitationOnly)
+                .allowsHitTesting(false)
         }
         // 浅色清爽版：写实天空向下淡出到浅蓝白底，统一深色文字与白卡。
         .environment(\.colorScheme, .light)

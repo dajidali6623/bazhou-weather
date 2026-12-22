@@ -7,15 +7,27 @@ import SwiftUI
 /// - 雨：雨图 + 远近两层斜雨丝，按天气代码分强度；雷雨再加闪电
 /// - 雪：多云图加冷白罩 + 三层雪花飘落（远雪点/中六角雪花/近大雪花，飘摆自转）
 ///
+/// 降水层可拆到前景（见 Mode）：雪花/雨丝飘在卡片上方才有临场感，
+/// 雾带和闪电仍留在背景，避免糊住文字。前景层不挡触摸、整体略降透明度。
+///
 /// 性能：云层/光晕/星星全部是系统动画的变换与透明度（合成器处理，零逐帧重绘），
 /// 只有雨/雪/雾粒子走 Canvas TimelineView 且数量封顶，滚动不抢帧。
 /// 系统开启「减弱动态效果」时降级为静态画面（固定时刻的一帧，不跑动画）。
 struct AnimatedWeatherBackground: View {
+    /// 绘制模式：启动页无卡片用 full；首页背景用 backgroundOnly，
+    /// 再叠一层 precipitationOnly 让雪/雨飘在卡片上方。
+    enum Mode {
+        case full
+        case backgroundOnly
+        case precipitationOnly
+    }
+
     var weatherCode: Int?
     var isDay: Bool
     /// 首页滚动中：暂停粒子 TimelineView（雨/雪/雾的逐帧 Canvas 重绘），
     /// 把帧预算全让给滚动；云层/光晕是合成器变换动画，继续跑不抢帧。
     var paused: Bool = false
+    var mode: Mode = .full
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 天空图横移偏移：用系统动画做变换（合成器处理），不再逐帧重绘整图。
@@ -28,7 +40,53 @@ struct AnimatedWeatherBackground: View {
         Scene(weatherCode: weatherCode, isDay: isDay)
     }
 
+    /// 本模式下是否需要跑粒子 TimelineView：
+    /// 背景层只画雾带/闪电，前景层只画雪/雨，避免空转逐帧重绘。
+    private var needsParticleCanvas: Bool {
+        switch mode {
+        case .full:
+            return scene.needsParticles
+        case .backgroundOnly:
+            return scene == .fog || scene == .thunder
+        case .precipitationOnly:
+            return scene.isPrecipitation
+        }
+    }
+
+    @ViewBuilder
+    private var particleCanvas: some View {
+        if reduceMotion {
+            canvas(time: 12)
+        } else {
+            TimelineView(.animation(minimumInterval: scene.frameInterval,
+                                    paused: paused)) { timeline in
+                canvas(time: timeline.date.timeIntervalSinceReferenceDate)
+            }
+        }
+    }
+
     var body: some View {
+        if mode == .precipitationOnly {
+            // 前景降水层：全屏透明覆盖，雪/雨飘在卡片与按钮上方；
+            // 不挡触摸，整体略降透明度，飘过文字时不影响阅读。
+            // 非降水场景直接透明，不跑 TimelineView 空转。
+            if needsParticleCanvas {
+                particleCanvas
+                    .opacity(scene == .snow ? 0.88 : 0.85)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            } else {
+                Color.clear
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        } else {
+            backgroundBody
+        }
+    }
+
+    private var backgroundBody: some View {
         GeometryReader { geometry in
             ZStack {
                 // 页面下半部是参考图的浅蓝白底，写实天空只占顶部并向下淡出。
@@ -55,15 +113,9 @@ struct AnimatedWeatherBackground: View {
 
                 // 粒子层只在雨/雪/雾/雷时存在；晴/多云/阴/夜不跑 TimelineView，
                 // 避免常驻 30fps 失效重绘和滚动抢帧。
-                if scene.needsParticles {
-                    if reduceMotion {
-                        canvas(time: 12)
-                    } else {
-                        TimelineView(.animation(minimumInterval: scene.frameInterval,
-                                                paused: paused)) { timeline in
-                            canvas(time: timeline.date.timeIntervalSinceReferenceDate)
-                        }
-                    }
+                // backgroundOnly 时这里只剩雾带/闪电，雪/雨在前景层画。
+                if needsParticleCanvas {
+                    particleCanvas
                 }
             }
         }
@@ -192,16 +244,28 @@ struct AnimatedWeatherBackground: View {
                 // 写实图片本身承担云层与光感，动态层保持克制、干净。
                 break
             case .fog:
-                drawFog(context: &context, size: size, time: time)
+                // 雾带只在背景：飘到卡片上方会糊住文字。
+                if mode != .precipitationOnly {
+                    drawFog(context: &context, size: size, time: time)
+                }
             case .rain(let intensity):
-                drawRain(context: &context, size: size, time: time,
-                         intensity: intensity)
+                if mode != .backgroundOnly {
+                    drawRain(context: &context, size: size, time: time,
+                             intensity: intensity)
+                }
             case .thunder:
-                drawRain(context: &context, size: size, time: time,
-                         intensity: 1.15)
-                drawLightning(context: &context, size: size, time: time)
+                // 雨丝飘在卡片上方，闪电微光留在背景，不闪到文字上。
+                if mode != .backgroundOnly {
+                    drawRain(context: &context, size: size, time: time,
+                             intensity: 1.15)
+                }
+                if mode != .precipitationOnly {
+                    drawLightning(context: &context, size: size, time: time)
+                }
             case .snow:
-                drawSnow(context: &context, size: size, time: time)
+                if mode != .backgroundOnly {
+                    drawSnow(context: &context, size: size, time: time)
+                }
             }
         }
     }
@@ -243,6 +307,14 @@ struct AnimatedWeatherBackground: View {
             switch self {
             case .fog, .rain, .thunder, .snow: return true
             case .clearDay, .cloudy, .overcast, .night: return false
+            }
+        }
+
+        /// 降水场景：雪/雨飘到卡片上方的前景层（雾不算，留在背景）。
+        var isPrecipitation: Bool {
+            switch self {
+            case .rain, .thunder, .snow: return true
+            case .clearDay, .cloudy, .overcast, .fog, .night: return false
             }
         }
 
