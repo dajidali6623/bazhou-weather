@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 动态天气背景：全屏天气场景（天空图铺满 + 场景渐变压暗），透明卡片透出背景、白字可读。
+/// 动态天气背景：参考苹果天气——写实云层集中在上半屏、下半屏深色渐变干净托住卡片。
+/// 夜：深蓝夜空 + 真实云层 + 月亮藏云后 + 稀疏星星；各天气同为苹果式写实图 + 动态层。
 /// - 所有场景：天空图缓慢缩放呼吸 + 微小横移（不整图拉动）+ 两层半透明云雾无缝飘移（远慢近快，视差）
 /// - 晴：太阳光晕呼吸；夜：星星闪烁 + 月光晕呼吸
 /// - 多云：蓝天多白云图（与晴的太阳蓝天、阴的满天灰云区分）
@@ -121,7 +122,12 @@ struct AnimatedWeatherBackground: View {
                     particleCanvas
                 }
             }
+            // 天气/昼夜切换时整幅背景交叉淡入淡出，像苹果天气换场景不跳切。
+            .id("\(scene)-\(isDay)")
+            .transition(.opacity)
         }
+        .animation(.easeInOut(duration: 0.9), value: scene)
+        .animation(.easeInOut(duration: 0.9), value: isDay)
         .ignoresSafeArea()
         .accessibilityHidden(true)
     }
@@ -146,10 +152,10 @@ struct AnimatedWeatherBackground: View {
             // 可读性压暗：顶部与底部略深，中部透亮，卡片区白字清晰。
             LinearGradient(
                 stops: [
-                    .init(color: Color.black.opacity(0.22), location: 0),
-                    .init(color: Color.black.opacity(0.10), location: 0.35),
-                    .init(color: Color.black.opacity(0.16), location: 0.75),
-                    .init(color: Color.black.opacity(0.30), location: 1)
+                    .init(color: Color.black.opacity(0.14), location: 0),
+                    .init(color: Color.black.opacity(0.04), location: 0.35),
+                    .init(color: Color.black.opacity(0.10), location: 0.75),
+                    .init(color: Color.black.opacity(0.22), location: 1)
                 ],
                 startPoint: .top, endPoint: .bottom)
         }
@@ -176,7 +182,7 @@ struct AnimatedWeatherBackground: View {
     @ViewBuilder
     private func cloudLayers(size: CGSize) -> some View {
         let style = scene.cloudStyle
-        let layerHeight = size.height * 0.55
+        let layerHeight = size.height * 0.72
         ZStack(alignment: .topLeading) {
             CloudDriftLayer(width: size.width, height: layerHeight,
                             duration: style.farDuration, color: style.farColor,
@@ -221,7 +227,7 @@ struct AnimatedWeatherBackground: View {
                 .frame(width: 140, height: 140)
                 .scaleEffect(glowPulse ? 1.10 : 0.94)
         }
-        .position(x: size.width * 0.84, y: size.height * 0.09)
+        .position(x: size.width * 0.80, y: size.height * 0.11)
         .allowsHitTesting(false)
     }
 
@@ -236,7 +242,7 @@ struct AnimatedWeatherBackground: View {
                 center: .center, startRadius: 0, endRadius: 150))
             .frame(width: 300, height: 300)
             .scaleEffect(glowPulse ? 1.12 : 0.96)
-            .position(x: size.width * 0.82, y: size.height * 0.08)
+            .position(x: size.width * 0.19, y: size.height * 0.065)
             .allowsHitTesting(false)
     }
 
@@ -357,9 +363,9 @@ struct AnimatedWeatherBackground: View {
             if !isDay {
                 switch self {
                 case .snow:
-                    return Color(red: 0.16, green: 0.26, blue: 0.46).opacity(0.34)
+                    return Color(red: 0.05, green: 0.10, blue: 0.26).opacity(0.42)
                 case .fog:
-                    return Color(red: 0.20, green: 0.24, blue: 0.34).opacity(0.36)
+                    return Color(red: 0.06, green: 0.10, blue: 0.22).opacity(0.46)
                 case .rain, .thunder, .night, .overcast:
                     break // 雨图/夜图本身已暗，走下面常规罩
                 case .clearDay, .cloudy:
@@ -368,23 +374,23 @@ struct AnimatedWeatherBackground: View {
             }
             switch self {
             case .clearDay:
-                return Color(red: 0.10, green: 0.28, blue: 0.55).opacity(0.18)
+                return Color(red: 0.10, green: 0.28, blue: 0.55).opacity(0.08)
             case .cloudy:
-                return Color(red: 0.16, green: 0.30, blue: 0.48).opacity(0.26)
+                return Color(red: 0.16, green: 0.30, blue: 0.48).opacity(0.14)
             case .overcast:
-                return Color(red: 0.24, green: 0.32, blue: 0.42).opacity(0.36)
+                return Color(red: 0.20, green: 0.28, blue: 0.40).opacity(0.22)
             case .fog:
                 // 雾/雾霾灰黄但压暗，统一白字可读。
-                return Color(red: 0.38, green: 0.36, blue: 0.28).opacity(0.48)
+                return Color(red: 0.34, green: 0.33, blue: 0.26).opacity(0.40)
             case .rain:
-                return Color(red: 0.10, green: 0.20, blue: 0.32).opacity(0.34)
+                return Color(red: 0.08, green: 0.16, blue: 0.30).opacity(0.20)
             case .thunder:
-                return Color(red: 0.06, green: 0.10, blue: 0.20).opacity(0.46)
+                return Color(red: 0.04, green: 0.07, blue: 0.18).opacity(0.38)
             case .snow:
                 // 雪景冷白蓝灰压暗成蓝灰，雪花与白字都立得住。
-                return Color(red: 0.28, green: 0.40, blue: 0.55).opacity(0.44)
+                return Color(red: 0.22, green: 0.34, blue: 0.50).opacity(0.30)
             case .night:
-                return Color(red: 0.06, green: 0.12, blue: 0.30).opacity(0.22)
+                return Color(red: 0.04, green: 0.08, blue: 0.24).opacity(0.12)
             }
         }
 
@@ -400,8 +406,8 @@ struct AnimatedWeatherBackground: View {
                     return [Color(red: 0.22, green: 0.23, blue: 0.24),
                             Color(red: 0.34, green: 0.34, blue: 0.30)]
                 default:
-                    return [Color(red: 0.05, green: 0.10, blue: 0.24),
-                            Color(red: 0.12, green: 0.22, blue: 0.42)]
+                    return [Color(red: 0.03, green: 0.06, blue: 0.18),
+                            Color(red: 0.08, green: 0.14, blue: 0.32)]
                 }
             }
             switch self {
@@ -427,8 +433,8 @@ struct AnimatedWeatherBackground: View {
                 return [Color(red: 0.36, green: 0.48, blue: 0.62),
                         Color(red: 0.58, green: 0.68, blue: 0.80)]
             case .night:
-                return [Color(red: 0.05, green: 0.10, blue: 0.24),
-                        Color(red: 0.12, green: 0.22, blue: 0.42)]
+                return [Color(red: 0.03, green: 0.06, blue: 0.18),
+                        Color(red: 0.08, green: 0.14, blue: 0.32)]
             }
         }
 
@@ -438,42 +444,42 @@ struct AnimatedWeatherBackground: View {
             switch self {
             case .clearDay:
                 return CloudStyle(farColor: .white, nearColor: .white,
-                                  farOpacity: 0.30, nearOpacity: 0.42,
+                                  farOpacity: 0.17, nearOpacity: 0.23,
                                   farDuration: 80, nearDuration: 52)
             case .cloudy:
                 return CloudStyle(farColor: .white,
                                   nearColor: Color(red: 0.94, green: 0.96, blue: 0.98),
-                                  farOpacity: 0.42, nearOpacity: 0.55,
+                                  farOpacity: 0.23, nearOpacity: 0.30,
                                   farDuration: 66, nearDuration: 42)
             case .overcast:
                 return CloudStyle(farColor: Color(red: 0.90, green: 0.93, blue: 0.96),
                                   nearColor: Color(red: 0.76, green: 0.82, blue: 0.88),
-                                  farOpacity: 0.48, nearOpacity: 0.58,
+                                  farOpacity: 0.26, nearOpacity: 0.32,
                                   farDuration: 60, nearDuration: 38)
             case .fog:
                 return CloudStyle(farColor: Color(red: 0.93, green: 0.92, blue: 0.87),
                                   nearColor: Color(red: 0.90, green: 0.89, blue: 0.84),
-                                  farOpacity: 0.36, nearOpacity: 0.46,
+                                  farOpacity: 0.20, nearOpacity: 0.25,
                                   farDuration: 74, nearDuration: 50)
             case .rain:
                 return CloudStyle(farColor: Color(red: 0.82, green: 0.88, blue: 0.94),
                                   nearColor: Color(red: 0.68, green: 0.76, blue: 0.85),
-                                  farOpacity: 0.34, nearOpacity: 0.44,
+                                  farOpacity: 0.19, nearOpacity: 0.24,
                                   farDuration: 50, nearDuration: 32)
             case .thunder:
                 return CloudStyle(farColor: Color(red: 0.74, green: 0.80, blue: 0.88),
                                   nearColor: Color(red: 0.58, green: 0.66, blue: 0.76),
-                                  farOpacity: 0.40, nearOpacity: 0.52,
+                                  farOpacity: 0.22, nearOpacity: 0.29,
                                   farDuration: 42, nearDuration: 27)
             case .snow:
                 return CloudStyle(farColor: .white,
                                   nearColor: Color(red: 0.95, green: 0.97, blue: 1.0),
-                                  farOpacity: 0.40, nearOpacity: 0.50,
+                                  farOpacity: 0.22, nearOpacity: 0.28,
                                   farDuration: 70, nearDuration: 46)
             case .night:
                 return CloudStyle(farColor: Color(red: 0.78, green: 0.85, blue: 0.98),
                                   nearColor: Color(red: 0.66, green: 0.75, blue: 0.92),
-                                  farOpacity: 0.16, nearOpacity: 0.22,
+                                  farOpacity: 0.09, nearOpacity: 0.12,
                                   farDuration: 88, nearDuration: 58)
             }
         }
@@ -884,13 +890,13 @@ private struct StarTwinkleLayer: View {
                     let seedX = Particles.unit(index, salt: seedBase)
                     let seedY = Particles.unit(index, salt: seedBase + 1)
                     let seedR = Particles.unit(index, salt: seedBase + 2)
-                    let radius = 0.9 + seedR * 1.5
+                    let radius = 0.6 + seedR * 1.1
                     let center = CGPoint(x: seedX * canvasSize.width,
-                                         y: canvasSize.height * (0.03 + seedY * 0.42))
+                                         y: canvasSize.height * (0.02 + seedY * 0.62))
                     let rect = CGRect(x: center.x - radius, y: center.y - radius,
                                       width: radius * 2, height: radius * 2)
                     context.fill(Path(ellipseIn: rect),
-                                 with: .color(Color.white.opacity(0.55 + seedR * 0.45)))
+                                 with: .color(Color.white.opacity(0.35 + seedR * 0.40)))
                 }
             }
             .frame(width: size.width, height: size.height)
