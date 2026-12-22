@@ -21,6 +21,10 @@ final class WeatherViewModel: ObservableObject {
 
     private let service = ForecastService()
     let locationManager = LocationManager()
+    /// 防重复刷新：同一地点已有请求在飞时，后续刷新直接忽略；
+    /// 切到新地点则放行，并用代次号丢弃旧地点的迟到结果。
+    private var refreshGeneration = 0
+    private var inFlightPlaceKey: String?
 
     private static let placeKey = "weather.selectedPlace"
     private static let favoritesKey = "weather.favorites"
@@ -61,14 +65,37 @@ final class WeatherViewModel: ObservableObject {
         }
     }
 
+    /// 请求被取消不是失败：下拉刷新被打断、切城市、视图消失都会取消请求，
+    /// 这类情况静默处理，绝不弹「刷新失败：已取消」。
+    private static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let urlError = error as? URLError, urlError.code == .cancelled { return true }
+        return Task.isCancelled
+    }
+
     func refresh() async {
+        let targetPlace = place
+        // 同一地点重复触发（连点、下拉+按钮并发）直接忽略，避免互相取消。
+        if inFlightPlaceKey == targetPlace.favoriteKey { return }
+        refreshGeneration += 1
+        let generation = refreshGeneration
+        inFlightPlaceKey = targetPlace.favoriteKey
         if case .loaded = state { isRefreshing = true } else { state = .loading }
-        defer { isRefreshing = false }
+        defer {
+            if generation == refreshGeneration {
+                inFlightPlaceKey = nil
+                isRefreshing = false
+            }
+        }
         do {
-            let bundle = try await service.fetchBundle(for: place)
+            let bundle = try await service.fetchBundle(for: targetPlace)
+            // 期间已切到新地点：旧结果丢弃，不覆盖新地点的界面。
+            guard generation == refreshGeneration else { return }
             state = .loaded(bundle)
             saveSnapshot(bundle)
         } catch {
+            guard generation == refreshGeneration else { return }
+            if Self.isCancellation(error) { return }
             if case .loaded = state {
                 notice = "刷新失败：\(error.localizedDescription)"
             } else {
@@ -99,6 +126,7 @@ final class WeatherViewModel: ObservableObject {
             let located = try await locationManager.currentPlace()
             await select(located)
         } catch {
+            if Self.isCancellation(error) { return }
             if fallbackNotice {
                 notice = error.localizedDescription
             }

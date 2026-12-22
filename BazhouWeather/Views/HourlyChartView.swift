@@ -12,8 +12,11 @@ private struct PrecipitationPoint: Identifiable {
 struct HourlyChartView: View {
     var bundle: WeatherBundle
     @ObservedObject var viewModel: WeatherViewModel
-    /// 手指滑动选中的小时下标；nil 时只标注当前点，松手后保留选中。
+    /// 手指按住/滑动选中的小时下标；默认 nil，只显示当前点小圆点。
     @State private var selectedIndex: Int?
+    /// 选点气泡透明度：按住时显示，松手后淡出消失，不常驻界面。
+    @State private var bubbleOpacity: Double = 0
+    @State private var hideBubbleTask: Task<Void, Never>?
 
     var body: some View {
         let points = viewModel.hourlyPoints(for: bundle)
@@ -107,7 +110,7 @@ struct HourlyChartView: View {
                 .interpolationMethod(.catmullRom)
                 .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
             }
-            // 当前点：实心圆点；未滑动选中时带「13时 7°」标注。
+            // 当前点：只显示小圆点，不带常驻标注/气泡。
             if let now = points.first {
                 PointMark(
                     x: .value("时间", now.date),
@@ -115,31 +118,25 @@ struct HourlyChartView: View {
                 )
                 .symbolSize(90)
                 .foregroundStyle(AppTheme.accent)
-                .annotation(position: .top, alignment: .leading, spacing: 4) {
-                    if selectedIndex == nil {
-                        Text("\(APIDate.hourLabel(now.date, timeZone: bundle.timeZone)) \(Format.temp(now.temperature))")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(AppTheme.ink)
-                    }
-                }
             }
             // 滑动选中：竖线 + 圆点 + 气泡（时刻/温度/天气/降水概率）。
             if let selectedIndex, points.indices.contains(selectedIndex) {
                 let point = points[selectedIndex]
                 RuleMark(x: .value("时间", point.date))
-                    .foregroundStyle(AppTheme.accent.opacity(0.45))
+                    .foregroundStyle(AppTheme.accent.opacity(0.45 * bubbleOpacity))
                     .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                 PointMark(
                     x: .value("时间", point.date),
                     y: .value("温度", point.temperature)
                 )
                 .symbolSize(140)
-                .foregroundStyle(AppTheme.accent)
+                .foregroundStyle(AppTheme.accent.opacity(bubbleOpacity))
                 .annotation(position: .top,
                             alignment: bubbleAlignment(index: selectedIndex,
                                                        count: points.count),
                             spacing: 6) {
                     selectionBubble(point)
+                        .opacity(bubbleOpacity)
                 }
             }
         }
@@ -152,18 +149,25 @@ struct HourlyChartView: View {
                         .fill(Color.clear)
                         .contentShape(Rectangle())
                         .simultaneousGesture(
-                            DragGesture(minimumDistance: 8)
+                            DragGesture(minimumDistance: 4)
                                 .onChanged { value in
-                                    // 横向位移占优才算选小时，避免与纵向滚动打架。
+                                    // 纵向位移占优是滚页面，不选小时也不弹气泡。
                                     guard abs(value.translation.width)
-                                            > abs(value.translation.height) else { return }
+                                            >= abs(value.translation.height) else { return }
+                                    showBubble()
                                     updateSelection(at: value.location, proxy: proxy,
                                                     geometry: geometry, points: points)
                                 }
+                                .onEnded { _ in
+                                    // 松手后短暂停留再淡出，不常驻。
+                                    scheduleHideBubble(after: 0.9)
+                                }
                         )
                         .onTapGesture { location in
+                            showBubble()
                             updateSelection(at: location, proxy: proxy,
                                             geometry: geometry, points: points)
+                            scheduleHideBubble(after: 1.6)
                         }
                     if let plotFrame = proxy.plotFrame {
                         let frame = geometry[plotFrame]
@@ -217,6 +221,28 @@ struct HourlyChartView: View {
             }
         }
         .frame(height: 216)
+    }
+
+    /// 按住/滑动时显示气泡（取消待执行的淡出）。
+    private func showBubble() {
+        hideBubbleTask?.cancel()
+        hideBubbleTask = nil
+        if bubbleOpacity < 1 {
+            withAnimation(.easeOut(duration: 0.15)) { bubbleOpacity = 1 }
+        }
+    }
+
+    /// 松手后延迟淡出气泡并清除选中，界面回到只有当前点。
+    private func scheduleHideBubble(after delay: Double) {
+        hideBubbleTask?.cancel()
+        hideBubbleTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.35)) { bubbleOpacity = 0 }
+            try? await Task.sleep(for: .seconds(0.4))
+            guard !Task.isCancelled else { return }
+            selectedIndex = nil
+        }
     }
 
     /// 把手指位置换算成最近的小时点并选中。
