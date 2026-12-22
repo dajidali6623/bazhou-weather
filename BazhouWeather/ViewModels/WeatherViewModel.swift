@@ -157,7 +157,7 @@ final class WeatherViewModel: ObservableObject {
         guard let hourly = bundle.main.hourly,
               let currentTime = bundle.main.current?.time else { return [] }
         let startIndex = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
-        return (0..<24).compactMap { offset in
+        return (0..<24).compactMap { offset -> HourlyPoint? in
             let index = startIndex + offset
             guard let timeKey = hourly.time[safe: index],
                   let date = APIDate.parse(timeKey, timeZone: bundle.timeZone),
@@ -175,7 +175,7 @@ final class WeatherViewModel: ObservableObject {
         guard let hourly = bundle.main.hourly,
               let currentTime = bundle.main.current?.time else { return [] }
         let startIndex = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
-        return (0..<24).compactMap { offset in
+        return (0..<24).compactMap { offset -> (date: Date, probability: Double)? in
             let index = startIndex + offset
             guard let timeKey = hourly.time[safe: index],
                   let date = APIDate.parse(timeKey, timeZone: bundle.timeZone),
@@ -191,7 +191,7 @@ final class WeatherViewModel: ObservableObject {
         guard let hourly = bundle.main.hourly,
               let currentTime = bundle.main.current?.time else { return nil }
         let startIndex = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
-        let hours: [RainOutlook.Hour] = (0..<12).compactMap { offset in
+        let hours: [RainOutlook.Hour] = (0..<12).compactMap { offset -> RainOutlook.Hour? in
             let index = startIndex + offset
             guard let timeKey = hourly.time[safe: index],
                   let date = APIDate.parse(timeKey, timeZone: bundle.timeZone)

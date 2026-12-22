@@ -341,7 +341,7 @@ struct WindCardView: View {
         guard let hourly = bundle.main.hourly,
               let currentTime = bundle.main.current?.time else { return [] }
         let start = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
-        return (0..<8).compactMap { offset in
+        return (0..<8).compactMap { offset -> WindItem? in
             let index = start + offset
             guard let timeKey = hourly.time[safe: index],
                   let date = APIDate.parse(timeKey, timeZone: bundle.timeZone),

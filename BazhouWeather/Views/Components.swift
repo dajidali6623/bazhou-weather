@@ -34,7 +34,7 @@ extension View {
 /// 液态玻璃材质：半透明模糊 + 边缘高光，让背景天空透过来。
 /// iOS 26+ 用系统 glassEffect；低版本用 material + 白色半透明底 +
 /// 顶部亮边渐变描边模拟，最低系统版本保持 iOS 17。
-struct LiquidGlass<S: Shape>: ViewModifier {
+struct LiquidGlass<S: InsettableShape>: ViewModifier {
     var shape: S
     /// 是否可交互（按钮）：iOS 26 玻璃带弹性反馈，低版本靠 GlassButtonStyle。
     var interactive: Bool = false

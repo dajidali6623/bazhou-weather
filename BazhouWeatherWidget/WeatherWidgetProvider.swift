@@ -166,7 +166,7 @@ enum WidgetWeatherFetcher {
         guard let hourly = response.hourly,
               let currentTime = response.current?.time else { return [] }
         let start = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
-        return (0..<5).compactMap { offset in
+        return (0..<5).compactMap { offset -> WeatherWidgetEntry.HourlyItem? in
             let index = start + offset
             guard let timeKey = hourly.time[safe: index],
                   let date = APIDate.parse(timeKey, timeZone: timeZone) else { return nil }
@@ -188,7 +188,7 @@ enum WidgetWeatherFetcher {
         guard let hourly = response.hourly,
               let currentTime = response.current?.time else { return [] }
         let start = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
-        return (0..<12).compactMap { offset in
+        return (0..<12).compactMap { offset -> WeatherWidgetEntry.RainItem? in
             let index = start + offset
             guard let timeKey = hourly.time[safe: index],
                   let date = APIDate.parse(timeKey, timeZone: timeZone) else { return nil }
