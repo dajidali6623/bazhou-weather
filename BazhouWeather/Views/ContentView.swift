@@ -25,6 +25,22 @@ struct ContentView: View {
         return viewModel.cachedSnapshot?.weatherCode
     }
 
+    /// 背景场景代码：未来几小时明显降水提前切雨/雪，AQI 重度污染切雾霾，
+    /// 其余跟随当前状况（见 WeatherSceneResolver）。
+    private var backgroundWeatherCode: Int? {
+        guard case .loaded(let bundle) = viewModel.state else {
+            return currentWeatherCode
+        }
+        let upcoming = Array(viewModel.hourlyPoints(for: bundle).dropFirst())
+        let probabilities = Array(viewModel.hourlyPrecipitation(for: bundle).dropFirst())
+        return WeatherSceneResolver.effectiveCode(
+            currentCode: bundle.main.current?.weatherCode,
+            upcomingCodes: upcoming.map(\.weatherCode),
+            upcomingProbabilities: probabilities.map { Optional($0.probability) },
+            upcomingTemperatures: upcoming.map { Optional($0.temperature) },
+            usAQI: bundle.airQuality?.usAQI)
+    }
+
     private var currentIsDay: Bool {
         if case .loaded(let bundle) = viewModel.state {
             return (bundle.main.current?.isDay ?? 1) == 1
@@ -56,8 +72,9 @@ struct ContentView: View {
                 }
             }
             .background {
-                // 动态天气背景：随当前天气代码与昼夜自动切换（雨/雪/雷/晴/夜…）。
-                AnimatedWeatherBackground(weatherCode: currentWeatherCode,
+                // 动态天气背景：随场景代码与昼夜自动切换（雨/雪/雷/晴/夜/雾霾…），
+                // 未来几小时明显降水或重度污染时会提前切对应场景。
+                AnimatedWeatherBackground(weatherCode: backgroundWeatherCode,
                                           isDay: currentIsDay)
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -127,14 +144,14 @@ struct ContentView: View {
             .padding(.horizontal, 18)
             .padding(.top, 10)
             // 底部留白给悬浮玻璃按钮栏，最后一张卡不被遮挡。
-            .padding(.bottom, 112)
+            .padding(.bottom, 92)
         }
         .refreshable { await viewModel.refresh() }
         // 底部悬浮玻璃功能按钮（参考苹果天气）：左城市、中间定位、右设置。
         .overlay(alignment: .bottom) {
             bottomGlassBar
                 .padding(.horizontal, 26)
-                .padding(.bottom, 14)
+                .padding(.bottom, 10)
         }
         // 浅色清爽版：写实天空向下淡出到浅蓝白底，统一深色文字与白卡。
         .environment(\.colorScheme, .light)
@@ -242,17 +259,17 @@ struct ContentView: View {
             Button {
                 Task { await viewModel.locate() }
             } label: {
-                HStack(spacing: 9) {
+                HStack(spacing: 8) {
                     Image(systemName: viewModel.place.isCurrentLocation
                           ? "location.fill" : "location")
-                        .font(.system(size: 19, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                     Circle()
                         .fill(viewModel.place.isCurrentLocation
                               ? AppTheme.accent : AppTheme.tertiaryInk.opacity(0.55))
-                        .frame(width: 9, height: 9)
+                        .frame(width: 8, height: 8)
                 }
                 .foregroundStyle(AppTheme.ink)
-                .frame(width: 104, height: 56)
+                .frame(width: 92, height: 52)
                 .glassCapsule(interactive: true)
             }
             .buttonStyle(GlassButtonStyle())
@@ -268,9 +285,9 @@ struct ContentView: View {
                                     action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(AppTheme.ink)
-                .frame(width: 56, height: 56)
+                .frame(width: 52, height: 52)
                 .glassCircle(interactive: true)
         }
         .buttonStyle(GlassButtonStyle())
@@ -326,9 +343,20 @@ struct ContentView: View {
                 Text(condition)
                     .font(.title2.weight(.semibold))
                 if let aqi = bundle.airQuality?.usAQI {
-                    Text("AQI \(Int(aqi.rounded())) \(Format.aqiLevel(aqi))")
+                    // 标清口径：US AQI 模型估算，不等同当地发布的中国 AQI。
+                    Text("US AQI \(Int(aqi.rounded())) \(Format.aqiLevel(aqi))")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(AppTheme.secondaryInk)
+                    if aqi >= 200 {
+                        // 重度污染时背景已切雾霾场景，头部同步提示。
+                        Text("雾霾")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color(red: 0.72, green: 0.52, blue: 0.28)
+                                .opacity(0.9), in: Capsule())
+                    }
                 }
             }
             .foregroundStyle(AppTheme.ink)
@@ -367,7 +395,7 @@ struct ContentView: View {
         }
         guard let change else {
             if let rain = viewModel.rainOutlook(for: bundle), rain.expectsRain {
-                return "未来 12 小时留意降雨，其余时间\(currentCategory)"
+                return "未来 12 小时留意\(rain.kindText)，其余时间\(currentCategory)"
             }
             return "未来 24 小时以\(currentCategory)为主，基本无雨雪"
         }
@@ -408,7 +436,7 @@ struct ContentView: View {
             parts.append("空气\(Format.aqiLevel(aqi))")
         }
         if let rain = viewModel.rainOutlook(for: bundle), rain.expectsRain {
-            parts.append("未来 12 小时留意降雨")
+            parts.append("未来 12 小时留意\(rain.kindText)")
         } else if let probability = bundle.main.daily?.precipitationProbabilityMax?[safe: 0] ?? nil,
                   probability < 20 {
             parts.append("今天基本不下雨")

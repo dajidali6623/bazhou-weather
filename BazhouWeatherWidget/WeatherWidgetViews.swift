@@ -73,7 +73,7 @@ struct WidgetWeatherBackground: View {
     var entry: WeatherWidgetEntry
 
     private var scene: WidgetScene {
-        WidgetScene(code: entry.weatherCode, isDay: entry.isDay)
+        WidgetScene(code: entry.sceneCode ?? entry.weatherCode, isDay: entry.isDay)
     }
 
     var body: some View {
@@ -220,19 +220,19 @@ struct SmallWidgetView: View {
     var entry: WeatherWidgetEntry
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(entry.placeName)
-                .font(.title3.weight(.semibold))
+                .font(.headline.weight(.semibold))
                 .lineLimit(1)
             Spacer(minLength: 0)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 30)
+                WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 26)
                 Text(Format.temp(entry.temperature))
-                    .font(.system(size: 46, weight: .semibold))
+                    .font(.system(size: 40, weight: .semibold))
             }
             if let hint = entry.nextRainHint {
                 // 未来 12 小时有明显降水时，优先提示降雨时段。
-                Label(hint, systemImage: "cloud.rain.fill")
+                Label(hint, systemImage: entry.isSnow ? "cloud.snow.fill" : "cloud.rain.fill")
                     .font(.footnote.weight(.semibold))
                     .lineLimit(1)
             } else {
@@ -242,6 +242,8 @@ struct SmallWidgetView: View {
             Text("最高 \(Format.temp(entry.high))  最低 \(Format.temp(entry.low))")
                 .font(.footnote.weight(.semibold))
                 .opacity(0.95)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -254,31 +256,32 @@ struct MediumWidgetView: View {
     var entry: WeatherWidgetEntry
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(entry.placeName)
-                        .font(.title3.weight(.semibold))
+                        .font(.headline.weight(.semibold))
                         .lineLimit(1)
                     Text(Format.temp(entry.temperature))
-                        .font(.system(size: 44, weight: .semibold))
+                        .font(.system(size: 36, weight: .semibold))
                     Text("\(WeatherCodeInfo.text(entry.weatherCode))  最高 \(Format.temp(entry.high))  最低 \(Format.temp(entry.low))")
                         .font(.footnote.weight(.semibold))
                         .opacity(0.97)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 5) {
-                    WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 34)
+                VStack(alignment: .trailing, spacing: 3) {
+                    WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 28)
                     if let probability = entry.precipitationProbability {
-                        Label("降雨 \(Format.percent(probability))",
-                              systemImage: "cloud.rain.fill")
+                        Label("\(entry.precipitationKindText) \(Format.percent(probability))",
+                              systemImage: entry.isSnow ? "cloud.snow.fill" : "cloud.rain.fill")
                             .font(.footnote.weight(.semibold))
                             .lineLimit(1)
                     }
                     if let aqi = entry.usAQI {
                         // 空气质量简要：US AQI 数值 + 等级（模型估算，口径见主 App）。
-                        Label("空气质量 \(Int(aqi.rounded())) · \(Format.aqiLevel(aqi))",
+                        Label("空气 \(Int(aqi.rounded())) · \(Format.aqiLevel(aqi))",
                               systemImage: "leaf.fill")
                             .font(.footnote.weight(.semibold))
                             .lineLimit(1)
@@ -289,18 +292,18 @@ struct MediumWidgetView: View {
             Divider().overlay(Color.white.opacity(0.45))
             if entry.hasRainInNext12Hours {
                 // 未来 12 小时有明显降水：逐小时降雨柱状图。
-                RainChartView(items: entry.rainHourly)
+                RainChartView(items: entry.rainHourly, isSnow: entry.isSnow)
             } else if !entry.hourly.isEmpty {
                 // 无雨：未来几小时温度/图标走势。
                 HStack(spacing: 0) {
                     ForEach(entry.hourly) { item in
-                        VStack(spacing: 3) {
+                        VStack(spacing: 2) {
                             Text(item.label)
-                                .font(.caption.weight(.semibold))
+                                .font(.caption2.weight(.semibold))
                                 .opacity(0.95)
-                            WeatherIcon(code: item.weatherCode, isDay: item.isDay, size: 24)
+                            WeatherIcon(code: item.weatherCode, isDay: item.isDay, size: 20)
                             Text(Format.temp(item.temperature))
-                                .font(.callout.weight(.bold))
+                                .font(.subheadline.weight(.bold))
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -318,16 +321,17 @@ struct MediumWidgetView: View {
 /// 底部时间刻度 + 强度图例。数据是逐小时预报，不是分钟级雷达实况。
 struct RainChartView: View {
     var items: [WeatherWidgetEntry.RainItem]
+    var isSnow: Bool = false
 
-    private let maxBarHeight: CGFloat = 28
+    private let maxBarHeight: CGFloat = 22
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
-                Image(systemName: "cloud.rain.fill")
+                Image(systemName: isSnow ? "cloud.snow.fill" : "cloud.rain.fill")
                     .font(.footnote.weight(.semibold))
                 Text(rainPeriodText)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.footnote.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let maxProbability = items.compactMap(\.probability).max() {
@@ -356,9 +360,9 @@ struct RainChartView: View {
             }
             .frame(height: maxBarHeight + 15, alignment: .bottom)
             HStack(spacing: 9) {
-                legendDot(color: Color(red: 0.55, green: 0.86, blue: 0.80), text: "微雨")
-                legendDot(color: Color(red: 0.40, green: 0.78, blue: 0.88), text: "小雨")
-                legendDot(color: Color(red: 0.45, green: 0.70, blue: 1.0), text: "中到大雨")
+                legendDot(color: Color(red: 0.55, green: 0.86, blue: 0.80), text: isSnow ? "微雪" : "微雨")
+                legendDot(color: Color(red: 0.40, green: 0.78, blue: 0.88), text: isSnow ? "小雪" : "小雨")
+                legendDot(color: Color(red: 0.45, green: 0.70, blue: 1.0), text: isSnow ? "中到大雪" : "中到大雨")
                 Spacer(minLength: 0)
                 Text("逐小时降水")
                     .font(.system(size: 9, weight: .semibold))
@@ -408,9 +412,9 @@ struct RainChartView: View {
             return "未来 12 小时逐小时降水"
         }
         if first.label == last.label {
-            return "\(first.label)有雨"
+            return "\(first.label)有\(isSnow ? "雪" : "雨")"
         }
-        return "\(first.label)–\(last.label)有雨"
+        return "\(first.label)–\(last.label)有\(isSnow ? "雪" : "雨")"
     }
 }
 
@@ -455,7 +459,7 @@ struct RectangularWidgetView: View {
         var parts = [WeatherCodeInfo.text(entry.weatherCode),
                      "最高 \(Format.temp(entry.high)) 最低 \(Format.temp(entry.low))"]
         if let probability = entry.precipitationProbability {
-            parts.append("降雨 \(Format.percent(probability))")
+            parts.append("\(entry.precipitationKindText) \(Format.percent(probability))")
         }
         return parts.joined(separator: " · ")
     }

@@ -12,12 +12,16 @@ struct SmartForecastView: View {
             let high = daily?.temperatureMax?[safe: 0] ?? nil
             let rain = daily?.precipitationProbabilityMax?[safe: 0] ?? nil
 
-            HStack(alignment: .center, spacing: 12) {
-                WeatherIcon(code: daily?.weatherCode?[safe: 0] ?? nil, size: 34)
-                Text("\(Format.temp(low)) ~ \(Format.temp(high))")
-                    .font(.system(size: 38, weight: .semibold))
+            HStack(alignment: .center, spacing: 10) {
+                WeatherIcon(code: daily?.weatherCode?[safe: 0] ?? nil, size: 30)
+                // 温度区间必须一行显示：负温组合（如 -16°~-8°）自动缩字号不折行。
+                Text("\(Format.temp(low))~\(Format.temp(high))")
+                    .font(.system(size: 34, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(AppTheme.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+                    .layoutPriority(1)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("今日温度区间")
                         .font(.caption)
@@ -25,6 +29,8 @@ struct SmartForecastView: View {
                     Text(rainText(rain))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(AppTheme.accent)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 0)
             }

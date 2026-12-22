@@ -195,6 +195,8 @@ struct HourlyPoint: Identifiable {
     var temperature: Double
     var weatherCode: Int?
     var isDay: Bool = true
+    /// 该小时降水概率（%），曲线滑动气泡展示；无数据为 nil。
+    var precipitationProbability: Double?
 }
 
 /// 共识选择结果说明：只用于生成一句可信度提示，不在界面列数据源明细。
@@ -255,19 +257,31 @@ struct AirQualityCurrent: Decodable {
     }
 }
 
-/// 未来 12 小时降雨提示（Open-Meteo 逐小时降水概率/降水量）。
+/// 未来 12 小时降水提示（Open-Meteo 逐小时降水概率/降水量）。
 struct RainOutlook {
     struct Hour: Identifiable {
         var id: Date { date }
         var date: Date
         var probability: Double   // %
         var amount: Double        // mm
+        var weatherCode: Int?     // 区分降雨/降雪文案
     }
     var hours: [Hour]
     var summary: String
     var expectsRain: Bool {
         hours.contains { $0.probability >= 30 || $0.amount > 0 }
     }
+    /// 明显降水小时以雪代码为主时按降雪表述（如乌鲁木齐下雪不说降雨）。
+    var isSnow: Bool {
+        let wet = hours.filter { $0.probability >= 30 || $0.amount > 0 }
+        guard !wet.isEmpty else { return false }
+        let snowCount = wet.filter {
+            WeatherSceneResolver.snowCodes.contains($0.weatherCode ?? -1)
+        }.count
+        return snowCount * 2 >= wet.count
+    }
+    /// 「降雨」或「降雪」，供各处文案统一使用。
+    var kindText: String { isSnow ? "降雪" : "降雨" }
 }
 
 /// 启动页缓存快照：上次成功拉取的实时天气摘要，启动时立即呈现，

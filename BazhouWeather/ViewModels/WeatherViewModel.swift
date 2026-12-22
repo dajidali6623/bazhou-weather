@@ -170,7 +170,9 @@ final class WeatherViewModel: ObservableObject {
             return HourlyPoint(series: "智能预报", color: AppTheme.accent,
                                date: date, temperature: temp,
                                weatherCode: hourly.weatherCode?[safe: index] ?? nil,
-                               isDay: (hourly.isDay?[safe: index] ?? 1) == 1)
+                               isDay: (hourly.isDay?[safe: index] ?? 1) == 1,
+                               precipitationProbability:
+                                   hourly.precipitationProbability?[safe: index] ?? nil)
         }
     }
 
@@ -203,18 +205,25 @@ final class WeatherViewModel: ObservableObject {
             return RainOutlook.Hour(
                 date: date,
                 probability: (hourly.precipitationProbability?[safe: index] ?? nil) ?? 0,
-                amount: (hourly.precipitation?[safe: index] ?? nil) ?? 0
+                amount: (hourly.precipitation?[safe: index] ?? nil) ?? 0,
+                weatherCode: hourly.weatherCode?[safe: index] ?? nil
             )
         }
         guard !hours.isEmpty else { return nil }
+        // 文案区分降雨/降雪：明显降水以雪代码为主时说「开始降雪」。
+        let wet = hours.filter { $0.probability >= 30 || $0.amount > 0 }
+        let snowCount = wet.filter {
+            WeatherSceneResolver.snowCodes.contains($0.weatherCode ?? -1)
+        }.count
+        let kind = !wet.isEmpty && snowCount * 2 >= wet.count ? "降雪" : "降雨"
         let summary: String
-        if let first = hours.first(where: { $0.probability >= 30 || $0.amount > 0 }) {
+        if let first = wet.first {
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "zh_CN")
             formatter.timeZone = bundle.timeZone
             formatter.dateFormat = "HH时"
             let maxProbability = hours.map(\.probability).max() ?? 0
-            summary = "预计 \(formatter.string(from: first.date))前后开始降雨，最高概率 \(Format.percent(maxProbability))。"
+            summary = "预计 \(formatter.string(from: first.date))前后开始\(kind)，最高概率 \(Format.percent(maxProbability))。"
         } else {
             summary = "未来 12 小时预计无明显降雨。"
         }

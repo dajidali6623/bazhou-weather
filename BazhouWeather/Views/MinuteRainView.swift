@@ -9,7 +9,7 @@ struct MinuteRainView: View {
     private let maxBarHeight: CGFloat = 86
 
     var body: some View {
-        Card(title: "逐小时降水", systemImage: "cloud.rain.fill") {
+        Card(title: "逐小时降水", systemImage: outlook.isSnow ? "cloud.snow.fill" : "cloud.rain.fill") {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(outlook.summary)
                     .font(.subheadline.weight(.medium))
@@ -49,9 +49,9 @@ struct MinuteRainView: View {
             .padding(.top, 4)
 
             HStack(spacing: 14) {
-                legendDot(color: Color(red: 0.55, green: 0.82, blue: 0.78), text: "微雨")
-                legendDot(color: Color(red: 0.35, green: 0.72, blue: 0.78), text: "小雨")
-                legendDot(color: Color(red: 0.20, green: 0.52, blue: 0.82), text: "中到大雨")
+                legendDot(color: Color(red: 0.55, green: 0.82, blue: 0.78), text: outlook.isSnow ? "微雪" : "微雨")
+                legendDot(color: Color(red: 0.35, green: 0.72, blue: 0.78), text: outlook.isSnow ? "小雪" : "小雨")
+                legendDot(color: Color(red: 0.20, green: 0.52, blue: 0.82), text: outlook.isSnow ? "中到大雪" : "中到大雨")
                 Spacer(minLength: 0)
                 Text("逐小时预报")
                     .font(.caption2)

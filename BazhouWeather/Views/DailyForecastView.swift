@@ -202,7 +202,9 @@ struct AirQualityView: View {
             // CO 接口单位 µg/m³，国内习惯用 mg/m³，换算后展示。
             pollutant("一氧化碳", air.carbonMonoxide.map { $0 / 1000 }, unit: "mg/m³", decimals: 2)
         }
-        Text("数据源：Open-Meteo 空气质量模型估算，非监测站实测；US AQI 与中国 AQI 口径不同，数值不可直接等同当地发布的 AQI。")
+        Text(aqi >= 200
+             ? "数据源：Open-Meteo 空气质量模型估算（US AQI 口径），非监测站实测；模型数值偏高时可能高于当地发布值，出行防护请以当地气象/环保部门发布为准。"
+             : "数据源：Open-Meteo 空气质量模型估算，非监测站实测；US AQI 与中国 AQI 口径不同，数值不可直接等同当地发布的 AQI。")
             .font(.caption)
             .foregroundStyle(.secondary)
     }

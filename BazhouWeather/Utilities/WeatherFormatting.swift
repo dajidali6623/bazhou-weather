@@ -47,6 +47,58 @@ enum WeatherCodeInfo {
     }
 }
 
+/// 背景场景判定（主 App 与小组件共用）：背景不只看当前状况，
+/// 未来几小时预报明显降水时提前切雨/雪场景，AQI 重度污染时切雾霾场景。
+/// 优先级：当前降水/雾 > 未来 6 小时明显降水 > 雾霾（US AQI ≥ 200）> 当前状况。
+enum WeatherSceneResolver {
+    static let rainCodes: Set<Int> = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67,
+                                       80, 81, 82, 95, 96, 99]
+    static let snowCodes: Set<Int> = [71, 73, 75, 77, 85, 86]
+
+    static func isPrecipitation(_ code: Int?) -> Bool {
+        guard let code else { return false }
+        return rainCodes.contains(code) || snowCodes.contains(code)
+    }
+
+    /// - Parameters:
+    ///   - currentCode: 当前天气代码。
+    ///   - upcomingCodes: 未来逐小时天气代码（不含当前小时，取前 6 小时判定）。
+    ///   - upcomingProbabilities: 对应小时降水概率（%），可空。
+    ///   - upcomingTemperatures: 对应小时温度（℃），概率很高但代码非降水时
+    ///     用来区分雨/雪（≤1℃ 按雪）。
+    ///   - usAQI: US AQI（模型估算）；≥200 视为重度污染切雾霾背景。
+    /// - Returns: 背景应使用的天气代码。
+    static func effectiveCode(currentCode: Int?,
+                              upcomingCodes: [Int?] = [],
+                              upcomingProbabilities: [Double?] = [],
+                              upcomingTemperatures: [Double?] = [],
+                              usAQI: Double? = nil) -> Int? {
+        // 当前已在降水/雾中，直接用当前场景。
+        if isPrecipitation(currentCode) || currentCode == 45 || currentCode == 48 {
+            return currentCode
+        }
+        // 未来 6 小时明显降水：降水代码且概率 ≥50%（无概率数据时以代码为准），
+        // 或概率 ≥70%（代码还没转降水也提前切，类型按温度区分雨/雪）。
+        for index in 0..<min(6, max(upcomingCodes.count, upcomingProbabilities.count)) {
+            let code = upcomingCodes[safe: index] ?? nil
+            let probability = upcomingProbabilities[safe: index] ?? nil
+            if isPrecipitation(code), (probability ?? 100) >= 50 {
+                return code
+            }
+            if let probability, probability >= 70 {
+                if isPrecipitation(code) { return code }
+                let temperature = upcomingTemperatures[safe: index] ?? nil
+                return (temperature ?? 10) <= 1 ? 73 : 63
+            }
+        }
+        // 重度污染切雾霾（借用雾场景：灰黄罩 + 雾带），即使状况是多云/晴。
+        if let usAQI, usAQI >= 200 {
+            return 45
+        }
+        return currentCode
+    }
+}
+
 /// 统一天气图标：SF Symbols palette 分层配色，接近苹果天气观感。
 /// 太阳黄、云灰蓝、雨蓝、雪浅蓝、雷黄、雾灰；禁止统一单色染色。
 /// 主 App 与小组件共用（本文件同时编入两个 target）。

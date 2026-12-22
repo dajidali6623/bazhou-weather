@@ -18,6 +18,9 @@ struct WeatherWidgetEntry: TimelineEntry {
     var rainHourly: [RainItem]
     /// US AQI（Open-Meteo 空气质量模型估算）；取不到为 nil，中尺寸不显示该行。
     var usAQI: Double?
+    /// 背景场景代码：未来几小时明显降水提前切雨/雪、AQI≥200 切雾霾；
+    /// nil 时背景跟随当前 weatherCode。
+    var sceneCode: Int? = nil
 
     struct HourlyItem: Identifiable {
         var id: String { label }
@@ -34,6 +37,8 @@ struct WeatherWidgetEntry: TimelineEntry {
         var precipitation: Double?
         /// 该小时降水概率（%）。
         var probability: Double?
+        /// 该小时天气代码，区分降雨/降雪文案。
+        var weatherCode: Int? = nil
 
         /// 明显降水：概率 ≥30% 或降水量 >0。
         var isRainy: Bool {
@@ -46,13 +51,25 @@ struct WeatherWidgetEntry: TimelineEntry {
         rainHourly.contains { $0.isRainy }
     }
 
-    /// 下一个明显降雨时段的提示，如「14时起降雨 · 概率 70%」；无雨为 nil。
+    /// 明显降水以雪为主时按降雪表述。
+    var isSnow: Bool {
+        let wet = rainHourly.filter { $0.isRainy }
+        guard !wet.isEmpty else { return false }
+        let snowCount = wet.filter {
+            WeatherSceneResolver.snowCodes.contains($0.weatherCode ?? -1)
+        }.count
+        return snowCount * 2 >= wet.count
+    }
+
+    var precipitationKindText: String { isSnow ? "降雪" : "降雨" }
+
+    /// 下一个明显降水时段的提示，如「14时起降雪 · 概率 70%」；无降水为 nil。
     var nextRainHint: String? {
         guard let first = rainHourly.first(where: { $0.isRainy }) else { return nil }
         if let probability = first.probability {
-            return "\(first.label)起降雨 · 概率 \(Format.percent(probability))"
+            return "\(first.label)起\(precipitationKindText) · 概率 \(Format.percent(probability))"
         }
-        return "\(first.label)起降雨"
+        return "\(first.label)起\(precipitationKindText)"
     }
 
     /// 占位/快照用的示例数据（巴州区），不代表真实天气。
@@ -134,6 +151,17 @@ enum WidgetWeatherFetcher {
         }
 
         let timeZone = main.timezone.flatMap { TimeZone(identifier: $0) } ?? .current
+        let rain = rainItems(from: main, models: models, timeZone: timeZone)
+        // 背景场景：与主 App 同逻辑——未来几小时明显降水提前切雨/雪，
+        // US AQI≥200 切雾霾，其余跟随当前状况。
+        let sceneCode = WeatherSceneResolver.effectiveCode(
+            currentCode: main.current?.weatherCode,
+            upcomingCodes: rain.dropFirst().map(\.weatherCode),
+            upcomingProbabilities: rain.dropFirst().map(\.probability),
+            upcomingTemperatures: hourlyItems(from: main, models: models,
+                                              timeZone: timeZone)
+                .dropFirst().map(\.temperature),
+            usAQI: usAQI)
         return WeatherWidgetEntry(
             date: Date(),
             placeName: place.name,
@@ -149,8 +177,9 @@ enum WidgetWeatherFetcher {
                 $0.daily?.precipitationProbabilityMax?.first ?? nil
             }) ?? (main.daily?.precipitationProbabilityMax?.first ?? nil),
             hourly: hourlyItems(from: main, models: models, timeZone: timeZone),
-            rainHourly: rainItems(from: main, models: models, timeZone: timeZone),
-            usAQI: usAQI
+            rainHourly: rain,
+            usAQI: usAQI,
+            sceneCode: sceneCode
         )
     }
 
@@ -194,7 +223,8 @@ enum WidgetWeatherFetcher {
                 }) ?? (hourly.precipitation?[safe: index] ?? nil),
                 probability: median(models.compactMap { model in
                     model.hourly?.precipitationProbability?[safe: index] ?? nil
-                }) ?? (hourly.precipitationProbability?[safe: index] ?? nil)
+                }) ?? (hourly.precipitationProbability?[safe: index] ?? nil),
+                weatherCode: hourly.weatherCode?[safe: index] ?? nil
             )
         }
     }

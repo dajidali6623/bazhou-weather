@@ -12,6 +12,8 @@ private struct PrecipitationPoint: Identifiable {
 struct HourlyChartView: View {
     var bundle: WeatherBundle
     @ObservedObject var viewModel: WeatherViewModel
+    /// 手指滑动选中的小时下标；nil 时只标注当前点，松手后保留选中。
+    @State private var selectedIndex: Int?
 
     var body: some View {
         let points = viewModel.hourlyPoints(for: bundle)
@@ -105,7 +107,7 @@ struct HourlyChartView: View {
                 .interpolationMethod(.catmullRom)
                 .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
             }
-            // 当前点：实心圆点 + 「13时 7°」标注。
+            // 当前点：实心圆点；未滑动选中时带「13时 7°」标注。
             if let now = points.first {
                 PointMark(
                     x: .value("时间", now.date),
@@ -114,12 +116,56 @@ struct HourlyChartView: View {
                 .symbolSize(90)
                 .foregroundStyle(AppTheme.accent)
                 .annotation(position: .top, alignment: .leading, spacing: 4) {
-                    Text("\(APIDate.hourLabel(now.date, timeZone: bundle.timeZone)) \(Format.temp(now.temperature))")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.ink)
+                    if selectedIndex == nil {
+                        Text("\(APIDate.hourLabel(now.date, timeZone: bundle.timeZone)) \(Format.temp(now.temperature))")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AppTheme.ink)
+                    }
+                }
+            }
+            // 滑动选中：竖线 + 圆点 + 气泡（时刻/温度/天气/降水概率）。
+            if let selectedIndex, points.indices.contains(selectedIndex) {
+                let point = points[selectedIndex]
+                RuleMark(x: .value("时间", point.date))
+                    .foregroundStyle(AppTheme.accent.opacity(0.45))
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                PointMark(
+                    x: .value("时间", point.date),
+                    y: .value("温度", point.temperature)
+                )
+                .symbolSize(140)
+                .foregroundStyle(AppTheme.accent)
+                .annotation(position: .top,
+                            alignment: bubbleAlignment(index: selectedIndex,
+                                                       count: points.count),
+                            spacing: 6) {
+                    selectionBubble(point)
                 }
             }
         }
+        // 手指横向滑动选小时；同时手势不抢纵向滚动（竖滑仍滚页面）。
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                Rectangle()
+                    .fill(Color.clear)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 8)
+                            .onChanged { value in
+                                // 横向位移占优才算选小时，避免与纵向滚动打架。
+                                guard abs(value.translation.width)
+                                        > abs(value.translation.height) else { return }
+                                updateSelection(at: value.location, proxy: proxy,
+                                                geometry: geometry, points: points)
+                            }
+                    )
+                    .onTapGesture { location in
+                        updateSelection(at: location, proxy: proxy,
+                                        geometry: geometry, points: points)
+                    }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: selectedIndex)
         .chartYScale(domain: low...high)
         .chartXAxis {
             AxisMarks(values: .stride(by: .hour, count: 6)) { value in
@@ -142,6 +188,54 @@ struct HourlyChartView: View {
             }
         }
         .frame(height: 170)
+    }
+
+    /// 把手指位置换算成最近的小时点并选中。
+    private func updateSelection(at location: CGPoint, proxy: ChartProxy,
+                                 geometry: GeometryProxy, points: [HourlyPoint]) {
+        guard let plotFrame = proxy.plotFrame else { return }
+        let origin = geometry[plotFrame].origin
+        let x = location.x - origin.x
+        guard let date = proxy.value(atX: x, as: Date.self) else { return }
+        let nearest = points.indices.min {
+            abs(points[$0].date.timeIntervalSince(date))
+                < abs(points[$1].date.timeIntervalSince(date))
+        }
+        if let nearest, nearest != selectedIndex {
+            selectedIndex = nearest
+        }
+    }
+
+    /// 气泡对齐：靠左时向右展开、靠右时向左展开，避免出卡片。
+    private func bubbleAlignment(index: Int, count: Int) -> Alignment {
+        if index < count / 4 { return .leading }
+        if index > count * 3 / 4 { return .trailing }
+        return .center
+    }
+
+    private func selectionBubble(_ point: HourlyPoint) -> some View {
+        VStack(spacing: 1) {
+            Text("\(APIDate.hourLabel(point.date, timeZone: bundle.timeZone)) \(Format.temp(point.temperature))")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(AppTheme.ink)
+            Text(bubbleDetail(point))
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(AppTheme.secondaryInk)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(Color.white.opacity(0.92),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
+        .fixedSize()
+    }
+
+    private func bubbleDetail(_ point: HourlyPoint) -> String {
+        var parts = [WeatherCodeInfo.text(point.weatherCode)]
+        if let probability = point.precipitationProbability {
+            parts.append("降水 \(Format.percent(probability))")
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func axisLabel(_ date: Date, first: Date?) -> String {
