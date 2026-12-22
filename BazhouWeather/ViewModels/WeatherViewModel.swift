@@ -198,8 +198,8 @@ final class WeatherViewModel: ObservableObject {
             else { return nil }
             return RainOutlook.Hour(
                 date: date,
-                probability: hourly.precipitationProbability?[safe: index] ?? 0,
-                amount: hourly.precipitation?[safe: index] ?? 0
+                probability: (hourly.precipitationProbability?[safe: index] ?? nil) ?? 0,
+                amount: (hourly.precipitation?[safe: index] ?? nil) ?? 0
             )
         }
         guard !hours.isEmpty else { return nil }
