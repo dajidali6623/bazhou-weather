@@ -49,31 +49,31 @@ struct AnimatedWeatherBackground: View {
             case .clearDay:
                 drawSun(context: &context, size: size, time: time)
                 drawClouds(context: &context, size: size, time: time,
-                           count: 4, opacity: 0.35, speed: 6)
+                           count: 3, opacity: 0.5, speed: 5)
             case .cloudy:
                 drawClouds(context: &context, size: size, time: time,
-                           count: 8, opacity: isDay ? 0.40 : 0.22, speed: 9)
+                           count: 6, opacity: isDay ? 0.55 : 0.3, speed: 7)
                 if !isDay {
                     drawMoon(context: &context, size: size)
                 }
             case .rain:
                 drawClouds(context: &context, size: size, time: time,
-                           count: 5, opacity: 0.25, speed: 12)
+                           count: 4, opacity: 0.38, speed: 10)
                 drawRain(context: &context, size: size, time: time)
             case .thunder:
                 drawClouds(context: &context, size: size, time: time,
-                           count: 6, opacity: 0.30, speed: 14)
+                           count: 5, opacity: 0.42, speed: 12)
                 drawRain(context: &context, size: size, time: time)
                 drawLightning(context: &context, size: size, time: time)
             case .snow:
                 drawClouds(context: &context, size: size, time: time,
-                           count: 4, opacity: 0.28, speed: 7)
+                           count: 3, opacity: 0.4, speed: 6)
                 drawSnow(context: &context, size: size, time: time)
             case .night:
                 drawStars(context: &context, size: size, time: time)
                 drawMoon(context: &context, size: size)
                 drawClouds(context: &context, size: size, time: time,
-                           count: 3, opacity: 0.14, speed: 5)
+                           count: 2, opacity: 0.2, speed: 4)
             }
         }
     }
@@ -171,35 +171,80 @@ struct AnimatedWeatherBackground: View {
                      style: FillStyle(eoFill: true))
     }
 
-    /// 云层：几组椭圆拼成的云，横向缓慢飘移并循环。
+    /// 云层：两层视差——远层小而淡、飘得慢；近层大而稍实、飘得快一点。
+    /// 每朵云由多个大小不一的云团叠加，径向渐变羽化边缘，不再是硬边椭圆。
     private func drawClouds(context: inout GraphicsContext, size: CGSize,
                             time: TimeInterval, count: Int,
                             opacity: Double, speed: Double) {
         for index in 0..<count {
+            let isFar = index % 2 == 0
             let seed = Particles.unit(index, salt: 11)
-            let scale = 0.7 + Particles.unit(index, salt: 12) * 0.9
-            let cloudWidth = 150 * scale
+            let jitter = Particles.unit(index, salt: 12)
+            // 远层 0.55–0.85 倍，近层 1.0–1.45 倍
+            let scale: CGFloat = isFar ? 0.55 + jitter * 0.3 : 1.0 + jitter * 0.45
+            let cloudWidth = 210 * scale
             let travel = size.width + cloudWidth * 2
-            let x = wrap(seed * travel + time * speed * (0.6 + seed * 0.7),
+            let layerSpeed = speed * (isFar ? 0.45 : 1.0) * (0.8 + seed * 0.4)
+            let x = wrap(seed * travel + time * layerSpeed,
                          modulus: travel) - cloudWidth
-            let y = size.height * (0.05 + Particles.unit(index, salt: 13) * 0.35)
+            // 按序号分带分布，避免云朵挤在一起；远层偏上、近层偏下
+            let band = (Double(index) + 0.5) / Double(max(count, 1))
+            let yBase = isFar ? 0.02 + band * 0.22 : 0.10 + band * 0.30
+            let bob = sin(time * 0.25 + seed * 6.28) * 4
+            let y = size.height * yBase + bob
             drawCloud(context: &context, origin: CGPoint(x: x, y: y),
-                      scale: scale, opacity: opacity)
+                      scale: scale,
+                      opacity: opacity * (isFar ? 0.55 : 1.0),
+                      variant: index)
         }
     }
 
+    /// 一朵云：云底灰蓝阴影 + 主体云团 + 顶部受光，三层叠加营造体积感。
+    /// 每个云团用径向渐变填充，中心实、边缘透明，天然羽化。
     private func drawCloud(context: inout GraphicsContext, origin: CGPoint,
-                           scale: CGFloat, opacity: Double) {
-        // 三个椭圆拼一朵云，毛玻璃感靠低透明度白。
-        let blobs: [(dx: CGFloat, dy: CGFloat, w: CGFloat, h: CGFloat)] = [
-            (0, 10, 110, 42), (38, 0, 84, 52), (78, 12, 96, 40)
+                           scale: CGFloat, opacity: Double, variant: Int) {
+        // 云团布局（dx, dy, 半径），以约 210pt 宽为基准；底部一排压平、顶部隆起不规则
+        let puffs: [(dx: CGFloat, dy: CGFloat, r: CGFloat)] = [
+            (30, 46, 34), (62, 34, 44), (102, 26, 52), (142, 34, 42),
+            (174, 46, 32), (80, 48, 40), (124, 48, 38), (102, 54, 46)
         ]
-        for blob in blobs {
-            let rect = CGRect(x: origin.x + blob.dx * scale,
-                              y: origin.y + blob.dy * scale,
-                              width: blob.w * scale, height: blob.h * scale)
-            context.fill(Path(ellipseIn: rect),
-                         with: .color(Color.white.opacity(opacity)))
+        // 按变体做镜像和轻微抖动，每朵云长得不一样
+        let mirror: CGFloat = variant % 3 == 2 ? -1 : 1
+        func center(_ puff: (dx: CGFloat, dy: CGFloat, r: CGFloat),
+                    dyOffset: CGFloat) -> CGPoint {
+            let jx = (Particles.unit(variant, salt: 60 + Int(puff.dx)) - 0.5) * 10
+            return CGPoint(x: origin.x + (105 + mirror * (puff.dx - 105) + jx) * scale,
+                           y: origin.y + (puff.dy + dyOffset) * scale)
+        }
+        func fillPuff(_ puff: (dx: CGFloat, dy: CGFloat, r: CGFloat),
+                      dyOffset: CGFloat, color: Color, alpha: Double) {
+            let c = center(puff, dyOffset: dyOffset)
+            let r = puff.r * scale
+            let rect = CGRect(x: c.x - r, y: c.y - r * 0.78,
+                              width: r * 2, height: r * 1.56)
+            context.fill(
+                Path(ellipseIn: rect),
+                with: .radialGradient(
+                    Gradient(colors: [color.opacity(alpha),
+                                      color.opacity(alpha * 0.55),
+                                      color.opacity(0)]),
+                    center: c, startRadius: 0, endRadius: r
+                )
+            )
+        }
+        // 1) 云底阴影：整体下移的灰蓝云团
+        let shadow = Color(red: 0.42, green: 0.52, blue: 0.68)
+        for puff in puffs {
+            fillPuff(puff, dyOffset: 12, color: shadow, alpha: opacity * 0.38)
+        }
+        // 2) 主体：白色云团
+        for puff in puffs {
+            fillPuff(puff, dyOffset: 0, color: .white, alpha: opacity)
+        }
+        // 3) 顶部受光：只给隆起的几个云团加一层更白的高光
+        for puff in puffs.prefix(5) {
+            fillPuff((puff.dx, puff.dy, puff.r * 0.62),
+                     dyOffset: -10, color: .white, alpha: opacity * 0.55)
         }
     }
 
