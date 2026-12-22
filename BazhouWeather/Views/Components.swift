@@ -115,6 +115,8 @@ struct GlassButtonStyle: ButtonStyle {
 struct Card<Content: View>: View {
     var title: String? = nil
     var systemImage: String? = nil
+    /// 标题行右侧小字摘要（如 24 小时卡的「5°~11° · 无雨雪」）。
+    var trailing: String? = nil
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -132,6 +134,12 @@ struct Card<Content: View>: View {
                         .font(.headline.weight(.semibold))
                         .foregroundStyle(AppTheme.ink)
                     Spacer(minLength: 0)
+                    if let trailing {
+                        Text(trailing)
+                            .font(.subheadline)
+                            .foregroundStyle(AppTheme.secondaryInk)
+                            .lineLimit(1)
+                    }
                 }
             }
             content

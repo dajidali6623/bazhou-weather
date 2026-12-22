@@ -7,19 +7,29 @@ struct ContentView: View {
     @State private var showCitySearch = false
     @State private var showSettings = false
     @State private var appeared = false
+    /// 启动页：先用缓存实时天气呈现，数据回来（且至少展示约 0.6s）后淡出进首页。
+    @State private var showSplash = true
+    @State private var splashReady = false
+
+    private var isSettled: Bool {
+        switch viewModel.state {
+        case .loaded, .failed: return true
+        case .loading: return false
+        }
+    }
 
     private var currentWeatherCode: Int? {
         if case .loaded(let bundle) = viewModel.state {
             return bundle.main.current?.weatherCode
         }
-        return nil
+        return viewModel.cachedSnapshot?.weatherCode
     }
 
     private var currentIsDay: Bool {
         if case .loaded(let bundle) = viewModel.state {
             return (bundle.main.current?.isDay ?? 1) == 1
         }
-        return true
+        return viewModel.cachedSnapshot?.isDay ?? true
     }
 
     var body: some View {
@@ -60,8 +70,28 @@ struct ContentView: View {
             }) {
                 SettingsView(cardStore: cardStore)
             }
-            .task { await viewModel.start() }
+            .overlay {
+                if showSplash {
+                    LaunchWeatherView(snapshot: viewModel.cachedSnapshot)
+                        .transition(.opacity)
+                        .zIndex(1)
+                }
+            }
+            .task {
+                // 启动页最短展示约 0.6s 防闪烁；与数据拉取并行，不拖慢启动。
+                async let minimum: Void = Task.sleep(nanoseconds: 600_000_000)
+                await viewModel.start()
+                _ = try? await minimum
+                splashReady = true
+                dismissSplashIfReady()
+            }
+            .onChange(of: isSettled) { _, _ in dismissSplashIfReady() }
         }
+    }
+
+    private func dismissSplashIfReady() {
+        guard showSplash, splashReady, isSettled else { return }
+        withAnimation(.easeOut(duration: 0.45)) { showSplash = false }
     }
 
     private func loadedView(_ bundle: WeatherBundle) -> some View {
@@ -75,23 +105,22 @@ struct ContentView: View {
                     .cardEntrance(0, appeared: appeared)
                 // 首页卡片按用户自定义配置（顺序 + 显示/隐藏）渲染；
                 // 长按任意卡片可直接隐藏或打开自定义设置。
-                ForEach(Array(cardStore.visibleCards
+                // 日出日落与生活指数相邻时并排半宽双卡；其余按自定义顺序逐张渲染。
+                let visible = cardStore.visibleCards
                     .filter { $0 != .minuteRain || viewModel.rainOutlook(for: bundle)?.expectsRain == true }
-                    .enumerated()), id: \.element) { index, card in
-                    cardView(card, bundle: bundle)
-                        .cardEntrance(index + 1, appeared: appeared)
-                        .contextMenu {
-                            Button {
-                                withAnimation { cardStore.setVisible(false, for: card) }
-                            } label: {
-                                Label("隐藏「\(card.title)」", systemImage: "eye.slash")
-                            }
-                            Button {
-                                showSettings = true
-                            } label: {
-                                Label("自定义首页卡片", systemImage: "slider.horizontal.3")
-                            }
+                ForEach(Array(visible.enumerated()), id: \.element) { index, card in
+                    if isPairSecond(card, in: visible, at: index) {
+                        EmptyView()
+                    } else if let partner = pairPartner(card, in: visible, at: index) {
+                        HStack(alignment: .top, spacing: 12) {
+                            cardWithMenu(card, bundle: bundle)
+                            cardWithMenu(partner, bundle: bundle)
                         }
+                        .cardEntrance(index + 1, appeared: appeared)
+                    } else {
+                        cardWithMenu(card, bundle: bundle)
+                            .cardEntrance(index + 1, appeared: appeared)
+                    }
                 }
                 footer(bundle)
             }
@@ -133,9 +162,45 @@ struct ContentView: View {
             WindCardView(bundle: bundle)
         case .sun:
             SunCardView(bundle: bundle)
+        case .lifeIndex:
+            LifeIndexView(bundle: bundle)
         case .details:
             WeatherDetailsView(bundle: bundle, viewModel: viewModel)
         }
+    }
+
+    /// 卡片 + 长按菜单（隐藏 / 打开自定义设置）。
+    private func cardWithMenu(_ card: HomeCard, bundle: WeatherBundle) -> some View {
+        cardView(card, bundle: bundle)
+            .frame(maxWidth: .infinity)
+            .contextMenu {
+                Button {
+                    withAnimation { cardStore.setVisible(false, for: card) }
+                } label: {
+                    Label("隐藏「\(card.title)」", systemImage: "eye.slash")
+                }
+                Button {
+                    showSettings = true
+                } label: {
+                    Label("自定义首页卡片", systemImage: "slider.horizontal.3")
+                }
+            }
+    }
+
+    /// 半宽双卡配对：日出日落与生活指数相邻（任一顺序）时并排。
+    private func pairPartner(_ card: HomeCard, in visible: [HomeCard],
+                             at index: Int) -> HomeCard? {
+        guard card == .sun || card == .lifeIndex,
+              index + 1 < visible.count else { return nil }
+        let next = visible[index + 1]
+        return (next == .sun || next == .lifeIndex) && next != card ? next : nil
+    }
+
+    private func isPairSecond(_ card: HomeCard, in visible: [HomeCard],
+                              at index: Int) -> Bool {
+        guard index > 0, card == .sun || card == .lifeIndex else { return false }
+        let previous = visible[index - 1]
+        return (previous == .sun || previous == .lifeIndex) && previous != card
     }
 
     private func noticeBanner(_ notice: String) -> some View {
@@ -225,8 +290,8 @@ struct ContentView: View {
         .accessibilityLabel(label)
     }
 
-    /// 当前天气头部：城市·状况小字、一位小数大温度、体感与一句话描述，
-    /// 下方一条弧形刻度显示当前温度在今日区间中的位置。
+    /// 当前天气头部（居中排版）：定位城市小字、大温度、状况+AQI 同行、
+    /// 一句预报总结、体感/最高/最低一行。
     private func currentCard(_ bundle: WeatherBundle) -> some View {
         let current = bundle.main.current
         let today = bundle.main.daily
@@ -235,81 +300,103 @@ struct ContentView: View {
         let high = today?.temperatureMax?[safe: 0] ?? nil
         let condition = WeatherCodeInfo.text(current?.weatherCode)
 
-        return VStack(spacing: 7) {
-            HStack(spacing: 6) {
-                WeatherIcon(code: current?.weatherCode, isDay: isDay, size: 21)
-                Text("\(bundle.place.name) · \(condition)")
-                    .font(.headline.weight(.medium))
-                    .foregroundStyle(AppTheme.secondaryInk)
+        return VStack(spacing: 8) {
+            HStack(spacing: 5) {
+                Image(systemName: bundle.place.isCurrentLocation
+                      ? "location.fill" : "mappin.and.ellipse")
+                    .font(.subheadline.weight(.semibold))
+                Text(bundle.place.subtitle.isEmpty
+                     ? bundle.place.name
+                     : "\(bundle.place.name) · \(bundle.place.subtitle)")
+                    .font(.body.weight(.medium))
             }
-            if !bundle.place.subtitle.isEmpty {
-                Text(bundle.place.subtitle)
-                    .font(.caption)
-                    .foregroundStyle(AppTheme.tertiaryInk)
-            }
+            .foregroundStyle(AppTheme.secondaryInk)
 
-            Text(Format.tempDecimal(current?.temperature))
-                .font(.system(size: 92, weight: .light, design: .rounded))
+            Text(Format.temp(current?.temperature))
+                .font(.system(size: 104, weight: .thin, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(AppTheme.ink)
                 .contentTransition(.numericText())
                 .animation(.spring(response: 0.6, dampingFraction: 0.85),
                            value: current?.temperature)
-                .padding(.vertical, -8)
+                .padding(.vertical, -14)
 
-            Text("体感 \(Format.tempDecimal(current?.apparentTemperature)) · \(feelDescriptor(bundle))")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(AppTheme.accent)
+            HStack(spacing: 8) {
+                WeatherIcon(code: current?.weatherCode, isDay: isDay, size: 24)
+                Text(condition)
+                    .font(.title2.weight(.semibold))
+                if let aqi = bundle.airQuality?.usAQI {
+                    Text("AQI \(Int(aqi.rounded())) \(Format.aqiLevel(aqi))")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AppTheme.secondaryInk)
+                }
+            }
+            .foregroundStyle(AppTheme.ink)
 
-            Text(summarySentence(bundle))
+            Text(forecastSummary(bundle))
                 .font(.subheadline)
                 .foregroundStyle(AppTheme.secondaryInk)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
 
-            temperatureArc(current: current?.temperature, low: low, high: high)
-                .padding(.top, 2)
-
-            Text("最高 \(Format.temp(high)) · 最低 \(Format.temp(low))")
+            Text("体感 \(Format.temp(current?.apparentTemperature))，最高 \(Format.temp(high))，最低 \(Format.temp(low))")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(AppTheme.secondaryInk)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 18)
-        .padding(.bottom, 8)
+        .multilineTextAlignment(.center)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
     }
 
-    /// 体感短描述：结合天气状况与体感温度生成，如「多云微凉」「阴雨湿冷」。
-    private func feelDescriptor(_ bundle: WeatherBundle) -> String {
-        let code = bundle.main.current?.weatherCode
-        let feels = bundle.main.current?.apparentTemperature ?? bundle.main.current?.temperature ?? 15
-        let temperatureWord: String
-        switch feels {
-        case ..<0: temperatureWord = "严寒"
-        case ..<6: temperatureWord = "寒冷"
-        case ..<12: temperatureWord = "微凉"
-        case ..<18: temperatureWord = "凉爽"
-        case ..<24: temperatureWord = "舒适"
-        case ..<30: temperatureWord = "温暖"
-        default: temperatureWord = "炎热"
+    /// 一句预报总结：基于未来 24 小时逐小时天气代码的变化生成，
+    /// 如「今晚 20 点后转晴，其后多云」；无明显变化时概括当前状况与降水。
+    private func forecastSummary(_ bundle: WeatherBundle) -> String {
+        let points = viewModel.hourlyPoints(for: bundle)
+        func category(_ code: Int?) -> String { WeatherCodeInfo.text(code) }
+        guard let first = points.first else { return summarySentence(bundle) }
+        let currentCategory = category(first.weatherCode)
+        // 找第一个持续至少 2 小时的状况变化，避免单小时抖动误报。
+        var change: (index: Int, category: String)?
+        for index in points.indices.dropFirst() {
+            let cat = category(points[index].weatherCode)
+            guard cat != currentCategory, cat != "—" else { continue }
+            let nextCat = index + 1 < points.count
+                ? category(points[index + 1].weatherCode) : cat
+            if nextCat == cat { change = (index, cat); break }
         }
-        switch code {
-        case 51...57, 61...67, 80...82, 95...99:
-            return feels < 12 ? "阴雨湿冷" : "降雨清凉"
-        case 71...77, 85, 86:
-            return "降雪寒冷"
-        case 45, 48:
-            return "雾气朦胧"
-        case 3:
-            return "阴天\(temperatureWord)"
-        case 2:
-            return "多云\(temperatureWord)"
-        case 0, 1:
-            return "晴朗\(temperatureWord)"
-        default:
-            return temperatureWord
+        guard let change else {
+            if let rain = viewModel.rainOutlook(for: bundle), rain.expectsRain {
+                return "未来 12 小时留意降雨，其余时间\(currentCategory)"
+            }
+            return "未来 24 小时以\(currentCategory)为主，基本无雨雪"
         }
+        let changeDate = points[change.index].date
+        var calendar = Calendar.current
+        calendar.timeZone = bundle.timeZone
+        let hour = calendar.component(.hour, from: changeDate)
+        let daypart: String
+        let isTomorrow = !calendar.isDate(changeDate, inSameDayAs: first.date)
+        if isTomorrow {
+            daypart = hour < 6 ? "明天凌晨" : (hour < 12 ? "明天上午" : "明天")
+        } else {
+            switch hour {
+            case ..<6: daypart = "凌晨"
+            case ..<12: daypart = "上午"
+            case ..<18: daypart = "下午"
+            default: daypart = "今晚"
+            }
+        }
+        var sentence = "\(daypart) \(hour) 点后转\(change.category)"
+        // 变化之后若再变一次，补一句「其后…」。
+        for index in points.indices where index > change.index + 1 {
+            let cat = category(points[index].weatherCode)
+            if cat != change.category, cat != "—" {
+                sentence += "，其后\(cat)"
+                break
+            }
+        }
+        return sentence
     }
 
     /// 一句话总结：状况、体感、空气质量与降水提示，全部基于现有数据。
@@ -329,60 +416,6 @@ struct ContentView: View {
         return parts.joined(separator: "，") + "。"
     }
 
-    /// 弧形刻度仪表：浅灰弧线 + 刻度点，圆点标当前温度在今日低~高中的位置。
-    private func temperatureArc(current: Double?, low: Double?, high: Double?) -> some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let height = geometry.size.height
-            let radius = width * 0.78
-            let center = CGPoint(x: width / 2, y: radius + 6)
-            let fraction: Double = {
-                guard let current, let low, let high, high > low else { return 0.5 }
-                return min(max((current - low) / (high - low), 0), 1)
-            }()
-            // 弧线只取顶部约 70°，像参考图的浅弧仪表。
-            let startAngle = 235.0
-            let sweep = 70.0
-            let angle = (startAngle + sweep * fraction) * Double.pi / 180
-            let dot = CGPoint(x: center.x + radius * CGFloat(cos(angle)),
-                              y: center.y + radius * CGFloat(sin(angle)))
-            ZStack {
-                Path { path in
-                    path.addArc(center: center, radius: radius,
-                                startAngle: .degrees(startAngle),
-                                endAngle: .degrees(startAngle + sweep),
-                                clockwise: false)
-                }
-                .stroke(Color(red: 0.62, green: 0.72, blue: 0.82).opacity(0.45),
-                        style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                ForEach(0..<25, id: \.self) { tick in
-                    let tickAngle = (startAngle + sweep * Double(tick) / 24) * Double.pi / 180
-                    let inner = radius - 9
-                    let outer = radius - (tick % 6 == 0 ? 16 : 13)
-                    Path { path in
-                        path.move(to: CGPoint(x: center.x + inner * CGFloat(cos(tickAngle)),
-                                              y: center.y + inner * CGFloat(sin(tickAngle))))
-                        path.addLine(to: CGPoint(x: center.x + outer * CGFloat(cos(tickAngle)),
-                                                 y: center.y + outer * CGFloat(sin(tickAngle))))
-                    }
-                    .stroke(AppTheme.tertiaryInk.opacity(0.55), lineWidth: 1)
-                }
-                Circle()
-                    .fill(AppTheme.accent)
-                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 3))
-                    .frame(width: 17, height: 17)
-                    .shadow(color: AppTheme.accent.opacity(0.35), radius: 6, y: 2)
-                    .position(dot)
-                Text(Format.tempDecimal(current))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.accent)
-                    .position(x: min(max(dot.x, 28), width - 28), y: max(dot.y - 17, 9))
-            }
-        }
-        .frame(height: 58)
-        .accessibilityLabel("当前温度在今日温度区间中的位置")
-    }
-
     private func footer(_ bundle: WeatherBundle) -> some View {
         VStack(spacing: 4) {
             Text("更新于 \(bundle.fetchedAt.formatted(date: .omitted, time: .shortened)) · 已自动选择最接近共识的数据源")
@@ -392,5 +425,78 @@ struct ContentView: View {
         .foregroundStyle(AppTheme.tertiaryInk)
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - 启动页实时天气
+
+/// 启动页：用上次缓存的实时天气立即呈现（城市、温度、状况、天空背景），
+/// 居中排版、动画淡入；新数据回来后由 ContentView 平滑淡出进首页。
+/// 无缓存时显示天空背景 + 应用名 + 加载状态。
+struct LaunchWeatherView: View {
+    var snapshot: CachedWeatherSnapshot?
+    @State private var appeared = false
+
+    var body: some View {
+        ZStack {
+            AnimatedWeatherBackground(weatherCode: snapshot?.weatherCode,
+                                      isDay: snapshot?.isDay ?? true)
+            VStack(spacing: 10) {
+                Spacer()
+                if let snapshot {
+                    HStack(spacing: 5) {
+                        Image(systemName: "location.fill")
+                            .font(.subheadline.weight(.semibold))
+                        Text(snapshot.placeDetail.map { "\(snapshot.placeName) · \($0)" }
+                             ?? snapshot.placeName)
+                            .font(.body.weight(.medium))
+                    }
+                    .foregroundStyle(AppTheme.secondaryInk)
+
+                    Text(Format.temp(snapshot.temperature))
+                        .font(.system(size: 104, weight: .thin, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(AppTheme.ink)
+                        .padding(.vertical, -14)
+
+                    HStack(spacing: 8) {
+                        WeatherIcon(code: snapshot.weatherCode,
+                                    isDay: snapshot.isDay, size: 24)
+                        Text(WeatherCodeInfo.text(snapshot.weatherCode))
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(AppTheme.ink)
+                    }
+
+                    Text("体感 \(Format.temp(snapshot.apparentTemperature))，最高 \(Format.temp(snapshot.high))，最低 \(Format.temp(snapshot.low))")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AppTheme.secondaryInk)
+
+                    Text("上次更新 \(snapshot.fetchedAt.formatted(date: .omitted, time: .shortened)) · 正在更新…")
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.tertiaryInk)
+                        .padding(.top, 6)
+                } else {
+                    WeatherIcon(code: 2, isDay: true, size: 54)
+                    Text("巴州天气")
+                        .font(.title.weight(.semibold))
+                        .foregroundStyle(AppTheme.ink)
+                    Text("正在获取实时天气…")
+                        .font(.subheadline)
+                        .foregroundStyle(AppTheme.secondaryInk)
+                }
+                Spacer()
+                ProgressView()
+                    .padding(.bottom, 36)
+            }
+            .frame(maxWidth: .infinity)
+            .multilineTextAlignment(.center)
+            .opacity(appeared ? 1 : 0)
+            .offset(y: appeared ? 0 : 16)
+        }
+        .ignoresSafeArea()
+        .environment(\.colorScheme, .light)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.5)) { appeared = true }
+        }
     }
 }

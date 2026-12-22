@@ -16,6 +16,8 @@ final class WeatherViewModel: ObservableObject {
     @Published private(set) var isRefreshing = false
     /// 定位失败等一次性提示，界面以横幅显示，可关闭。
     @Published var notice: String?
+    /// 上次成功拉取的天气快照，启动页立即呈现；无缓存时为 nil。
+    @Published private(set) var cachedSnapshot: CachedWeatherSnapshot?
 
     private let service = ForecastService()
     let locationManager = LocationManager()
@@ -23,6 +25,7 @@ final class WeatherViewModel: ObservableObject {
     private static let placeKey = "weather.selectedPlace"
     private static let favoritesKey = "weather.favorites"
     private static let launchedKey = "weather.hasLaunched"
+    private static let snapshotKey = "weather.cachedSnapshot"
 
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.placeKey),
@@ -34,6 +37,14 @@ final class WeatherViewModel: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: Self.favoritesKey),
            let saved = try? JSONDecoder().decode([Place].self, from: data) {
             favorites = saved
+        }
+        // 启动页缓存：优先本机 UserDefaults，App Group 共享区兜底。
+        let snapshotData = UserDefaults.standard.data(forKey: Self.snapshotKey)
+            ?? UserDefaults(suiteName: SharedPlaceStore.appGroupID)?
+                .data(forKey: Self.snapshotKey)
+        if let snapshotData {
+            cachedSnapshot = try? JSONDecoder().decode(CachedWeatherSnapshot.self,
+                                                       from: snapshotData)
         }
     }
 
@@ -56,6 +67,7 @@ final class WeatherViewModel: ObservableObject {
         do {
             let bundle = try await service.fetchBundle(for: place)
             state = .loaded(bundle)
+            saveSnapshot(bundle)
         } catch {
             if case .loaded = state {
                 notice = "刷新失败：\(error.localizedDescription)"
@@ -63,6 +75,16 @@ final class WeatherViewModel: ObservableObject {
                 state = .failed(error.localizedDescription)
             }
         }
+    }
+
+    /// 每次成功拉取后更新启动页缓存（本机 + App Group 共享区）。
+    private func saveSnapshot(_ bundle: WeatherBundle) {
+        let snapshot = CachedWeatherSnapshot(bundle: bundle)
+        cachedSnapshot = snapshot
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        UserDefaults.standard.set(data, forKey: Self.snapshotKey)
+        UserDefaults(suiteName: SharedPlaceStore.appGroupID)?
+            .set(data, forKey: Self.snapshotKey)
     }
 
     func select(_ newPlace: Place) async {

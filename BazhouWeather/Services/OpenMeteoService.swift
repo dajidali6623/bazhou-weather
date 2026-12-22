@@ -172,6 +172,8 @@ struct ForecastService {
                 ?? current.surfacePressure
             current.pressureMSL = median(candidates.compactMap { $0.1.current?.pressureMSL })
                 ?? current.pressureMSL
+            current.cloudCover = median(candidates.compactMap { $0.1.current?.cloudCover })
+                ?? current.cloudCover
             result.current = current
         }
 
@@ -188,6 +190,7 @@ struct ForecastService {
             let pressureMaps = candidates.map { hourlyMap($0.1, \.surfacePressure) }
             let windMaps = candidates.map { hourlyMap($0.1, \.windSpeed) }
             let gustMaps = candidates.map { hourlyMap($0.1, \.windGusts) }
+            let cloudMaps = candidates.map { hourlyMap($0.1, \.cloudCover) }
 
             func medianSeries(_ maps: [[String: Double]],
                               fallback values: [Double?]?) -> [Double?]? {
@@ -206,6 +209,7 @@ struct ForecastService {
             hourly.surfacePressure = medianSeries(pressureMaps, fallback: hourly.surfacePressure)
             hourly.windSpeed = medianSeries(windMaps, fallback: hourly.windSpeed)
             hourly.windGusts = medianSeries(gustMaps, fallback: hourly.windGusts)
+            hourly.cloudCover = medianSeries(cloudMaps, fallback: hourly.cloudCover)
             result.hourly = hourly
         }
 

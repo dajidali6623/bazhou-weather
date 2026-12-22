@@ -1,23 +1,29 @@
 import SwiftUI
 
-/// 未来 7 天预报（智能预报合成结果）：天气图标、降水概率、温度区间条。
+/// 7 日预报（智能预报合成结果）：星期、多色图标、蓝到橙温度区间渐变条、
+/// 低/高温度两列；今天的区间条上带当前温度圆点。
 struct DailyForecastView: View {
     var bundle: WeatherBundle
 
     var body: some View {
-        Card(title: "未来 7 天", systemImage: "calendar") {
+        Card(title: "7 日预报", systemImage: "calendar") {
             if let daily = bundle.main.daily {
                 let weekLow = (daily.temperatureMin ?? []).compactMap { $0 }.min() ?? 0
                 let weekHigh = (daily.temperatureMax ?? []).compactMap { $0 }.max() ?? 1
-                ForEach(Array(daily.time.enumerated()), id: \.offset) { index, dateKey in
-                    if let date = APIDate.parse(dateKey, timeZone: bundle.timeZone) {
-                        dayRow(daily: daily, index: index, date: date,
-                               weekLow: weekLow, weekHigh: weekHigh)
-                        if index < daily.time.count - 1 { Divider() }
+                VStack(spacing: 0) {
+                    ForEach(Array(daily.time.enumerated()), id: \.offset) { index, dateKey in
+                        if let date = APIDate.parse(dateKey, timeZone: bundle.timeZone) {
+                            dayRow(daily: daily, index: index, date: date,
+                                   weekLow: weekLow, weekHigh: weekHigh)
+                                .padding(.vertical, 7)
+                            if index < daily.time.count - 1 {
+                                Divider().opacity(0.5)
+                            }
+                        }
                     }
                 }
             } else {
-                Text("暂无 7 天预报").foregroundStyle(.secondary)
+                Text("暂无 7 日预报").foregroundStyle(.secondary)
             }
         }
     }
@@ -29,55 +35,70 @@ struct DailyForecastView: View {
         let code = daily.weatherCode?[safe: index] ?? nil
         let precip = daily.precipitationProbabilityMax?[safe: index] ?? nil
 
-        return HStack(spacing: 10) {
+        return HStack(spacing: 12) {
             Text(APIDate.weekdayLabel(date, timeZone: bundle.timeZone, isToday: index == 0))
-                .frame(width: 44, alignment: .leading)
-            VStack(spacing: 1) {
-                WeatherIcon(code: code, size: 23)
-                Text(WeatherCodeInfo.text(code))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                .font(.body.weight(index == 0 ? .semibold : .regular))
+                .frame(width: 46, alignment: .leading)
+            VStack(spacing: 0) {
+                WeatherIcon(code: code, size: 24)
+                if let precip, precip >= 20 {
+                    Text(Format.percent(precip))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color(red: 0.20, green: 0.52, blue: 0.82))
+                }
             }
-            .frame(width: 52)
-            Text(Format.percent(precip))
-                .font(.caption)
-                .foregroundStyle(.blue)
-                .frame(width: 40)
+            .frame(width: 34)
+            temperatureBar(low: low, high: high, weekLow: weekLow, weekHigh: weekHigh,
+                           current: index == 0 ? bundle.main.current?.temperature : nil)
             Text(Format.temp(low))
-                .foregroundStyle(.secondary)
-                .frame(width: 36, alignment: .trailing)
-            temperatureBar(low: low, high: high, weekLow: weekLow, weekHigh: weekHigh)
+                .foregroundStyle(AppTheme.secondaryInk)
+                .frame(width: 38, alignment: .trailing)
             Text(Format.temp(high))
-                .frame(width: 36, alignment: .leading)
+                .fontWeight(.semibold)
+                .frame(width: 38, alignment: .trailing)
         }
         .font(.subheadline)
+        .monospacedDigit()
     }
 
-    /// 温度区间条：在本周最低~最高范围内定位今天的区间。
+    /// 温度区间条：本周最低~最高为标尺，区间用蓝→橙渐变；
+    /// 今天额外标一个当前温度圆点。
     private func temperatureBar(low: Double?, high: Double?,
-                                weekLow: Double, weekHigh: Double) -> some View {
+                                weekLow: Double, weekHigh: Double,
+                                current: Double?) -> some View {
         GeometryReader { geometry in
             let span = max(weekHigh - weekLow, 1)
             let start = ((low ?? weekLow) - weekLow) / span
             let end = ((high ?? weekHigh) - weekLow) / span
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color(red: 0.88, green: 0.92, blue: 0.96))
-                    .frame(height: 5)
+                    .fill(Color(red: 0.87, green: 0.91, blue: 0.95))
+                    .frame(height: 6)
                 Capsule()
-                    .fill(LinearGradient(colors: [Color.cyan, Color.orange],
-                                         startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(geometry.size.width * (end - start), 6), height: 5)
+                    .fill(LinearGradient(
+                        colors: [Color(red: 0.35, green: 0.62, blue: 0.92),
+                                 Color(red: 0.98, green: 0.72, blue: 0.35),
+                                 Color(red: 0.96, green: 0.45, blue: 0.25)],
+                        startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(geometry.size.width * (end - start), 8), height: 6)
                     .offset(x: geometry.size.width * start)
+                if let current {
+                    let fraction = min(max((current - weekLow) / span, 0), 1)
+                    Circle()
+                        .fill(AppTheme.ink)
+                        .overlay(Circle().strokeBorder(Color.white, lineWidth: 2))
+                        .frame(width: 11, height: 11)
+                        .offset(x: geometry.size.width * fraction - 5.5)
+                }
             }
+            .frame(height: 11)
         }
-        .frame(height: 5)
+        .frame(height: 11)
     }
 }
 
-/// 详情网格：体感、湿度、露点、气压、能见度、UV、降水等。
-/// 风与日出日落有各自的醒目卡片（WindCardView / SunCardView），这里不重复。
+/// 今日详情：双列小格——体感/湿度/风速/今日降水/气压/能见度/云量/紫外线。
+/// 风与日出日落有各自的卡片（WindCardView / SunCardView），这里只给风速数值。
 struct WeatherDetailsView: View {
     var bundle: WeatherBundle
     @ObservedObject var viewModel: WeatherViewModel
@@ -88,29 +109,37 @@ struct WeatherDetailsView: View {
         let hourly = bundle.main.hourly
         let uv = viewModel.currentUV(for: bundle)
         let uvMax = daily?.uvIndexMax?[safe: 0] ?? nil
-        let dewPoint = viewModel.currentHourlyValue(hourly?.dewPoint, for: bundle)
         let visibility = viewModel.currentHourlyValue(hourly?.visibility, for: bundle)
+        let cloudCover = current?.cloudCover
+            ?? viewModel.currentHourlyValue(hourly?.cloudCover, for: bundle)
         let pressure = current?.surfacePressure
             ?? viewModel.currentHourlyValue(hourly?.surfacePressure, for: bundle)
+        let precipProbability = daily?.precipitationProbabilityMax?[safe: 0] ?? nil
 
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            DetailCell(systemImage: "thermometer.medium", label: "体感温度",
-                       value: Format.temp(current?.apparentTemperature),
-                       subValue: "实际 \(Format.temp(current?.temperature))")
-            DetailCell(systemImage: "humidity.fill", label: "湿度",
-                       value: Format.percent(current?.humidity),
-                       subValue: "露点 \(Format.temp(dewPoint))")
-            DetailCell(systemImage: "gauge.medium", label: "气压",
-                       value: pressure.map { "\(Int($0.rounded())) hPa" } ?? "—",
-                       subValue: current?.pressureMSL.map { "海平面 \(Int($0.rounded())) hPa" })
-            DetailCell(systemImage: "eye.fill", label: "能见度",
-                       value: visibility.map { String(format: "%.1f km", $0 / 1000) } ?? "—")
-            DetailCell(systemImage: "sun.max.fill", label: "紫外线 UV",
-                       value: uv.map { "\(Int($0.rounded())) · \(Format.uvLevel($0))" } ?? "—",
-                       subValue: "今日最高 \(uvMax.map { "\(Int($0.rounded()))" } ?? "—")")
-            DetailCell(systemImage: "drop.fill", label: "当前降水",
-                       value: current?.precipitation.map { String(format: "%.1f mm", $0) } ?? "—",
-                       subValue: "今日降水概率 \(Format.percent(daily?.precipitationProbabilityMax?[safe: 0] ?? nil))")
+        Card(title: "今日详情", systemImage: "list.bullet.rectangle") {
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())],
+                      spacing: 10) {
+                DetailCell(systemImage: "thermometer.medium", label: "体感",
+                           value: Format.temp(current?.apparentTemperature),
+                           subValue: "实际 \(Format.temp(current?.temperature))")
+                DetailCell(systemImage: "humidity.fill", label: "湿度",
+                           value: Format.percent(current?.humidity))
+                DetailCell(systemImage: "wind", label: "风速",
+                           value: current?.windSpeed.map { "\(Int($0.rounded())) km/h" } ?? "—",
+                           subValue: "\(Format.windDirection(current?.windDirection)) \(Format.beaufortText(kmh: current?.windSpeed))")
+                DetailCell(systemImage: "cloud.rain.fill", label: "今日降水",
+                           value: Format.percent(precipProbability),
+                           subValue: "降水概率")
+                DetailCell(systemImage: "gauge.medium", label: "气压",
+                           value: pressure.map { "\(Int($0.rounded())) hPa" } ?? "—")
+                DetailCell(systemImage: "eye.fill", label: "能见度",
+                           value: visibility.map { "\(Int(($0 / 1000).rounded())) km" } ?? "—")
+                DetailCell(systemImage: "cloud.fill", label: "云量",
+                           value: Format.percent(cloudCover))
+                DetailCell(systemImage: "sun.max.fill", label: "紫外线",
+                           value: uv.map { "\(Int($0.rounded())) · \(Format.uvLevel($0))" } ?? "—",
+                           subValue: "今日最高 \(uvMax.map { "\(Int($0.rounded()))" } ?? "—")")
+            }
         }
     }
 }
@@ -330,9 +359,10 @@ struct WindCardView: View {
     }
 }
 
-// MARK: - 日出日落卡片
+// MARK: - 日出日落卡片（半宽，与生活指数并排）
 
-/// 日出日落：时间、白昼时长、太阳轨迹弧线（当前太阳位置点）。
+/// 日出日落半宽卡：大字显示下一个事件（白天看日落、夜里看日出），
+/// 下方小字日出/日落时刻与白昼时长。
 struct SunCardView: View {
     var bundle: WeatherBundle
 
@@ -342,32 +372,31 @@ struct SunCardView: View {
             .flatMap { APIDate.parse($0, timeZone: bundle.timeZone) }
         let sunset = (daily?.sunset?[safe: 0] ?? nil)
             .flatMap { APIDate.parse($0, timeZone: bundle.timeZone) }
+        let now = Date()
+        let isDaytime = sunrise != nil && sunset != nil && now >= sunrise! && now <= sunset!
 
-        Card(title: "日出日落", systemImage: "sunrise.fill") {
+        Card(title: "日出日落", systemImage: isDaytime ? "sunset.fill" : "sunrise.fill") {
             if let sunrise, let sunset, sunset > sunrise {
-                sunArc(sunrise: sunrise, sunset: sunset)
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label("日出", systemImage: "sunrise.fill")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text(APIDate.timeLabel(sunrise, timeZone: bundle.timeZone))
-                            .font(.title3.weight(.semibold))
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(APIDate.timeLabel(isDaytime ? sunset : sunrise,
+                                               timeZone: bundle.timeZone))
+                            .font(.system(size: 38, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                        Text(isDaytime ? "日落" : "日出")
+                            .font(.subheadline)
+                            .foregroundStyle(AppTheme.secondaryInk)
                     }
-                    Spacer()
-                    VStack(spacing: 2) {
-                        Text("白昼时长")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text(daylightText(sunrise: sunrise, sunset: sunset))
-                            .font(.title3.weight(.semibold))
-                    }
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Label("日落", systemImage: "sunset.fill")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text(APIDate.timeLabel(sunset, timeZone: bundle.timeZone))
-                            .font(.title3.weight(.semibold))
-                    }
+                    Text("日出 \(APIDate.timeLabel(sunrise, timeZone: bundle.timeZone)) · 日落 \(APIDate.timeLabel(sunset, timeZone: bundle.timeZone))")
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.secondaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Text("白天 \(daylightText(sunrise: sunrise, sunset: sunset))")
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.secondaryInk)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Text("暂无日出日落数据")
                     .foregroundStyle(.secondary)
@@ -375,49 +404,89 @@ struct SunCardView: View {
         }
     }
 
-    /// 太阳轨迹：半圆弧 + 地平线，太阳点按当前时刻在白昼中的比例移动；
-    /// 日出前/日落后太阳点停在地平线端点并变暗。
-    private func sunArc(sunrise: Date, sunset: Date) -> some View {
-        let now = Date()
-        let fraction = min(max(now.timeIntervalSince(sunrise)
-                               / sunset.timeIntervalSince(sunrise), 0), 1)
-        let isDaytime = now >= sunrise && now <= sunset
-
-        return GeometryReader { geometry in
-            let width = geometry.size.width
-            let height = geometry.size.height
-            let radius = min(width / 2 - 16, height - 18)
-            let center = CGPoint(x: width / 2, y: height - 6)
-            // 弧线从左（日出，π）到右（日落，0）
-            let angle = Double.pi * (1 - fraction)
-            let sunPoint = CGPoint(
-                x: center.x + radius * CGFloat(cos(angle)),
-                y: center.y - radius * CGFloat(sin(angle))
-            )
-            ZStack {
-                Path { path in
-                    path.addArc(center: center, radius: radius,
-                                startAngle: .degrees(180), endAngle: .degrees(0),
-                                clockwise: true) // y 轴向下：顺时针从 180° 到 0° 走上半圆
-                }
-                .stroke(Color.orange.opacity(0.55),
-                        style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
-                // 地平线
-                Path { path in
-                    path.move(to: CGPoint(x: 8, y: center.y))
-                    path.addLine(to: CGPoint(x: width - 8, y: center.y))
-                }
-                .stroke(AppTheme.hairline, lineWidth: 1)
-                WeatherIcon(code: 0, isDay: isDaytime, size: 22)
-                    .position(sunPoint)
-            }
-        }
-        .frame(height: 104)
-        .accessibilityLabel(isDaytime ? "太阳在地平线以上" : "当前为夜晚")
-    }
-
     private func daylightText(sunrise: Date, sunset: Date) -> String {
         let minutes = Int(sunset.timeIntervalSince(sunrise) / 60)
-        return "\(minutes / 60)小时\(minutes % 60)分"
+        return "\(minutes / 60) 小时 \(minutes % 60) 分"
+    }
+}
+
+// MARK: - 生活指数卡片（半宽，与日出日落并排）
+
+/// 生活指数：基于体感温度、降水概率、昼夜温差与空气质量生成的提示。
+/// 只是日常参考文案，不作医疗判断；感冒只说风险提示与保暖建议。
+struct LifeIndexView: View {
+    var bundle: WeatherBundle
+
+    var body: some View {
+        Card(title: "生活指数", systemImage: "heart") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(comfortWord)
+                    .font(.system(size: 38, weight: .semibold, design: .rounded))
+                Text(clothingTip)
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.secondaryInk)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("\(carWashTip) · \(coldTip)")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.secondaryInk)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var feels: Double {
+        bundle.main.current?.apparentTemperature
+            ?? bundle.main.current?.temperature ?? 15
+    }
+
+    private var comfortWord: String {
+        switch feels {
+        case ..<0: return "严寒"
+        case ..<6: return "冷"
+        case ..<12: return "凉"
+        case ..<18: return "凉爽"
+        case ..<26: return "舒适"
+        case ..<32: return "热"
+        default: return "炎热"
+        }
+    }
+
+    private var clothingTip: String {
+        switch feels {
+        case ..<0: return "穿衣 厚羽绒加保暖内衣"
+        case ..<6: return "穿衣 羽绒服或厚棉服"
+        case ..<12: return "穿衣 厚外套加毛衣"
+        case ..<18: return "穿衣 薄外套或卫衣"
+        case ..<26: return "穿衣 长袖或短袖加薄外套"
+        case ..<32: return "穿衣 短袖，注意防晒"
+        default: return "穿衣 轻薄透气，防暑补水"
+        }
+    }
+
+    private var carWashTip: String {
+        let probability = bundle.main.daily?.precipitationProbabilityMax?[safe: 0] ?? nil
+        let code = bundle.main.current?.weatherCode
+        let raining = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99]
+            .contains(code ?? -1)
+        if raining || (probability ?? 0) >= 50 { return "洗车 不太适宜" }
+        if (probability ?? 0) >= 25 { return "洗车 较适宜" }
+        return "洗车 适宜"
+    }
+
+    private var coldTip: String {
+        let daily = bundle.main.daily
+        let high = daily?.temperatureMax?[safe: 0] ?? nil
+        let low = daily?.temperatureMin?[safe: 0] ?? nil
+        let swing = (high != nil && low != nil) ? high! - low! : 0
+        if feels < 6 || swing >= 12 {
+            return "感冒 注意保暖"
+        }
+        if feels < 12 || swing >= 9 {
+            return "感冒 早晚添衣"
+        }
+        return "感冒 风险较低"
     }
 }

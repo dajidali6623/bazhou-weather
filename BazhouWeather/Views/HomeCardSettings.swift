@@ -9,6 +9,7 @@ enum HomeCard: String, CaseIterable, Codable, Identifiable {
     case airQuality
     case wind
     case sun
+    case lifeIndex
     case details
 
     var id: String { rawValue }
@@ -22,6 +23,7 @@ enum HomeCard: String, CaseIterable, Codable, Identifiable {
         case .airQuality: return "空气质量"
         case .wind: return "风"
         case .sun: return "日出日落"
+        case .lifeIndex: return "生活指数"
         case .details: return "天气详情"
         }
     }
@@ -34,8 +36,9 @@ enum HomeCard: String, CaseIterable, Codable, Identifiable {
         case .daily: return "未来 7 天温度区间"
         case .airQuality: return "AQI 与 PM2.5 等污染物"
         case .wind: return "风速、风向与阵风"
-        case .sun: return "日出、日落与白昼时长"
-        case .details: return "体感、湿度、气压、能见度、UV 等"
+        case .sun: return "日出、日落与白昼时长（与生活指数并排半宽）"
+        case .lifeIndex: return "穿衣、洗车与感冒提示（与日出日落并排半宽）"
+        case .details: return "体感、湿度、风速、降水、气压、能见度、云量、紫外线"
         }
     }
 
@@ -48,6 +51,7 @@ enum HomeCard: String, CaseIterable, Codable, Identifiable {
         case .airQuality: return "aqi.medium"
         case .wind: return "wind"
         case .sun: return "sunrise"
+        case .lifeIndex: return "heart"
         case .details: return "square.grid.2x2"
         }
     }
@@ -79,7 +83,16 @@ final class HomeCardStore: ObservableObject {
             // 这样以后加新卡片老用户也能看到。
             var merged = saved
             for card in HomeCard.allCases where !merged.contains(where: { $0.card == card }) {
-                merged.append(HomeCardConfig(card: card, isVisible: true))
+                // 插到默认顺序中前一张卡之后（如生活指数紧跟日出日落，
+                // 保证半宽双卡并排），找不到前任才追加到末尾。
+                let all = HomeCard.allCases
+                if let ownIndex = all.firstIndex(of: card), ownIndex > 0,
+                   let predecessor = merged.firstIndex(where: { $0.card == all[ownIndex - 1] }) {
+                    merged.insert(HomeCardConfig(card: card, isVisible: true),
+                                  at: predecessor + 1)
+                } else {
+                    merged.append(HomeCardConfig(card: card, isVisible: true))
+                }
             }
             configs = merged
         } else {

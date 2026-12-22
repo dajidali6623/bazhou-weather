@@ -35,6 +35,7 @@ struct CurrentWeather: Decodable {
     var windGusts: Double?
     var surfacePressure: Double?
     var pressureMSL: Double?
+    var cloudCover: Double?
 
     enum CodingKeys: String, CodingKey {
         case time
@@ -49,6 +50,7 @@ struct CurrentWeather: Decodable {
         case windGusts = "wind_gusts_10m"
         case surfacePressure = "surface_pressure"
         case pressureMSL = "pressure_msl"
+        case cloudCover = "cloud_cover"
     }
 }
 
@@ -66,6 +68,7 @@ struct HourlyWeather: Decodable {
     var windSpeed: [Double?]?
     var windDirection: [Double?]?
     var windGusts: [Double?]?
+    var cloudCover: [Double?]?
 
     enum CodingKeys: String, CodingKey {
         case time
@@ -81,6 +84,7 @@ struct HourlyWeather: Decodable {
         case windSpeed = "wind_speed_10m"
         case windDirection = "wind_direction_10m"
         case windGusts = "wind_gusts_10m"
+        case cloudCover = "cloud_cover"
     }
 }
 
@@ -263,5 +267,31 @@ struct RainOutlook {
     var summary: String
     var expectsRain: Bool {
         hours.contains { $0.probability >= 30 || $0.amount > 0 }
+    }
+}
+
+/// 启动页缓存快照：上次成功拉取的实时天气摘要，启动时立即呈现，
+/// 新数据回来后平滑过渡到首页。只存展示必需字段，不存完整预报。
+struct CachedWeatherSnapshot: Codable {
+    var placeName: String
+    var placeDetail: String?
+    var temperature: Double?
+    var apparentTemperature: Double?
+    var weatherCode: Int?
+    var isDay: Bool
+    var high: Double?
+    var low: Double?
+    var fetchedAt: Date
+
+    init(bundle: WeatherBundle) {
+        placeName = bundle.place.name
+        placeDetail = bundle.place.detail
+        temperature = bundle.main.current?.temperature
+        apparentTemperature = bundle.main.current?.apparentTemperature
+        weatherCode = bundle.main.current?.weatherCode
+        isDay = (bundle.main.current?.isDay ?? 1) == 1
+        high = bundle.main.daily?.temperatureMax?[safe: 0] ?? nil
+        low = bundle.main.daily?.temperatureMin?[safe: 0] ?? nil
+        fetchedAt = bundle.fetchedAt
     }
 }

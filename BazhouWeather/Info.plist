@@ -4,6 +4,11 @@
 <dict>
 	<key>CFBundleDisplayName</key>
 	<string>巴州天气</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>定位只用来显示你所在城市的天气，获取一次位置后不会持续追踪。拒绝定位时将显示默认地点，也可手动搜索城市。</string>
 </dict>
