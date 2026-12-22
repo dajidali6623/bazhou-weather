@@ -4,8 +4,8 @@ import SwiftUI
 /// 卡片只用低透明白填充 + 亮边描边，不用实时模糊，滚动性能不受影响。
 enum AppTheme {
     static let ink = Color.white
-    static let secondaryInk = Color.white.opacity(0.72)
-    static let tertiaryInk = Color.white.opacity(0.55)
+    static let secondaryInk = Color.white.opacity(0.84)
+    static let tertiaryInk = Color.white.opacity(0.68)
     static let accent = Color(red: 0.55, green: 0.82, blue: 1.0)
     static let paleBlue = Color.white.opacity(0.28)
     static let pageBottom = Color(red: 0.10, green: 0.18, blue: 0.30)
@@ -93,8 +93,8 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
     var interactive: Bool = false
     /// 底色渐变（近不透明实色）：默认极淡蓝灰到近白，
     /// 给卡片一点色彩又不花；染色卡传各自的淡色。
-    var fillColors: [Color] = [Color.white.opacity(0.24),
-                               Color.white.opacity(0.14)]
+    var fillColors: [Color] = [Color.white.opacity(0.44),
+                               Color.white.opacity(0.35)]
     /// 内层小格子/图标底不投阴影：阴影要离屏渲染，十几处叠加拖滚动。
     var castsShadow: Bool = true
 
@@ -107,8 +107,8 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
             content
                 .background {
                     shape.fill(LinearGradient(
-                        colors: [Color.white.opacity(0.28),
-                                 Color.white.opacity(0.16)],
+                        colors: [Color.white.opacity(0.44),
+                                 Color.white.opacity(0.35)],
                         startPoint: .topLeading, endPoint: .bottomTrailing))
                     shape.fill(highlight)
                 }
@@ -117,7 +117,7 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
                         radius: 8, y: 3)
         } else {
             // 卡片/图标底不用实时模糊：十几张卡叠 blur 是滚动掉帧主因。
-            // 改白色低透明填充（0.14–0.28）+ 斜向高光 + 亮边描边，
+            // 改白色半透明填充（0.35–0.45）+ 斜向高光 + 亮边描边，
             // 背景场景透过卡片可见，纯填充混合开销很低，滚动仍跟手。
             content
                 .background {
@@ -135,7 +135,7 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
     }
 
     private var highlight: LinearGradient {
-        LinearGradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0)],
+        LinearGradient(colors: [Color.white.opacity(0.12), Color.white.opacity(0)],
                        startPoint: .topLeading, endPoint: .center)
     }
 
@@ -158,10 +158,10 @@ extension View {
         if let tint {
             // 透明玻璃 + 同色系淡淡染色：详情格子染色略深，与大卡拉开层次。
             colors = strongTint
-                ? [tint.accent.opacity(0.24), Color.white.opacity(0.16)]
-                : [tint.accent.opacity(0.15), Color.white.opacity(0.14)]
+                ? [tint.accent.opacity(0.38), Color.white.opacity(0.36)]
+                : [tint.accent.opacity(0.30), Color.white.opacity(0.35)]
         } else {
-            colors = [Color.white.opacity(0.24), Color.white.opacity(0.14)]
+            colors = [Color.white.opacity(0.44), Color.white.opacity(0.35)]
         }
         return modifier(LiquidGlass(
             shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
@@ -173,17 +173,17 @@ extension View {
         let t = tint ?? .blue
         return modifier(LiquidGlass(shape: Capsule(style: .continuous),
                                     interactive: interactive,
-                                    fillColors: [t.accent.opacity(0.20),
-                                                 Color.white.opacity(0.16)]))
+                                    fillColors: [t.accent.opacity(0.34),
+                                                 Color.white.opacity(0.34)]))
     }
 
     /// 玻璃圆形（图标底 / 顶部按钮）。tint 时图标圆底同色系染色。
     func glassCircle(interactive: Bool = false, tint: CardTint? = nil) -> some View {
         let colors: [Color]
         if let tint {
-            colors = [tint.accent.opacity(0.26), Color.white.opacity(0.18)]
+            colors = [tint.accent.opacity(0.40), Color.white.opacity(0.35)]
         } else {
-            colors = [Color.white.opacity(0.26), Color.white.opacity(0.16)]
+            colors = [Color.white.opacity(0.42), Color.white.opacity(0.34)]
         }
         return modifier(LiquidGlass(shape: Circle(), interactive: interactive,
                                     fillColors: colors, castsShadow: interactive))

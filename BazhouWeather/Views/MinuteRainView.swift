@@ -68,27 +68,47 @@ struct MinuteRainView: View {
     }
 
     /// 一句话：开始 · 最强 · 停止，如「19时起有雪 · 2时最强 · 10时前停」。
+    /// 按下标算连续降水段：正在下时当前小时必算湿，停止时刻取降水段结束的
+    /// 下一小时，且不早于最强小时之后，避免出现「正在下却 15 时前停」。
     private func headline(_ outlook: RainOutlook) -> String {
-        let wet = outlook.wetHours
-        guard let first = wet.first, let last = wet.last else {
+        let hours = outlook.hours
+        let wetFlags = hours.indices.map { index in
+            isWet(hours[index], index: index, outlook: outlook)
+        }
+        guard let firstIndex = wetFlags.firstIndex(of: true) else {
             return "未来 24 小时预计无明显\(kind)"
+        }
+        // 连续降水段：从首个湿小时起，中间允许 1 小时空档（毛毛雨时断时续）。
+        var segmentEnd = firstIndex
+        var gap = 0
+        for index in (firstIndex + 1)..<hours.count {
+            if wetFlags[index] {
+                segmentEnd = index
+                gap = 0
+            } else {
+                gap += 1
+                if gap > 1 { break }
+            }
         }
         var parts: [String] = []
         if outlook.isCurrentlyPrecipitating {
             parts.append("正在\(kind)")
         } else {
-            parts.append("\(hourText(first.date))起有\(noun)")
+            parts.append("\(hourText(hours[firstIndex].date))起有\(noun)")
         }
-        // 最强小时：降水量最大者；量全为微量时看概率。
-        let strongest = wet.max {
-            ($0.amount, $0.probability) < ($1.amount, $1.probability)
+        // 最强小时：降水段内量最大者；量全为微量时看概率。
+        let segment = Array(hours[firstIndex...segmentEnd])
+        let strongestOffset = segment.indices.max {
+            (segment[$0].amount, segment[$0].probability)
+                < (segment[$1].amount, segment[$1].probability)
+        } ?? 0
+        let strongestIndex = firstIndex + strongestOffset
+        if segment.count > 1 {
+            parts.append("\(hourText(hours[strongestIndex].date))最强")
         }
-        if let strongest, strongest.date != first.date || wet.count > 1 {
-            parts.append("\(hourText(strongest.date))最强")
-        }
-        if let lastIndex = outlook.hours.firstIndex(where: { $0.date == last.date }),
-           lastIndex + 1 < outlook.hours.count {
-            parts.append("\(hourText(outlook.hours[lastIndex + 1].date))前停")
+        let stopIndex = max(segmentEnd, strongestIndex) + 1
+        if stopIndex < hours.count {
+            parts.append("\(hourText(hours[stopIndex].date))前停")
         } else {
             parts.append("24 小时后仍有\(noun)")
         }
@@ -123,29 +143,35 @@ struct MinuteRainView: View {
                     HStack(alignment: .bottom, spacing: 0) {
                         ForEach(Array(hours.enumerated()), id: \.offset) { index, hour in
                             let wet = isWet(hour, index: index, outlook: outlook)
+                            // 微量也画矮柱（最低 16pt、宽 8pt），不再是圆点；
+                            // 干小时不画填充，避免底部一条虚线。
                             let barHeight = wet
-                                ? max(8, CGFloat(hour.amount / ceiling) * barMaxHeight)
-                                : 2
+                                ? max(16, CGFloat(hour.amount / ceiling) * barMaxHeight)
+                                : 0
                             ZStack(alignment: .bottom) {
                                 // 淡色轨道衬底，柱子更醒目、列宽更清楚。
                                 RoundedRectangle(cornerRadius: 4.5, style: .continuous)
                                     .fill(AppTheme.accent.opacity(0.08))
-                                    .frame(width: 9, height: barMaxHeight)
-                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                    .frame(width: 8, height: barMaxHeight)
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
                                     .fill(LinearGradient(
                                         colors: [Color(red: 0.45, green: 0.78, blue: 0.86),
                                                  Color(red: 0.40, green: 0.72, blue: 1.0)],
                                         startPoint: .bottom, endPoint: .top))
-                                    .frame(width: 9, height: barHeight)
-                                // 每 3 小时标降水量 mm：与柱子同列居中，紧贴柱顶上方。
+                                    .frame(width: 8, height: barHeight)
+                                // 每 3 小时标降水量 mm：overlay 贴柱顶上方，
+                                // 不参与列宽计算，免得把整卡撑出屏幕边。
                                 if index % 3 == 0, wet {
-                                    Text(amountLabel(hour))
-                                        .font(.system(size: 11, weight: .semibold)
-                                            .monospacedDigit())
-                                        .foregroundStyle(AppTheme.secondaryInk)
-                                        .lineLimit(1)
-                                        .fixedSize()
-                                        .offset(y: -(barHeight + 3))
+                                    Color.clear
+                                        .overlay(alignment: .bottom) {
+                                            Text(amountLabel(hour))
+                                                .font(.system(size: 11, weight: .semibold)
+                                                    .monospacedDigit())
+                                                .foregroundStyle(AppTheme.secondaryInk)
+                                                .lineLimit(1)
+                                                .fixedSize()
+                                                .offset(y: -(barHeight + 3))
+                                        }
                                 }
                             }
                             .frame(maxWidth: .infinity)
@@ -159,14 +185,17 @@ struct MinuteRainView: View {
                     ForEach(Array(hours.enumerated()), id: \.offset) { index, hour in
                         Group {
                             if index % 6 == 0 {
-                                Text(index == 0 ? "现在" : hourText(hour.date))
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(AppTheme.secondaryInk)
-                                    .monospacedDigit()
-                                    .lineLimit(1)
-                                    .fixedSize()
-                                    .offset(x: index == 0 ? 8
-                                            : (index == hours.count - 1 ? -8 : 0))
+                                Color.clear
+                                    .overlay {
+                                        Text(index == 0 ? "现在" : hourText(hour.date))
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(AppTheme.secondaryInk)
+                                            .monospacedDigit()
+                                            .lineLimit(1)
+                                            .fixedSize()
+                                            .offset(x: index == 0 ? 8
+                                                    : (index == hours.count - 1 ? -8 : 0))
+                                    }
                             } else {
                                 Color.clear
                             }
@@ -187,6 +216,7 @@ struct MinuteRainView: View {
             .monospacedDigit()
             .frame(width: 34, height: plotHeight, alignment: .topTrailing)
         }
+        .padding(.horizontal, 2)
     }
 
     private func isWet(_ hour: RainOutlook.Hour, index: Int,
