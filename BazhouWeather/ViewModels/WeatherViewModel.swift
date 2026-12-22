@@ -137,8 +137,12 @@ final class WeatherViewModel: ObservableObject {
         }
     }
 
+    /// 城市搜索：原生 MapKit/CLGeocoder 优先（中文地名准），
+    /// 无结果时回退 Open-Meteo geocoding（拼音、国外地名）。
     func search(keyword: String) async throws -> [Place] {
-        try await service.searchPlaces(keyword: keyword)
+        let native = await PlaceSearchService.search(keyword: keyword)
+        if !native.isEmpty { return native }
+        return try await service.searchPlaces(keyword: keyword)
     }
 
     private func persistPlace() {

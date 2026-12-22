@@ -1,5 +1,6 @@
 import CoreLocation
 import Foundation
+import MapKit
 
 enum LocationError: LocalizedError {
     case denied
@@ -110,5 +111,109 @@ extension LocationManager: CLLocationManagerDelegate {
         Task { @MainActor in
             resume(with: .failure(LocationError.unavailable(error.localizedDescription)))
         }
+    }
+}
+
+/// 城市搜索：优先 iOS 原生 MapKit（中文地名、区县支持好），
+/// 原生无结果时再用 CLGeocoder 补一轮；都无结果返回空，
+/// 由调用方回退 Open-Meteo geocoding（拼音/国外地名）。
+enum PlaceSearchService {
+    static func search(keyword: String) async -> [Place] {
+        let fromMapKit = await searchWithMapKit(keyword: keyword)
+        if !fromMapKit.isEmpty { return fromMapKit }
+        return await searchWithGeocoder(keyword: keyword)
+    }
+
+    // MARK: MKLocalSearch
+
+    private static func searchWithMapKit(keyword: String) async -> [Place] {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = keyword
+        request.resultTypes = [.address]
+        let search = MKLocalSearch(request: request)
+        let response = try? await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<MKLocalSearch.Response, Error>) in
+                search.start { response, error in
+                    if let response {
+                        cont.resume(returning: response)
+                    } else {
+                        cont.resume(throwing: error ?? LocationError.unavailable("搜索无结果"))
+                    }
+                }
+            }
+        } onCancel: {
+            search.cancel()
+        }
+        guard let response else { return [] }
+        let places = response.mapItems.compactMap { item -> Place? in
+            let mark = item.placemark
+            return place(
+                name: mark.name ?? mark.subLocality ?? mark.locality,
+                detailParts: [mark.administrativeArea, mark.subAdministrativeArea,
+                              mark.locality, mark.country],
+                coordinate: mark.coordinate
+            )
+        }
+        return ranked(places, keyword: keyword)
+    }
+
+    // MARK: CLGeocoder
+
+    private static func searchWithGeocoder(keyword: String) async -> [Place] {
+        let geocoder = CLGeocoder()
+        let marks = try? await geocoder.geocodeAddressString(
+            keyword,
+            in: nil,
+            preferredLocale: Locale(identifier: "zh_CN")
+        )
+        guard let marks else { return [] }
+        let places = marks.compactMap { mark -> Place? in
+            guard let location = mark.location else { return nil }
+            return place(
+                name: mark.subLocality ?? mark.locality ?? mark.name,
+                detailParts: [mark.administrativeArea, mark.subAdministrativeArea,
+                              mark.locality, mark.country],
+                coordinate: location.coordinate
+            )
+        }
+        return ranked(places, keyword: keyword)
+    }
+
+    // MARK: 组装与排序
+
+    private static func place(name: String?, detailParts: [String?],
+                              coordinate: CLLocationCoordinate2D) -> Place? {
+        guard let name, !name.isEmpty,
+              CLLocationCoordinate2DIsValid(coordinate),
+              !(coordinate.latitude == 0 && coordinate.longitude == 0) else { return nil }
+        var seen = Set<String>([name])
+        let detail = detailParts
+            .compactMap { $0 }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+            .joined(separator: " · ")
+        return Place(
+            id: String(format: "apple-%.3f,%.3f", coordinate.latitude, coordinate.longitude),
+            name: name,
+            detail: detail.isEmpty ? nil : detail,
+            latitude: coordinate.latitude,
+            longitude: coordinate.longitude
+        )
+    }
+
+    /// 名称与关键词越接近越靠前；按坐标去重，最多 20 条。
+    private static func ranked(_ places: [Place], keyword: String) -> [Place] {
+        func score(_ place: Place) -> Int {
+            if place.name == keyword { return 0 }
+            if place.name.hasPrefix(keyword) { return 1 }
+            if place.name.contains(keyword) { return 2 }
+            if place.detail?.contains(keyword) == true { return 3 }
+            return 4
+        }
+        var seen = Set<String>()
+        return places
+            .sorted { score($0) < score($1) }
+            .filter { seen.insert($0.favoriteKey).inserted }
+            .prefix(20)
+            .map { $0 }
     }
 }
