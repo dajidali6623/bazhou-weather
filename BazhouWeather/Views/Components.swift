@@ -43,40 +43,52 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                .background(shape.fill(Color.white.opacity(tintOpacity * 0.55)))
-                .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
-                .overlay(
-                    shape.strokeBorder(
-                        LinearGradient(colors: [Color.white.opacity(0.85),
-                                                Color.white.opacity(0.18)],
-                                       startPoint: .top, endPoint: .bottom),
-                        lineWidth: 0.8)
-                )
-                .shadow(color: Color(red: 0.25, green: 0.42, blue: 0.58).opacity(0.12),
-                        radius: 16, y: 6)
+        if interactive {
+            // 只有少数悬浮按钮保留真玻璃（实时模糊），数量少不拖滚动。
+            if #available(iOS 26.0, *) {
+                content
+                    .background(shape.fill(Color.white.opacity(tintOpacity * 0.55)))
+                    .glassEffect(.regular.interactive(), in: shape)
+                    .overlay(borderOverlay)
+                    .shadow(color: Color(red: 0.25, green: 0.42, blue: 0.58).opacity(0.14),
+                            radius: 10, y: 4)
+            } else {
+                content
+                    .background {
+                        shape.fill(.ultraThinMaterial)
+                        shape.fill(Color.white.opacity(tintOpacity))
+                        shape.fill(highlight)
+                    }
+                    .overlay(borderOverlay)
+                    .shadow(color: Color(red: 0.25, green: 0.42, blue: 0.58).opacity(0.14),
+                            radius: 10, y: 4)
+            }
         } else {
+            // 卡片/图标底不用实时模糊：十几张卡叠 blur 是滚动掉帧主因。
+            // 改半透明实色 + 斜向高光 + 亮边模拟玻璃，视觉接近、GPU 零模糊开销。
             content
                 .background {
-                    shape.fill(.ultraThinMaterial)
-                    shape.fill(Color.white.opacity(tintOpacity))
-                    // 左上斜向高光，模拟玻璃反光。
-                    shape.fill(LinearGradient(
-                        colors: [Color.white.opacity(0.35), Color.white.opacity(0)],
-                        startPoint: .topLeading, endPoint: .center))
+                    shape.fill(Color.white.opacity(min(tintOpacity + 0.34, 0.90)))
+                    shape.fill(highlight)
                 }
-                .overlay(
-                    shape.strokeBorder(
-                        LinearGradient(colors: [Color.white.opacity(0.95),
-                                                Color.white.opacity(0.25),
-                                                AppTheme.hairline],
-                                       startPoint: .top, endPoint: .bottom),
-                        lineWidth: 0.9)
-                )
-                .shadow(color: Color(red: 0.25, green: 0.42, blue: 0.58).opacity(0.12),
-                        radius: 16, y: 6)
+                .overlay(borderOverlay)
+                .shadow(color: Color(red: 0.25, green: 0.42, blue: 0.58).opacity(0.07),
+                        radius: 7, y: 3)
         }
+    }
+
+    private var highlight: LinearGradient {
+        LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0)],
+                       startPoint: .topLeading, endPoint: .center)
+    }
+
+    private var borderOverlay: some View {
+        shape.strokeBorder(
+            LinearGradient(colors: [Color.white.opacity(0.95),
+                                    Color.white.opacity(0.25),
+                                    AppTheme.hairline],
+                           startPoint: .top, endPoint: .bottom),
+            lineWidth: 0.9)
     }
 }
 

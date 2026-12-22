@@ -13,6 +13,8 @@ struct AnimatedWeatherBackground: View {
     var isDay: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 天空图横移偏移：用系统动画做变换（合成器处理），不再 20fps 重绘整图。
+    @State private var drift: CGFloat = -7
 
     private var scene: Scene {
         Scene(weatherCode: weatherCode, isDay: isDay)
@@ -29,12 +31,15 @@ struct AnimatedWeatherBackground: View {
 
                 skyImage(size: geometry.size)
 
-                // 轻微动态层：只保留雨、雪、雾和雷电，不再画卡通云/太阳/月亮。
-                if reduceMotion {
-                    canvas(time: 12)
-                } else {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-                        canvas(time: timeline.date.timeIntervalSinceReferenceDate)
+                // 粒子层只在雨/雪/雾/雷时存在；晴/多云/阴/夜不跑 TimelineView，
+                // 避免常驻 30fps 失效重绘和滚动抢帧。
+                if scene.needsParticles {
+                    if reduceMotion {
+                        canvas(time: 12)
+                    } else {
+                        TimelineView(.animation(minimumInterval: scene.frameInterval)) { timeline in
+                            canvas(time: timeline.date.timeIntervalSinceReferenceDate)
+                        }
                     }
                 }
             }
@@ -48,10 +53,7 @@ struct AnimatedWeatherBackground: View {
     /// 因此头部和卡片可以统一使用深色文字。
     private func skyImage(size: CGSize) -> some View {
         let imageHeight = size.height * 0.62
-        return TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { timeline in
-            let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
-            let drift = CGFloat(sin(time * 0.035)) * 7
-            ZStack(alignment: .top) {
+        return ZStack(alignment: .top) {
                 Image(scene.imageName)
                     .resizable()
                     .scaledToFill()
@@ -85,8 +87,13 @@ struct AnimatedWeatherBackground: View {
                     ],
                     startPoint: .top, endPoint: .bottom)
             )
-        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear {
+            guard !reduceMotion else { drift = 0; return }
+            withAnimation(.easeInOut(duration: 16).repeatForever(autoreverses: true)) {
+                drift = 7
+            }
+        }
     }
 
     private func canvas(time: TimeInterval) -> some View {
@@ -142,6 +149,21 @@ struct AnimatedWeatherBackground: View {
             }
         }
 
+
+        var needsParticles: Bool {
+            switch self {
+            case .fog, .rain, .thunder, .snow: return true
+            case .clearDay, .cloudy, .overcast, .night: return false
+            }
+        }
+
+        /// 雨丝需要 30fps 才顺，雪/雾 20fps 足够。
+        var frameInterval: Double {
+            switch self {
+            case .rain, .thunder: return 1.0 / 30.0
+            default: return 1.0 / 20.0
+            }
+        }
 
         var imageName: String {
             switch self {

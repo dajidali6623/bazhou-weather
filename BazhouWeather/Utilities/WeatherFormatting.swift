@@ -244,45 +244,52 @@ enum Format {
 /// Open-Meteo 返回的是当地墙钟时间字符串（如 2026-12-22T08:00），
 /// 需配合响应里的时区解析成绝对时间。
 enum APIDate {
-    static func parse(_ string: String, timeZone: TimeZone) -> Date? {
+    /// DateFormatter 创建很贵且逐小时/逐日每行都调用，缓存复用（加锁保线程安全）。
+    private static var cache: [String: DateFormatter] = [:]
+    private static let lock = NSLock()
+
+    private static func formatter(format: String, locale: String,
+                                  timeZone: TimeZone) -> DateFormatter {
+        let key = "\(format)|\(locale)|\(timeZone.identifier)"
+        lock.lock(); defer { lock.unlock() }
+        if let cached = cache[key] { return cached }
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.locale = Locale(identifier: locale)
         formatter.timeZone = timeZone
-        formatter.dateFormat = string.contains("T") ? "yyyy-MM-dd'T'HH:mm" : "yyyy-MM-dd"
+        formatter.dateFormat = format
+        cache[key] = formatter
+        return formatter
+    }
+
+    static func parse(_ string: String, timeZone: TimeZone) -> Date? {
+        let format = string.contains("T") ? "yyyy-MM-dd'T'HH:mm" : "yyyy-MM-dd"
+        let formatter = formatter(format: format, locale: "en_US_POSIX", timeZone: timeZone)
+        lock.lock(); defer { lock.unlock() }
         return formatter.date(from: string)
     }
 
     static func hourLabel(_ date: Date, timeZone: TimeZone) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "HH时"
-        return formatter.string(from: date)
+        string(date, format: "HH时", timeZone: timeZone)
     }
 
     static func timeLabel(_ date: Date?, timeZone: TimeZone) -> String {
         guard let date else { return "—" }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
+        return string(date, format: "HH:mm", timeZone: timeZone)
     }
 
     static func weekdayLabel(_ date: Date, timeZone: TimeZone, isToday: Bool) -> String {
         if isToday { return "今天" }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "EEE"
-        return formatter.string(from: date)
+        return string(date, format: "EEE", timeZone: timeZone)
     }
 
     static func dateLabel(_ date: Date, timeZone: TimeZone) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "M月d日"
+        string(date, format: "M月d日", timeZone: timeZone)
+    }
+
+    private static func string(_ date: Date, format: String,
+                               timeZone: TimeZone) -> String {
+        let formatter = formatter(format: format, locale: "zh_CN", timeZone: timeZone)
+        lock.lock(); defer { lock.unlock() }
         return formatter.string(from: date)
     }
 }

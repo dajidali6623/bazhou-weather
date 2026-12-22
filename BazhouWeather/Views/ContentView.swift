@@ -113,7 +113,8 @@ struct ContentView: View {
 
     private func loadedView(_ bundle: WeatherBundle) -> some View {
         ScrollView {
-            VStack(spacing: 14) {
+            // Lazy：屏外卡片不提前渲染（图表/详情格子），滚动只画可见部分。
+            LazyVStack(spacing: 14) {
                 headerBar
                 if let notice = viewModel.notice {
                     noticeBanner(notice)
