@@ -117,7 +117,40 @@ struct HourlyChartView: View {
         let temps = points.map(\.temperature)
         let low = (temps.min() ?? 0) - 2
         let high = (temps.max() ?? 10) + 2
-        return Chart {
+        return VStack(spacing: 2) {
+            iconStrip(points)
+            temperatureCurve(points, low: low, high: high)
+        }
+    }
+
+    /// 图标条：独立等分网格行，每 3 小时一格（共 8 格），格内图标+时刻居中。
+    /// 不再用图表坐标定位，避免首格钳制/推开造成的错位重叠；
+    /// 右侧留出与 Y 轴标签等宽的边距，使网格与绘图区左右对齐，
+    /// 每格中心正对应其 3 小时时段在 24 小时时间轴上的位置。
+    private func iconStrip(_ points: [HourlyPoint]) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Array(stride(from: 0, to: points.count, by: 3)), id: \.self) { index in
+                let point = points[index]
+                VStack(spacing: 1) {
+                    WeatherIcon(code: point.weatherCode,
+                                isDay: point.isDay, size: 20)
+                    Text(APIDate.hourLabel(point.date,
+                                           timeZone: bundle.timeZone))
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(AppTheme.secondaryInk)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.trailing, 34)
+        .allowsHitTesting(false)
+    }
+
+    private func temperatureCurve(_ points: [HourlyPoint],
+                                  low: Double, high: Double) -> some View {
+        Chart {
             ForEach(points) { point in
                 AreaMark(
                     x: .value("时间", point.date),
@@ -168,7 +201,6 @@ struct HourlyChartView: View {
             }
         }
         // 手指横向滑动选小时；同时手势不抢纵向滚动（竖滑仍滚页面）。
-        // 曲线上方每 3 小时一个彩色天气图标 + 时刻，用图表坐标定位与时间轴对齐。
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 ZStack {
@@ -196,32 +228,11 @@ struct HourlyChartView: View {
                                             geometry: geometry, points: points)
                             scheduleHideBubble(after: 1.6)
                         }
-                    if let plotFrame = proxy.plotFrame {
-                        let frame = geometry[plotFrame]
-                        let centers = iconCenters(points: points, proxy: proxy,
-                                                  frame: frame,
-                                                  width: geometry.size.width)
-                        ForEach(centers, id: \.index) { item in
-                            let point = points[item.index]
-                            VStack(spacing: 1) {
-                                WeatherIcon(code: point.weatherCode,
-                                            isDay: point.isDay, size: 19)
-                                Text(APIDate.hourLabel(point.date,
-                                                       timeZone: bundle.timeZone))
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(AppTheme.secondaryInk)
-                                    .monospacedDigit()
-                            }
-                            .frame(width: 36)
-                            .position(x: item.x, y: frame.minY - 24)
-                            .allowsHitTesting(false)
-                        }
-                    }
                 }
             }
         }
         .chartPlotStyle { plot in
-            plot.padding(.top, 46)
+            plot.padding(.top, 28)
         }
         .sensoryFeedback(.selection, trigger: selectedIndex)
         .chartYScale(domain: low...high)
@@ -245,35 +256,7 @@ struct HourlyChartView: View {
                 }
             }
         }
-        .frame(height: 216)
-    }
-
-    /// 图标条中心位置：先按时间轴坐标定位，再强制相邻间距不小于 38pt。
-    /// 首个图标贴着绘图区左缘，若只做边界钳制会向右挤到第二个图标上重叠，
-    /// 所以钳制后还要逐个推开，最后整体不超出右界。
-    private func iconCenters(points: [HourlyPoint], proxy: ChartProxy,
-                             frame: CGRect, width: CGFloat)
-        -> [(index: Int, x: CGFloat)] {
-        let minGap: CGFloat = 38
-        let lower: CGFloat = 18
-        let upper = max(lower, width - 18)
-        var result: [(index: Int, x: CGFloat)] = []
-        for index in stride(from: 0, to: points.count, by: 3) {
-            guard let x = proxy.position(forX: points[index].date) else { continue }
-            var center = min(max(frame.minX + x, lower), upper)
-            if let previous = result.last {
-                center = max(center, previous.x + minGap)
-            }
-            result.append((index: index, x: center))
-        }
-        // 推开后若超出右界，从右往左回压，保证不重叠且不出卡片。
-        if let last = result.last, last.x > upper {
-            result[result.count - 1].x = upper
-            for i in stride(from: result.count - 2, through: 0, by: -1) {
-                result[i].x = min(result[i].x, result[i + 1].x - minGap)
-            }
-        }
-        return result
+        .frame(height: 172)
     }
 
     /// 按住/滑动时显示气泡（取消待执行的淡出）。
