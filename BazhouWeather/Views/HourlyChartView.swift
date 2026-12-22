@@ -28,6 +28,17 @@ struct HourlyChartView: View {
                 temperatureChart(points)
             }
 
+            // 下拉刷新/切城市等数据更新后不自动显示气泡，清掉旧选中。
+            // 只有手指触摸曲线时才由手势重新显示。
+            Color.clear
+                .frame(height: 0)
+                .onChange(of: bundle.fetchedAt) { _, _ in
+                    hideBubbleTask?.cancel()
+                    hideBubbleTask = nil
+                    bubbleOpacity = 0
+                    selectedIndex = nil
+                }
+
             let precipitation = viewModel.hourlyPrecipitation(for: bundle)
                 .map { PrecipitationPoint(date: $0.date, probability: $0.probability) }
             if precipitation.contains(where: { $0.probability >= 10 }) {
