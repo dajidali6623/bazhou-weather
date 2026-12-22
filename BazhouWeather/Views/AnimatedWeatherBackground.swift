@@ -1,20 +1,25 @@
 import SwiftUI
 
-/// 动态天气背景：顶部写实天空图向下淡出到浅蓝白页面，Canvas 只叠加克制的雨/雪/雾。
-/// - 晴/多云/阴/夜：使用对应写实天空图，缓慢横移
+/// 动态天气背景：顶部写实天空图向下淡出到浅蓝白页面，叠加明显但克制的动态层。
+/// - 所有场景：天空图大幅缓慢横移 + 两层半透明云雾单向飘移（远慢近快，视差）
+/// - 晴：太阳光晕呼吸；夜：星星闪烁 + 月光晕呼吸
 /// - 雾/雾霾：多云图加灰黄罩 + 多层雾带横向漂移
 /// - 雨：雨图 + 远近两层斜雨丝，按天气代码分强度；雷雨再加闪电
 /// - 雪：多云图加冷白罩 + 雪花飘落摇摆
 ///
-/// 性能：图片层 20fps 微移、粒子 Canvas 30fps 且数量封顶。
+/// 性能：云层/光晕/星星全部是系统动画的变换与透明度（合成器处理，零逐帧重绘），
+/// 只有雨/雪/雾粒子走 Canvas TimelineView 且数量封顶，滚动不抢帧。
 /// 系统开启「减弱动态效果」时降级为静态画面（固定时刻的一帧，不跑动画）。
 struct AnimatedWeatherBackground: View {
     var weatherCode: Int?
     var isDay: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// 天空图横移偏移：用系统动画做变换（合成器处理），不再 20fps 重绘整图。
-    @State private var drift: CGFloat = -7
+    /// 天空图横移偏移：用系统动画做变换（合成器处理），不再逐帧重绘整图。
+    /// 幅度 ±36pt、单程 26 秒，肉眼能看出云在动又不晕。
+    @State private var drift: CGFloat = -36
+    /// 太阳/月亮光晕呼吸开关。
+    @State private var glowPulse = false
 
     private var scene: Scene {
         Scene(weatherCode: weatherCode, isDay: isDay)
@@ -30,6 +35,20 @@ struct AnimatedWeatherBackground: View {
                     startPoint: .top, endPoint: .bottom)
 
                 skyImage(size: geometry.size)
+
+                // 光晕层：晴天太阳呼吸、夜晚月光呼吸（变换+透明度动画，合成器处理）。
+                if scene == .clearDay {
+                    sunGlow(size: geometry.size)
+                } else if scene == .night {
+                    moonGlow(size: geometry.size)
+                    if !reduceMotion {
+                        StarTwinkleLayer(size: geometry.size)
+                    }
+                }
+
+                // 云雾飘移层：远/近两层单向循环横移，制造云层流动的视差。
+                // 纯 offset 变换动画，不逐帧重绘，滚动时不抢帧。
+                cloudLayers(size: geometry.size)
 
                 // 粒子层只在雨/雪/雾/雷时存在；晴/多云/阴/夜不跑 TimelineView，
                 // 避免常驻 30fps 失效重绘和滚动抢帧。
@@ -57,7 +76,7 @@ struct AnimatedWeatherBackground: View {
                 Image(scene.imageName)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: size.width + 18, height: imageHeight)
+                    .frame(width: size.width + 80, height: imageHeight)
                     .offset(x: drift)
                     .clipped()
 
@@ -90,10 +109,74 @@ struct AnimatedWeatherBackground: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear {
             guard !reduceMotion else { drift = 0; return }
-            withAnimation(.easeInOut(duration: 16).repeatForever(autoreverses: true)) {
-                drift = 7
+            withAnimation(.easeInOut(duration: 26).repeatForever(autoreverses: true)) {
+                drift = 36
+            }
+            withAnimation(.easeInOut(duration: 5).repeatForever(autoreverses: true)) {
+                glowPulse = true
             }
         }
+    }
+
+    /// 两层云雾飘移：远层小而淡、飘得慢；近层大而稍实、飘得快。
+    /// 减弱动态效果时只静态叠一层，不启动画。
+    @ViewBuilder
+    private func cloudLayers(size: CGSize) -> some View {
+        let style = scene.cloudStyle
+        let layerHeight = size.height * 0.55
+        ZStack(alignment: .topLeading) {
+            CloudDriftLayer(width: size.width, height: layerHeight,
+                            duration: style.farDuration, color: style.farColor,
+                            opacity: style.farOpacity, count: 4, seedBase: 200,
+                            animated: !reduceMotion)
+            CloudDriftLayer(width: size.width, height: layerHeight,
+                            duration: style.nearDuration, color: style.nearColor,
+                            opacity: style.nearOpacity, count: 3, seedBase: 300,
+                            animated: !reduceMotion)
+        }
+        .frame(width: size.width, height: layerHeight, alignment: .topLeading)
+        .clipped()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .allowsHitTesting(false)
+    }
+
+    /// 晴天太阳光晕：右上暖黄径向光，缩放+透明度呼吸，光线微动。
+    private func sunGlow(size: CGSize) -> some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(
+                    colors: [Color(red: 1.0, green: 0.85, blue: 0.45)
+                                .opacity(glowPulse ? 0.50 : 0.34),
+                             Color(red: 1.0, green: 0.80, blue: 0.40).opacity(0.16),
+                             Color.clear],
+                    center: .center, startRadius: 0, endRadius: 190))
+                .frame(width: 380, height: 380)
+                .scaleEffect(glowPulse ? 1.14 : 0.96)
+            Circle()
+                .fill(RadialGradient(
+                    colors: [Color.white.opacity(glowPulse ? 0.55 : 0.40),
+                             Color.clear],
+                    center: .center, startRadius: 0, endRadius: 70))
+                .frame(width: 140, height: 140)
+                .scaleEffect(glowPulse ? 1.10 : 0.94)
+        }
+        .position(x: size.width * 0.84, y: size.height * 0.09)
+        .allowsHitTesting(false)
+    }
+
+    /// 夜晚月光晕：右上清冷微光，呼吸比太阳更慢更淡。
+    private func moonGlow(size: CGSize) -> some View {
+        Circle()
+            .fill(RadialGradient(
+                colors: [Color(red: 0.85, green: 0.90, blue: 1.0)
+                            .opacity(glowPulse ? 0.34 : 0.22),
+                         Color(red: 0.75, green: 0.84, blue: 1.0).opacity(0.10),
+                         Color.clear],
+                center: .center, startRadius: 0, endRadius: 150))
+            .frame(width: 300, height: 300)
+            .scaleEffect(glowPulse ? 1.12 : 0.96)
+            .position(x: size.width * 0.82, y: size.height * 0.08)
+            .allowsHitTesting(false)
     }
 
     private func canvas(time: TimeInterval) -> some View {
@@ -209,6 +292,61 @@ struct AnimatedWeatherBackground: View {
             }
         }
 
+        /// 云雾飘移层样式：颜色/透明度/单程时长（秒，越小飘得越快）。
+        /// 近层时长约远层的 0.65 倍，形成视差；雨/雷飘得更快，夜最慢。
+        var cloudStyle: CloudStyle {
+            switch self {
+            case .clearDay:
+                return CloudStyle(farColor: .white, nearColor: .white,
+                                  farOpacity: 0.30, nearOpacity: 0.42,
+                                  farDuration: 80, nearDuration: 52)
+            case .cloudy:
+                return CloudStyle(farColor: .white,
+                                  nearColor: Color(red: 0.94, green: 0.96, blue: 0.98),
+                                  farOpacity: 0.42, nearOpacity: 0.55,
+                                  farDuration: 66, nearDuration: 42)
+            case .overcast:
+                return CloudStyle(farColor: Color(red: 0.90, green: 0.93, blue: 0.96),
+                                  nearColor: Color(red: 0.76, green: 0.82, blue: 0.88),
+                                  farOpacity: 0.48, nearOpacity: 0.58,
+                                  farDuration: 60, nearDuration: 38)
+            case .fog:
+                return CloudStyle(farColor: Color(red: 0.93, green: 0.92, blue: 0.87),
+                                  nearColor: Color(red: 0.90, green: 0.89, blue: 0.84),
+                                  farOpacity: 0.36, nearOpacity: 0.46,
+                                  farDuration: 74, nearDuration: 50)
+            case .rain:
+                return CloudStyle(farColor: Color(red: 0.82, green: 0.88, blue: 0.94),
+                                  nearColor: Color(red: 0.68, green: 0.76, blue: 0.85),
+                                  farOpacity: 0.34, nearOpacity: 0.44,
+                                  farDuration: 50, nearDuration: 32)
+            case .thunder:
+                return CloudStyle(farColor: Color(red: 0.74, green: 0.80, blue: 0.88),
+                                  nearColor: Color(red: 0.58, green: 0.66, blue: 0.76),
+                                  farOpacity: 0.40, nearOpacity: 0.52,
+                                  farDuration: 42, nearDuration: 27)
+            case .snow:
+                return CloudStyle(farColor: .white,
+                                  nearColor: Color(red: 0.95, green: 0.97, blue: 1.0),
+                                  farOpacity: 0.40, nearOpacity: 0.50,
+                                  farDuration: 70, nearDuration: 46)
+            case .night:
+                return CloudStyle(farColor: Color(red: 0.78, green: 0.85, blue: 0.98),
+                                  nearColor: Color(red: 0.66, green: 0.75, blue: 0.92),
+                                  farOpacity: 0.16, nearOpacity: 0.22,
+                                  farDuration: 88, nearDuration: 58)
+            }
+        }
+
+    }
+
+    struct CloudStyle {
+        var farColor: Color
+        var nearColor: Color
+        var farOpacity: Double
+        var nearOpacity: Double
+        var farDuration: Double
+        var nearDuration: Double
     }
 
     // MARK: 各元素绘制
@@ -306,7 +444,7 @@ struct AnimatedWeatherBackground: View {
             let depth = Double(layer) / 5.0
             let y = size.height * (0.16 + depth * 0.78)
             let dir: Double = layer % 2 == 0 ? 1 : -1
-            let speed = 6 + depth * 10
+            let speed = 11 + depth * 17
             for blob in 0..<4 {
                 let seed = Particles.unit(layer * 10 + blob, salt: 81)
                 let w = size.width * (0.75 + seed * 0.65)
@@ -421,6 +559,114 @@ struct AnimatedWeatherBackground: View {
         guard modulus > 0 else { return 0 }
         let result = value.truncatingRemainder(dividingBy: modulus)
         return result >= 0 ? result : result + modulus
+    }
+}
+
+/// 单向循环飘移的云雾层：同一图案并排两份，offset 从 0 线性移到 -width 后无缝重置。
+/// 整个动画只是图层变换，由合成器处理，不逐帧重绘，滚动时不抢帧；
+/// 图案先 drawingGroup 栅格化成纹理，移动时零绘制成本。
+private struct CloudDriftLayer: View {
+    var width: CGFloat
+    var height: CGFloat
+    var duration: Double
+    var color: Color
+    var opacity: Double
+    var count: Int
+    var seedBase: Int
+    var animated: Bool
+
+    @State private var offset: CGFloat = 0
+
+    var body: some View {
+        HStack(spacing: 0) {
+            pattern
+            pattern
+        }
+        .frame(width: width * 2, height: height, alignment: .leading)
+        .offset(x: offset)
+        .frame(width: width, height: height, alignment: .leading)
+        .clipped()
+        .onAppear {
+            guard animated, width > 0 else { return }
+            withAnimation(.linear(duration: duration)
+                .repeatForever(autoreverses: false)) {
+                offset = -width
+            }
+        }
+    }
+
+    /// 一份可平铺的云雾图案：几个宽扁的羽化团块错落分布。
+    /// 团块用圆形径向渐变纵向压扁，边缘四周都羽化，没有硬边。
+    private var pattern: some View {
+        ZStack {
+            ForEach(0..<count, id: \.self) { index in
+                let seedX = Particles.unit(index, salt: seedBase)
+                let seedY = Particles.unit(index, salt: seedBase + 1)
+                let seedS = Particles.unit(index, salt: seedBase + 2)
+                let blobWidth = width * (0.55 + seedS * 0.55)
+                Circle()
+                    .fill(RadialGradient(
+                        colors: [color.opacity(opacity),
+                                 color.opacity(opacity * 0.45),
+                                 color.opacity(0)],
+                        center: .center, startRadius: 0,
+                        endRadius: blobWidth / 2))
+                    .frame(width: blobWidth, height: blobWidth)
+                    .scaleEffect(x: 1, y: 0.34)
+                    .position(x: seedX * width,
+                              y: height * (0.16 + seedY * 0.62))
+            }
+        }
+        .frame(width: width, height: height)
+        .drawingGroup()
+    }
+}
+
+/// 夜晚星星闪烁：星点分三组静态绘制（Canvas 只画一次），
+/// 各组透明度以不同周期呼吸，错相形成闪烁；纯透明度动画，合成器处理。
+private struct StarTwinkleLayer: View {
+    var size: CGSize
+
+    var body: some View {
+        ZStack {
+            StarGroup(size: size, seedBase: 400, period: 2.6)
+            StarGroup(size: size, seedBase: 500, period: 3.4)
+            StarGroup(size: size, seedBase: 600, period: 4.3)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private struct StarGroup: View {
+        var size: CGSize
+        var seedBase: Int
+        var period: Double
+
+        @State private var dim = false
+
+        var body: some View {
+            Canvas { context, canvasSize in
+                for index in 0..<16 {
+                    let seedX = Particles.unit(index, salt: seedBase)
+                    let seedY = Particles.unit(index, salt: seedBase + 1)
+                    let seedR = Particles.unit(index, salt: seedBase + 2)
+                    let radius = 0.9 + seedR * 1.5
+                    let center = CGPoint(x: seedX * canvasSize.width,
+                                         y: canvasSize.height * (0.03 + seedY * 0.42))
+                    let rect = CGRect(x: center.x - radius, y: center.y - radius,
+                                      width: radius * 2, height: radius * 2)
+                    context.fill(Path(ellipseIn: rect),
+                                 with: .color(Color.white.opacity(0.55 + seedR * 0.45)))
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .opacity(dim ? 0.25 : 1)
+            .onAppear {
+                withAnimation(.easeInOut(duration: period)
+                    .repeatForever(autoreverses: true)) {
+                    dim = true
+                }
+            }
+        }
     }
 }
 

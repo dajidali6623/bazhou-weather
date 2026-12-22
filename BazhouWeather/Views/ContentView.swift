@@ -123,7 +123,7 @@ struct ContentView: View {
                     .cardEntrance(0, appeared: appeared)
                 // 首页卡片按用户自定义配置（顺序 + 显示/隐藏）渲染；
                 // 长按任意卡片可直接隐藏或打开自定义设置。
-                // 日出日落与生活指数相邻时并排半宽双卡；其余按自定义顺序逐张渲染。
+                // 配对组（日出日落+生活指数、空气质量+风）相邻时并排半宽双卡；其余逐张渲染。
                 let visible = cardStore.visibleCards
                     .filter { $0 != .minuteRain || viewModel.rainOutlook(for: bundle)?.expectsRain == true }
                 ForEach(Array(visible.enumerated()), id: \.element) { index, card in
@@ -131,8 +131,8 @@ struct ContentView: View {
                         EmptyView()
                     } else if let partner = pairPartner(card, in: visible, at: index) {
                         HStack(alignment: .top, spacing: 12) {
-                            cardWithMenu(card, bundle: bundle)
-                            cardWithMenu(partner, bundle: bundle)
+                            cardWithMenu(card, bundle: bundle, compact: true)
+                            cardWithMenu(partner, bundle: bundle, compact: true)
                         }
                         .cardEntrance(index + 1, appeared: appeared)
                     } else {
@@ -162,7 +162,8 @@ struct ContentView: View {
 
     /// 按卡片种类渲染对应卡片。逐小时降水无明显降雨时不占位。
     @ViewBuilder
-    private func cardView(_ card: HomeCard, bundle: WeatherBundle) -> some View {
+    private func cardView(_ card: HomeCard, bundle: WeatherBundle,
+                          compact: Bool = false) -> some View {
         switch card {
         case .modelComparison:
             SmartForecastView(bundle: bundle)
@@ -175,9 +176,9 @@ struct ContentView: View {
         case .daily:
             DailyForecastView(bundle: bundle)
         case .airQuality:
-            AirQualityView(bundle: bundle)
+            AirQualityView(bundle: bundle, compact: compact)
         case .wind:
-            WindCardView(bundle: bundle)
+            WindCardView(bundle: bundle, compact: compact)
         case .sun:
             SunCardView(bundle: bundle)
         case .lifeIndex:
@@ -188,8 +189,9 @@ struct ContentView: View {
     }
 
     /// 卡片 + 长按菜单（隐藏 / 打开自定义设置）。
-    private func cardWithMenu(_ card: HomeCard, bundle: WeatherBundle) -> some View {
-        cardView(card, bundle: bundle)
+    private func cardWithMenu(_ card: HomeCard, bundle: WeatherBundle,
+                              compact: Bool = false) -> some View {
+        cardView(card, bundle: bundle, compact: compact)
             .frame(maxWidth: .infinity)
             .contextMenu {
                 Button {
@@ -205,20 +207,28 @@ struct ContentView: View {
             }
     }
 
-    /// 半宽双卡配对：日出日落与生活指数相邻（任一顺序）时并排。
+    /// 半宽双卡配对组：日出日落+生活指数、空气质量+风。
+    /// 组内两张相邻（任一顺序）时并排半宽；单独出现或被拖开则全宽显示。
+    private static let pairGroups: [Set<HomeCard>] = [
+        [.sun, .lifeIndex],
+        [.airQuality, .wind]
+    ]
+
     private func pairPartner(_ card: HomeCard, in visible: [HomeCard],
                              at index: Int) -> HomeCard? {
-        guard card == .sun || card == .lifeIndex,
-              index + 1 < visible.count else { return nil }
+        guard index + 1 < visible.count else { return nil }
         let next = visible[index + 1]
-        return (next == .sun || next == .lifeIndex) && next != card ? next : nil
+        guard next != card else { return nil }
+        return Self.pairGroups.contains { $0.contains(card) && $0.contains(next) }
+            ? next : nil
     }
 
     private func isPairSecond(_ card: HomeCard, in visible: [HomeCard],
                               at index: Int) -> Bool {
-        guard index > 0, card == .sun || card == .lifeIndex else { return false }
+        guard index > 0 else { return false }
         let previous = visible[index - 1]
-        return (previous == .sun || previous == .lifeIndex) && previous != card
+        guard previous != card else { return false }
+        return Self.pairGroups.contains { $0.contains(card) && $0.contains(previous) }
     }
 
     private func noticeBanner(_ notice: String) -> some View {

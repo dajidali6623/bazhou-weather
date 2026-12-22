@@ -117,8 +117,9 @@ struct WeatherDetailsView: View {
         let precipProbability = daily?.precipitationProbabilityMax?[safe: 0] ?? nil
 
         Card(title: "今日详情", systemImage: "list.bullet.rectangle") {
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())],
-                      spacing: 10) {
+            LazyVGrid(columns: [GridItem(.flexible(), alignment: .top),
+                                GridItem(.flexible(), alignment: .top)],
+                      alignment: .leading, spacing: 10) {
                 DetailCell(systemImage: "thermometer.medium", label: "体感",
                            value: Format.temp(current?.apparentTemperature),
                            subValue: "实际 \(Format.temp(current?.temperature))")
@@ -151,16 +152,53 @@ struct WeatherDetailsView: View {
 /// 与中国 AQI 计算口径不同，等级文字按相同数值区间对应（优/良/轻度污染…）。
 struct AirQualityView: View {
     var bundle: WeatherBundle
+    /// 半宽双卡模式（与风并排）：只留 AQI 大字、等级、指示条与 PM2.5。
+    var compact: Bool = false
 
     var body: some View {
         Card(title: "空气质量", systemImage: "leaf.fill") {
             if let air = bundle.airQuality, air.usAQI != nil {
-                content(air)
+                if compact {
+                    compactContent(air)
+                } else {
+                    content(air)
+                }
             } else {
                 Text("暂无空气质量数据")
                     .foregroundStyle(.secondary)
+                    .font(compact ? .caption : .body)
             }
         }
+    }
+
+    @ViewBuilder
+    private func compactContent(_ air: AirQualityCurrent) -> some View {
+        let aqi = air.usAQI ?? 0
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(Int(aqi.rounded()))")
+                    .font(.system(size: 34, weight: .light))
+                    .monospacedDigit()
+                Text(Format.aqiLevel(aqi))
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Self.levelColor(aqi).opacity(0.85), in: Capsule())
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            aqiBar(aqi)
+            Text("PM2.5 \(air.pm25.map { "\(Int($0.rounded()))" } ?? "—") µg/m³")
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            Text("US AQI 口径 · 模型估算")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -261,10 +299,75 @@ struct AirQualityView: View {
 /// 风：当前风速（km/h + 蒲福风力等级）、风向罗盘、阵风、未来几小时风速走势。
 struct WindCardView: View {
     var bundle: WeatherBundle
+    /// 半宽双卡模式（与空气质量并排）：风速/等级/风向/阵风 + 迷你风速柱。
+    var compact: Bool = false
 
     var body: some View {
         let current = bundle.main.current
         Card(title: "风", systemImage: "wind") {
+            if compact {
+                compactContent(current: current)
+            } else {
+                fullContent(current: current)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func compactContent(current: CurrentWeather?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(current?.windSpeed.map { "\(Int($0.rounded()))" } ?? "—")
+                    .font(.system(size: 34, weight: .light))
+                    .monospacedDigit()
+                Text("km/h")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(Format.beaufortText(kmh: current?.windSpeed))
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .glassCapsule()
+                    .lineLimit(1)
+            }
+            HStack(spacing: 4) {
+                if let direction = current?.windDirection {
+                    Image(systemName: "arrow.up")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.cyan)
+                        .rotationEffect(.degrees(direction + 180))
+                }
+                Text("\(Format.windDirection(current?.windDirection)) · 阵风 \(current?.windGusts.map { "\(Int($0.rounded())) km/h" } ?? "—")")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            if !hourlyWind.isEmpty {
+                let maxSpeed = hourlyWind.map(\.speed).max() ?? 0
+                HStack(alignment: .bottom, spacing: 0) {
+                    ForEach(hourlyWind) { item in
+                        VStack(spacing: 2) {
+                            RoundedRectangle(cornerRadius: 2.5)
+                                .fill(Color.cyan.opacity(0.75))
+                                .frame(width: 10,
+                                       height: barHeight(item.speed, maxSpeed: maxSpeed) * 0.62)
+                            Text(item.label)
+                                .font(.system(size: 9))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+                .frame(height: 46, alignment: .bottom)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func fullContent(current: CurrentWeather?) -> some View {
             HStack(spacing: 16) {
                 compass(direction: current?.windDirection)
                 VStack(alignment: .leading, spacing: 4) {
@@ -290,14 +393,17 @@ struct WindCardView: View {
                 Text("未来几小时风速")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                let maxSpeed = hourlyWind.map(\.speed).max() ?? 0
                 HStack(alignment: .bottom, spacing: 0) {
                     ForEach(hourlyWind) { item in
                         VStack(spacing: 3) {
                             Text("\(Int(item.speed.rounded()))")
                                 .font(.caption.weight(.semibold))
+                                .monospacedDigit()
                             RoundedRectangle(cornerRadius: 3)
                                 .fill(Color.cyan.opacity(0.75))
-                                .frame(width: 16, height: barHeight(item.speed))
+                                .frame(width: 16,
+                                       height: barHeight(item.speed, maxSpeed: maxSpeed))
                             Text(item.label)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
@@ -305,9 +411,8 @@ struct WindCardView: View {
                         .frame(maxWidth: .infinity)
                     }
                 }
-                .frame(height: 78, alignment: .bottom)
+                .frame(height: 76, alignment: .bottom)
             }
-        }
     }
 
     /// 罗盘：N/E/S/W 固定，箭头指向风吹去的方向（风向角是风的来向，故 +180°）。
@@ -355,9 +460,11 @@ struct WindCardView: View {
         }
     }
 
-    private func barHeight(_ speed: Double) -> CGFloat {
-        // 40 km/h 满格（约 6 级），最小 4pt。
-        max(4, min(speed / 40, 1) * 42)
+    private func barHeight(_ speed: Double, maxSpeed: Double) -> CGFloat {
+        // 按本组最大风速相对缩放（下限 10 km/h 防止微风被夸张成大风），
+        // 日常 2~6 km/h 的柱子也有明显高低，不再贴地一排小桩。
+        let denominator = max(maxSpeed, 10)
+        return 8 + min(speed / denominator, 1) * 34
     }
 }
 
@@ -380,14 +487,19 @@ struct SunCardView: View {
         Card(title: "日出日落", systemImage: isDaytime ? "sunset.fill" : "sunrise.fill") {
             if let sunrise, let sunset, sunset > sunrise {
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(APIDate.timeLabel(isDaytime ? sunset : sunrise,
                                                timeZone: bundle.timeZone))
-                            .font(.system(size: 38, weight: .semibold, design: .rounded))
+                            .font(.system(size: 30, weight: .semibold, design: .rounded))
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .layoutPriority(1)
                         Text(isDaytime ? "日落" : "日出")
                             .font(.subheadline)
                             .foregroundStyle(AppTheme.secondaryInk)
+                            .lineLimit(1)
+                            .fixedSize()
                     }
                     Text("日出 \(APIDate.timeLabel(sunrise, timeZone: bundle.timeZone)) · 日落 \(APIDate.timeLabel(sunset, timeZone: bundle.timeZone))")
                         .font(.caption)

@@ -188,15 +188,15 @@ struct DetailCell: View {
                 .foregroundStyle(AppTheme.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            if let subValue {
-                Text(subValue)
-                    .font(.caption)
-                    .foregroundStyle(AppTheme.secondaryInk)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
+            // 副行始终占位：有无 subValue 格子都等高，网格整齐对齐。
+            Text(subValue ?? " ")
+                .font(.caption)
+                .foregroundStyle(AppTheme.secondaryInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .opacity(subValue == nil ? 0 : 1)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(14)
         .glassCard(cornerRadius: 20)
     }
