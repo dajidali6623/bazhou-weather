@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 主界面：当前天气 → 多模型对比 → 分钟降雨 → 逐小时 → 7 天 → 详情。
+/// 主界面：当前天气 → 多模型对比 → 降雨提示 → 逐小时 → 7 天 → 详情。
 struct ContentView: View {
     @StateObject private var viewModel = WeatherViewModel()
     @StateObject private var cardStore = HomeCardStore()
@@ -76,7 +76,7 @@ struct ContentView: View {
                 // 首页卡片按用户自定义配置（顺序 + 显示/隐藏）渲染；
                 // 长按任意卡片可直接隐藏或打开自定义设置。
                 ForEach(Array(cardStore.visibleCards
-                    .filter { $0 != .minuteRain || bundle.minuteRain != nil }
+                    .filter { $0 != .minuteRain || viewModel.rainOutlook(for: bundle)?.expectsRain == true }
                     .enumerated()), id: \.element) { index, card in
                     cardView(card, bundle: bundle)
                         .cardEntrance(index + 1, appeared: appeared)
@@ -105,7 +105,7 @@ struct ContentView: View {
         .onAppear { appeared = true }
     }
 
-    /// 按卡片种类渲染对应卡片。分钟降雨无数据时不占位。
+    /// 按卡片种类渲染对应卡片。降雨提示无明显降雨时不占位。
     @ViewBuilder
     private func cardView(_ card: HomeCard, bundle: WeatherBundle) -> some View {
         switch card {
@@ -116,8 +116,8 @@ struct ContentView: View {
                 onOpenSettings: { showSettings = true }
             )
         case .minuteRain:
-            if let minuteRain = bundle.minuteRain {
-                MinuteRainView(summary: minuteRain, timeZone: bundle.timeZone)
+            if let outlook = viewModel.rainOutlook(for: bundle), outlook.expectsRain {
+                MinuteRainView(outlook: outlook, timeZone: bundle.timeZone)
             }
         case .hourly:
             HourlyChartView(bundle: bundle, viewModel: viewModel)
@@ -220,11 +220,6 @@ struct ContentView: View {
     private func footer(_ bundle: WeatherBundle) -> some View {
         VStack(spacing: 4) {
             Text("更新于 \(bundle.fetchedAt.formatted(date: .omitted, time: .shortened)) · 数据：Open-Meteo（ECMWF / GFS / ICON / 空气质量模型）")
-            if let url = bundle.appleAttributionURL {
-                Link("Apple Weather 数据归属", destination: url)
-            } else {
-                Text("Apple 天气数据由 WeatherKit 提供（如已启用）")
-            }
             Text("综合参考为各数据源中位数，不是官方预报；重要出行请以当地气象部门发布为准。")
         }
         .font(.caption)

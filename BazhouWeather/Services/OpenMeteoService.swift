@@ -49,13 +49,11 @@ struct ForecastService {
         }
 
         async let domesticTask = fetchDomesticToday(place: place)
-        async let appleTask = AppleWeatherService().fetchToday(place: place)
         // 空气质量失败只让卡片显示暂无数据，不影响天气主体。
         async let airQualityTask = fetchAirQuality(place: place)
 
         let main = try await mainTask
         let domestic = await domesticTask
-        let apple = await appleTask
         let airQuality = await airQualityTask
         let timeZone = main.timezone.flatMap { TimeZone(identifier: $0) } ?? .current
 
@@ -66,9 +64,6 @@ struct ForecastService {
             modelForecasts: modelForecasts,
             modelPrecipitation: modelPrecipitation,
             domesticToday: domestic,
-            appleToday: apple.entry,
-            minuteRain: apple.minuteRain,
-            appleAttributionURL: apple.attributionURL,
             airQuality: airQuality,
             fetchedAt: Date()
         )
@@ -95,7 +90,7 @@ struct ForecastService {
             query.append(URLQueryItem(name: "current",
                 value: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure,pressure_msl"))
             query.append(URLQueryItem(name: "hourly",
-                value: "temperature_2m,precipitation_probability,weather_code,is_day,uv_index,dew_point_2m,visibility,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m"))
+                value: "temperature_2m,precipitation_probability,precipitation,weather_code,is_day,uv_index,dew_point_2m,visibility,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m"))
             query.append(URLQueryItem(name: "daily",
                 value: "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max,wind_speed_10m_max,wind_direction_10m_dominant"))
         case .modelTemperature:

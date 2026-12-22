@@ -6,9 +6,9 @@
 
 ## 功能
 
-- **多模型对比（核心）**：ECMWF（欧洲）、GFS（美国 NOAA）、ICON（德国 DWD）三个数值模型并排对比今日及未来几天的最高/最低温、降水概率，标出**模型间最大温差**（温差越大预报越不确定）和**综合参考值（各家中位数）**。
-- **国内数据源（可选）**：设置页可填自己的**和风天气**、**彩云天气** API Key，填了之后对比表里多出对应一行参与对比；不填显示「未配置」，不影响其他数据。
-- **Apple 天气（WeatherKit）**：对比表含「Apple 天气」一行，并有**下一小时分钟级降雨**卡片（无数据时自动隐藏）。需开发者账号开通 WeatherKit，见下文。
+- **多模型对比（核心，简洁版）**：默认只显示摘要——综合参考温度区间（各家中位数）大字、降水概率、一句温差人话（接近=可信/分歧大=留余地）、各家今日高低温小胶囊。未来几天默认折叠，展开是温度区间条，点某一天看各家数字。
+- **国内数据源（可选）**：设置页可填自己的**和风天气**、**彩云天气** API Key，填了之后参与今日对比（多一个胶囊）；不填不在卡片里显示，不影响其他数据。
+- **降雨提示**：未来 12 小时有明显降雨时显示逐小时降水概率柱状图（Open-Meteo 数据），无雨自动隐藏。
 - 当前天气：大温度数字、天气状况、今日最高/最低、体感温度。
 - 未来 24 小时温度曲线（Swift Charts），可切换「三模型叠加 / 单线」，附逐小时降水概率柱状图。
 - 未来 7 天预报：天气图标、降水概率、温度区间条。
@@ -17,7 +17,7 @@
 - **日出日落卡片**：日出/日落时间、白昼时长、太阳轨迹弧线图（太阳点按当前时刻在白昼中的比例在弧线上移动，夜晚显示月亮并停在地平线端点）。
 - 详情：体感温度（当前天气区与详情格均醒目展示）、湿度与露点、气压（地面 + 海平面）、能见度、UV、当前降水与今日降水概率。
 - 定位天气（CoreLocation + 反向地理编码显示城市名）、中文城市搜索（Open-Meteo geocoding）、常用城市收藏（UserDefaults 持久化）。
-- **首页卡片自定义**：设置 →「自定义首页卡片」可自由添加/删除（显示/隐藏）多模型对比、分钟降雨、逐小时、7 天、空气质量、风、日出日落、详情等卡片，拖动排序，一键恢复默认；首页长按任意卡片也可直接隐藏。配置存 UserDefaults，当前天气头部固定显示。
+- **首页卡片自定义**：设置 →「自定义首页卡片」可自由添加/删除（显示/隐藏）多模型对比、降雨提示、逐小时、7 天、空气质量、风、日出日落、详情等卡片，拖动排序，一键恢复默认；首页长按任意卡片也可直接隐藏。配置存 UserDefaults，当前天气头部固定显示。
 - 苹果天气风格 UI：毛玻璃卡片、SF Symbols、卡片入场与数字滚动动画、下拉刷新、深色模式适配。
 - **动态天气背景**：主界面背景随当前天气代码和昼夜自动切换并动起来——晴天阳光光晕缓慢呼吸+云朵飘移、多云/阴云层缓慢移动、雨天雨丝下落、雪天雪花飘落摇摆、雷雨雨丝+偶尔闪电微光、夜晚星星闪烁+月亮。SwiftUI Canvas + TimelineView 实现（30fps、粒子数量封顶）；系统开启「减弱动态效果」（Reduce Motion）时自动降级为静态画面。小组件不支持动画，保持对应天气的静态渐变。
 - **桌面/锁屏小组件（WidgetKit）**：桌面小尺寸（城市、当前温度、今日高低温；未来 12 小时有雨时显示降雨时段提示）、桌面中尺寸（当前温度 + 三模型温差 + 小时天气，见下）、锁屏圆形（温度）和锁屏矩形（温度、状况、降雨概率）。每 30 分钟刷新，跟随主 App 当前城市（需配置 App Group，见下文），未配置时显示默认巴州区。
@@ -33,7 +33,6 @@
 | ECMWF / GFS / ICON | Open-Meteo Forecast API（`ecmwf_ifs025` / `gfs_seamless` / `icon_seamless`） | 否，免费 |
 | 城市搜索 | Open-Meteo Geocoding API | 否，免费 |
 | 空气质量 | Open-Meteo Air Quality API（`air-quality-api.open-meteo.com`，CAMS 模型估算；US AQI 口径） | 否，免费 |
-| Apple 天气 | WeatherKit（`WeatherService.shared.weather(for:)`） | 否，但需开发者账号开通 capability |
 | 和风天气 | `v7/city/lookup` + `v7/weather/3d` | 是，用户自填 |
 | 彩云天气 | `v2.6/{token}/{经度},{纬度}/weather` | 是，用户自填 |
 
@@ -45,15 +44,6 @@ Open-Meteo 数据遵循 CC BY 4.0，App 页脚已标注来源。
 
 - **和风天气**：到 dev.qweather.com 注册开发者账号 → 创建项目/应用 → 拿到 API Key。新版控制台会给账号分配专属 API Host，把 Host 填到 App 设置页对应一行（不填默认 `devapi.qweather.com`）。
 - **彩云天气**：到彩云开放平台 open.caiyunapp.com 注册 → 创建应用 → 拿到 Token，填到 App 设置页。
-
-### 开通 Apple WeatherKit
-
-1. 登录 Apple Developer 后台 → Certificates, Identifiers & Profiles → Identifiers，找到（或新建）本 App 的 App ID，勾选 **WeatherKit** capability 后保存。
-2. 如使用手动签名，重新生成包含该 capability 的描述文件（provisioning profile）。
-3. 本工程已带 `BazhouWeather.entitlements`（`com.apple.developer.weatherkit`）。若你的证书/App ID 未开通导致签名失败，可先在 Xcode 的 Signing & Capabilities 里移除 WeatherKit，App 会显示「未启用」提示，其他数据源照常工作。
-4. WeatherKit 免费额度与计费以 Apple 官方说明为准。Apple 要求展示数据归属（attribution），App 页脚已放归属链接（取数成功时显示）。
-
-本 App 只使用官方 WeatherKit 接口，不包含任何改包、抓包或绕过地区限制的功能。
 
 ## 小组件
 
@@ -94,15 +84,14 @@ Open-Meteo 数据遵循 CC BY 4.0，App 页脚已标注来源。
 1. 用 Xcode 15+（建议 16）打开 `BazhouWeather.xcodeproj`。
 2. 选中 BazhouWeather target → Signing & Capabilities：把 Bundle Identifier 改成你自己的（如 `com.你的名字.bazhouweather`），Team 选你自己的开发者账号。
 3. 选中 BazhouWeatherWidget target：Bundle Identifier 改成主 App 的加 `.widget` 后缀，Team 选同一个账号；按上文配置 App Group（三处 ID 一致）。
-4. 如需 Apple 天气数据，按上文在开发者后台为该 App ID 开通 WeatherKit。
-5. 连接 iPhone 或选模拟器，Cmd+R 运行。最低系统 iOS 17。长按桌面/锁屏即可添加「巴州天气」小组件。
+4. 连接 iPhone 或选模拟器，Cmd+R 运行。最低系统 iOS 17。长按桌面/锁屏即可添加「巴州天气」小组件。
 
 ## 如何用自己的证书签名安装
 
 仓库里不放、也不要索取任何人的证书私钥。两种方式：
 
 - **Xcode 直装**：按上节选好自己的 Team 后直接运行到手机，Xcode 会自动签名。
-- **未签名 IPA 自签**：用 GitHub Actions 产出的 `BazhouWeather-unsigned.ipa`（见下节），再用你自己的证书和惯用签名工具签名安装。注意：若要 WeatherKit 生效，签名用的 App ID 需已开通 WeatherKit，且签名时要保留 entitlements；小组件 extension 也要用同一证书签名并保留其 App Group entitlement（见上文「小组件签名注意」）。
+- **未签名 IPA 自签**：用 GitHub Actions 产出的 `BazhouWeather-unsigned.ipa`（见下节），再用你自己的证书和惯用签名工具签名安装。注意：签名时要保留 entitlements；小组件 extension 也要用同一证书签名并保留其 App Group entitlement（见上文「小组件签名注意」）。
 
 ## GitHub Actions 打包未签名 IPA
 
@@ -122,14 +111,14 @@ BazhouWeather.xcodeproj        Xcode 工程（主 App + 小组件两个 target�
 BazhouWeather/
   App/                         App 入口
   Models/                      Place、响应结构、对比数据抽象
-  Services/                    Open-Meteo/国内数据源、WeatherKit、定位、Keychain
+  Services/                    Open-Meteo/国内数据源、定位、Keychain
   ViewModels/                  状态、收藏、对比数据组装
-  Views/                       主界面、动态天气背景、对比卡、图表、搜索、设置、分钟降雨
+  Views/                       主界面、动态天气背景、对比卡、图表、搜索、设置、降雨提示
   Utilities/                   天气代码/格式化
   Shared/                      主 App 与小组件共享（App Group 当前城市）
   Assets.xcassets              App 图标与强调色
   Info.plist                   定位权限说明等
-  BazhouWeather.entitlements   WeatherKit + App Group entitlement
+  BazhouWeather.entitlements   App Group entitlement
 BazhouWeatherWidget/           WidgetKit 小组件 extension
   BazhouWeatherWidgetBundle.swift  小组件入口
   BazhouWeatherWidget.swift        小组件配置（四种尺寸）

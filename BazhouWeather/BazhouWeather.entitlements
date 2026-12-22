@@ -2,11 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Apple WeatherKit：需在开发者后台为 App ID 开通 WeatherKit 后此 entitlement 才有效。
-	     若你的证书/App ID 未开通导致签名失败，可在 Xcode 里移除 WeatherKit capability
-	     或删除本文件引用，App 会自动显示「未启用」提示，其他数据源不受影响。 -->
-	<key>com.apple.developer.weatherkit</key>
-	<true/>
 	<!-- App Group：与小组件共享当前城市。改成你自己的 App Group ID，
 	     必须与小组件 entitlements、SharedPlaceStore.appGroupID 三处一致，
 	     且该 App Group 已在开发者后台注册并包含在描述文件中（见 README）。

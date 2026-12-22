@@ -1,28 +1,29 @@
 import Charts
 import SwiftUI
 
-/// 下一小时分钟级降雨（Apple WeatherKit）。无数据时调用方不展示本卡片。
+/// 未来 12 小时降雨提示（Open-Meteo 逐小时降水概率）。
+/// 无明显降雨时调用方不展示本卡片。
 struct MinuteRainView: View {
-    var summary: MinuteRainSummary
+    var outlook: RainOutlook
     var timeZone: TimeZone
 
     var body: some View {
-        Card(title: "下一小时降雨", systemImage: "cloud.rain.fill") {
-            Text(summary.expectsRain ? summary.summary : "未来一小时预计无降雨。")
+        Card(title: "降雨提示", systemImage: "cloud.rain.fill") {
+            Text(outlook.summary)
                 .font(.subheadline)
 
-            Chart(summary.minutes) { minute in
+            Chart(outlook.hours) { hour in
                 BarMark(
-                    x: .value("时间", minute.date),
-                    y: .value("降水概率", minute.precipitationChance * 100)
+                    x: .value("时间", hour.date, unit: .hour),
+                    y: .value("降水概率", hour.probability)
                 )
                 .foregroundStyle(Color.blue.opacity(0.7))
-                .cornerRadius(1)
+                .cornerRadius(2)
             }
             .chartYScale(domain: 0...100)
             .chartXAxis {
-                AxisMarks(values: .stride(by: .minute, count: 15)) { _ in
-                    AxisValueLabel(format: .dateTime.hour().minute())
+                AxisMarks(values: .stride(by: .hour, count: 3)) { _ in
+                    AxisValueLabel(format: .dateTime.hour())
                 }
             }
             .chartYAxis {
@@ -34,10 +35,6 @@ struct MinuteRainView: View {
                 }
             }
             .frame(height: 90)
-
-            Text("分钟级降雨由 Apple WeatherKit 提供，部分地区可能无数据。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 }

@@ -1,234 +1,217 @@
 import SwiftUI
 
-/// 醒目的「多模型对比」模块：ECMWF / GFS / ICON（+ 已配置的国内数据源）
-/// 并排对比最高/最低温与降水概率，标出最大温差和综合参考（中位数）。
+/// 「多模型对比」简洁版：默认只看摘要——综合温度区间大字、一句人话、
+/// 各家今日高低温小胶囊。未来几天默认折叠，展开后是温度区间条，
+/// 点某一天再看各家数字。未配置/失败的数据源不在卡片里出现。
 struct ModelComparisonView: View {
     var comparisons: [DayComparison]
     var timeZone: TimeZone
     var onOpenSettings: () -> Void
 
+    @State private var showFuture = false
+    @State private var expandedDayID: String?
+
     var body: some View {
         Card(title: "多模型对比", systemImage: "scale.3d") {
-            Text("各家越接近越可信 · 综合取中位数")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
             if let today = comparisons.first {
-                todayTable(today)
+                summary(today)
             }
 
             if comparisons.count > 1 {
-                Divider()
-                futureTable(Array(comparisons.dropFirst()))
+                Divider().opacity(0.5)
+                Button {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                        showFuture.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(showFuture ? "收起未来几天" : "展开未来几天")
+                        Image(systemName: showFuture ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                        Spacer()
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if showFuture {
+                    futureBars(Array(comparisons.dropFirst()))
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             }
         }
     }
 
-    // MARK: 今天对比表
+    // MARK: 今日摘要
 
     @ViewBuilder
-    private func todayTable(_ today: DayComparison) -> some View {
-        VStack(spacing: 6) {
-            // 表头
-            HStack {
-                Text("数据源").frame(maxWidth: .infinity, alignment: .leading)
-                Text("最高").frame(width: 52)
-                Text("最低").frame(width: 52)
-                Text("降水概率").frame(width: 68)
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-            ForEach(today.entries) { entry in
-                entryRow(entry)
-            }
-
-            Divider()
-
-            // 综合参考 + 最大温差
-            HStack(alignment: .top, spacing: 12) {
+    private func summary(_ today: DayComparison) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("\(Format.temp(today.medianLow))~\(Format.temp(today.medianHigh))")
+                    .font(.system(size: 40, weight: .semibold))
+                    .monospacedDigit()
                 VStack(alignment: .leading, spacing: 2) {
                     Text("综合参考")
-                        .font(.subheadline.weight(.semibold))
-                    Text("\(Format.temp(today.medianLow)) ~ \(Format.temp(today.medianHigh)) · 雨 \(Format.percent(today.medianPrecipitation))")
-                        .font(.subheadline)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("最大温差 \(Format.spread(today.maxSpread))")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(spreadColor(today.maxSpread))
-                    Text("高差 \(Format.spread(today.highSpread)) · 低差 \(Format.spread(today.lowSpread))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    Text(rainText(today.medianPrecipitation))
+                        .font(.subheadline)
                 }
-            }
-            .padding(12)
-            .background(Color.white.opacity(0.10),
-                        in: RoundedRectangle(cornerRadius: 12))
-        }
-    }
-
-    @ViewBuilder
-    private func entryRow(_ entry: ComparisonEntry) -> some View {
-        switch entry.status {
-        case .available:
-            HStack {
-                HStack(spacing: 6) {
-                    SourceDot(color: entry.color)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(entry.name).font(.subheadline.weight(.medium))
-                        Text(entry.conditionText ?? entry.origin)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Text(Format.temp(entry.high)).frame(width: 52)
-                Text(Format.temp(entry.low)).frame(width: 52)
-                Text(Format.percent(entry.precipitationProbability)).frame(width: 68)
-            }
-            .font(.subheadline)
-        case .notConfigured:
-            HStack(spacing: 6) {
-                SourceDot(color: entry.color.opacity(0.35))
-                Text(entry.name).font(.caption).foregroundStyle(.secondary)
-                Text("未配置").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("去设置填 Key") { onOpenSettings() }
-                    .font(.caption2)
-            }
-        case .failed(let message):
-            HStack(spacing: 6) {
-                SourceDot(color: entry.color.opacity(0.35))
-                Text(entry.name).font(.caption).foregroundStyle(.secondary)
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .lineLimit(2)
                 Spacer()
             }
-        }
-    }
 
-    // MARK: 未来几天（紧凑表格：一行一天）
-
-    /// 列宽：日期 | 三模型 | 综合 | 温差，一屏看完 6 天。
-    private var dateColumnWidth: CGFloat { 52 }
-    private var modelColumnWidth: CGFloat { 52 }
-    private var combinedColumnWidth: CGFloat { 54 }
-    private var spreadColumnWidth: CGFloat { 38 }
-
-    @ViewBuilder
-    private func futureTable(_ days: [DayComparison]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("未来几天")
-                .font(.subheadline.weight(.semibold))
+            Text(spreadSentence(today.maxSpread))
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            // 表头：模型名带彩色圆点，只出现一次
-            HStack(spacing: 4) {
-                Text("日期")
-                    .frame(width: dateColumnWidth, alignment: .leading)
-                ForEach(Array((days.first?.entries ?? []).prefix(3))) { entry in
-                    HStack(spacing: 3) {
-                        Circle().fill(entry.color).frame(width: 6, height: 6)
-                        Text(entry.name)
+            // 各家今日高低温：一行小胶囊（只显示有数据的数据源）
+            let available = today.entries.filter(\.isAvailable)
+            if !available.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)],
+                          alignment: .leading, spacing: 8) {
+                    ForEach(available) { entry in
+                        entryCapsule(entry)
                     }
-                    .frame(width: modelColumnWidth)
                 }
-                Text("综合").frame(width: combinedColumnWidth)
-                Text("温差").frame(width: spreadColumnWidth)
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-
-            ForEach(days) { day in
-                Divider().opacity(0.5)
-                futureDayRow(day)
-            }
-
-            Text("温度为最低~最高 · 💧为降水概率 ≥20%")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
         }
     }
 
-    private func futureDayRow(_ day: DayComparison) -> some View {
-        HStack(spacing: 4) {
-            // 日期：星期 + 月日，两行小字
-            VStack(alignment: .leading, spacing: 0) {
-                Text(APIDate.weekdayLabel(day.date, timeZone: timeZone, isToday: false))
-                    .font(.footnote.weight(.medium))
-                Text(APIDate.dateLabel(day.date, timeZone: timeZone))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(width: dateColumnWidth, alignment: .leading)
-
-            ForEach(Array(day.entries.prefix(3))) { entry in
-                modelCell(entry)
-                    .frame(width: modelColumnWidth)
-            }
-
-            // 综合（中位数），加粗突出
-            VStack(spacing: 0) {
-                Text("\(Format.temp(day.medianLow))~\(Format.temp(day.medianHigh))")
-                    .font(.footnote.weight(.semibold))
-                    .monospacedDigit()
-                precipHint(day.medianPrecipitation)
-            }
-            .frame(width: combinedColumnWidth)
-
-            // 温差：柔和色胶囊
-            Text(Format.spread(day.maxSpread))
+    private func entryCapsule(_ entry: ComparisonEntry) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(entry.color).frame(width: 7, height: 7)
+            Text(entry.name)
                 .font(.caption.weight(.medium))
+            Text("\(Format.temp(entry.low))~\(Format.temp(entry.high))")
+                .font(.caption)
                 .monospacedDigit()
-                .foregroundStyle(spreadColor(day.maxSpread))
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(spreadColor(day.maxSpread).opacity(0.14),
-                            in: Capsule())
-                .frame(width: spreadColumnWidth)
+                .foregroundStyle(.secondary)
+            if let probability = entry.precipitationProbability, probability >= 20 {
+                Text("💧\(Format.percent(probability))")
+                    .font(.caption2)
+                    .foregroundStyle(.blue.opacity(0.85))
+            }
         }
         .lineLimit(1)
-        .padding(.vertical, 2)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(Color.white.opacity(0.10), in: Capsule())
     }
 
-    /// 单个模型格：低~高一行，降水概率 ≥20% 才在下方小字提示。
+    private func rainText(_ probability: Double?) -> String {
+        guard let probability else { return "降水概率 —" }
+        if probability < 20 { return "基本不下雨 · \(Format.percent(probability))" }
+        return "降水概率 \(Format.percent(probability))"
+    }
+
+    /// 温差一句话：接近=可信，分歧大=留余地。
+    private func spreadSentence(_ spread: Double?) -> String {
+        guard let spread else { return "各家预报对照中" }
+        let value = Format.spread(spread)
+        if spread < 2 { return "各家预报接近，温差 \(value)，比较可信" }
+        if spread <= 4 { return "各家有点分歧，温差 \(value)" }
+        return "各家分歧较大，温差 \(value)，穿衣留点余地"
+    }
+
+    // MARK: 未来几天（区间条，点行展开各家数字）
+
     @ViewBuilder
-    private func modelCell(_ entry: ComparisonEntry) -> some View {
-        if entry.isAvailable {
-            VStack(spacing: 0) {
-                Text("\(Format.temp(entry.low))~\(Format.temp(entry.high))")
-                    .font(.footnote)
-                    .monospacedDigit()
-                precipHint(entry.precipitationProbability)
+    private func futureBars(_ days: [DayComparison]) -> some View {
+        // 区间条统一标尺：取所有天综合低/高极值
+        let lows = days.compactMap(\.medianLow)
+        let highs = days.compactMap(\.medianHigh)
+        let scaleMin = lows.min() ?? 0
+        let scaleMax = highs.max() ?? 1
+
+        VStack(spacing: 2) {
+            ForEach(days) { day in
+                futureRow(day, scaleMin: scaleMin, scaleMax: scaleMax)
+                if day.id != days.last?.id {
+                    Divider().opacity(0.35)
+                }
             }
-        } else {
-            Text("—")
-                .font(.footnote)
+            Text("条为综合温度区间 · 点某一天看各家数字")
+                .font(.caption2)
                 .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 4)
         }
     }
 
-    /// 降水提示占位行：<20% 留空保持行高对齐，不写「雨 0%」。
     @ViewBuilder
-    private func precipHint(_ probability: Double?) -> some View {
-        if let probability, probability >= 20 {
-            Text("💧\(Format.percent(probability))")
-                .font(.system(size: 9))
-                .foregroundStyle(.blue.opacity(0.85))
-        } else {
-            Text(" ")
-                .font(.system(size: 9))
+    private func futureRow(_ day: DayComparison, scaleMin: Double, scaleMax: Double) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    expandedDayID = expandedDayID == day.id ? nil : day.id
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(APIDate.weekdayLabel(day.date, timeZone: timeZone, isToday: false))
+                        .font(.subheadline.weight(.medium))
+                        .frame(width: 36, alignment: .leading)
+                    Text(Format.temp(day.medianLow))
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(width: 34, alignment: .trailing)
+                    rangeBar(low: day.medianLow, high: day.medianHigh,
+                             scaleMin: scaleMin, scaleMax: scaleMax)
+                    Text(Format.temp(day.medianHigh))
+                        .font(.subheadline.weight(.medium))
+                        .monospacedDigit()
+                        .frame(width: 34, alignment: .leading)
+                    if let probability = day.medianPrecipitation, probability >= 20 {
+                        Text("💧\(Format.percent(probability))")
+                            .font(.caption2)
+                            .foregroundStyle(.blue.opacity(0.85))
+                    }
+                    Text("温差\(Format.spread(day.maxSpread))")
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundStyle(spreadColor(day.maxSpread))
+                    Image(systemName: expandedDayID == day.id ? "chevron.up" : "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if expandedDayID == day.id {
+                let available = day.entries.filter(\.isAvailable)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)],
+                          alignment: .leading, spacing: 8) {
+                    ForEach(available) { entry in
+                        entryCapsule(entry)
+                    }
+                }
+                .transition(.opacity)
+            }
         }
+        .padding(.vertical, 5)
+    }
+
+    /// 温度区间条：在统一标尺上画综合低~高的一段。
+    private func rangeBar(low: Double?, high: Double?,
+                          scaleMin: Double, scaleMax: Double) -> some View {
+        GeometryReader { geo in
+            let span = max(scaleMax - scaleMin, 1)
+            let start = ((low ?? scaleMin) - scaleMin) / span
+            let end = ((high ?? scaleMax) - scaleMin) / span
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(0.12))
+                Capsule()
+                    .fill(LinearGradient(colors: [.cyan, .orange],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(geo.size.width * CGFloat(end - start), 10))
+                    .offset(x: geo.size.width * CGFloat(start))
+            }
+        }
+        .frame(height: 6)
     }
 
     /// 温差越大颜色越警示：<2° 绿，2~4° 橙，>4° 红。

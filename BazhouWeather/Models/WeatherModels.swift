@@ -81,6 +81,7 @@ struct HourlyWeather: Decodable {
     var time: [String]
     var temperature: [Double?]?
     var precipitationProbability: [Double?]?
+    var precipitation: [Double?]?
     var weatherCode: [Int?]?
     var isDay: [Int?]?
     var uvIndex: [Double?]?
@@ -95,6 +96,7 @@ struct HourlyWeather: Decodable {
         case time
         case temperature = "temperature_2m"
         case precipitationProbability = "precipitation_probability"
+        case precipitation
         case weatherCode = "weather_code"
         case isDay = "is_day"
         case uvIndex = "uv_index"
@@ -259,12 +261,6 @@ struct WeatherBundle {
     var modelPrecipitation: [WeatherModel: ForecastResponse]
     /// 国内数据源（和风 / 彩云）今日对比行；未配置时 status 为 notConfigured。
     var domesticToday: [ComparisonEntry]
-    /// Apple WeatherKit 今日对比行（未开通 capability 时为未启用提示）。
-    var appleToday: ComparisonEntry?
-    /// Apple 分钟级降雨；无数据时 nil，界面隐藏卡片。
-    var minuteRain: MinuteRainSummary?
-    /// Apple Weather 数据归属法律页链接。
-    var appleAttributionURL: URL?
     /// 空气质量（Open-Meteo Air Quality 模型估算）；接口失败时 nil，卡片显示暂无数据。
     var airQuality: AirQualityCurrent?
     var fetchedAt: Date
@@ -300,5 +296,20 @@ struct AirQualityCurrent: Decodable {
         case ozone
         case usAQI = "us_aqi"
         case europeanAQI = "european_aqi"
+    }
+}
+
+/// 未来 12 小时降雨提示（Open-Meteo 逐小时降水概率/降水量）。
+struct RainOutlook {
+    struct Hour: Identifiable {
+        var id: Date { date }
+        var date: Date
+        var probability: Double   // %
+        var amount: Double        // mm
+    }
+    var hours: [Hour]
+    var summary: String
+    var expectsRain: Bool {
+        hours.contains { $0.probability >= 30 || $0.amount > 0 }
     }
 }

@@ -153,7 +153,6 @@ final class WeatherViewModel: ObservableObject {
                 )
             }
             if index == 0 {
-                if let apple = bundle.appleToday { entries.append(apple) }
                 entries.append(contentsOf: bundle.domesticToday)
             }
             return DayComparison(dateKey: dateKey, date: date, entries: entries)
@@ -209,6 +208,38 @@ final class WeatherViewModel: ObservableObject {
             else { return nil }
             return (date, probability)
         }
+    }
+
+
+    /// 未来 12 小时降雨提示（Open-Meteo 逐小时降水）；无明显降雨时界面隐藏卡片。
+    func rainOutlook(for bundle: WeatherBundle) -> RainOutlook? {
+        guard let hourly = bundle.main.hourly,
+              let currentTime = bundle.main.current?.time else { return nil }
+        let startIndex = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
+        let hours: [RainOutlook.Hour] = (0..<12).compactMap { offset in
+            let index = startIndex + offset
+            guard let timeKey = hourly.time[safe: index],
+                  let date = APIDate.parse(timeKey, timeZone: bundle.timeZone)
+            else { return nil }
+            return RainOutlook.Hour(
+                date: date,
+                probability: hourly.precipitationProbability?[safe: index] ?? 0,
+                amount: hourly.precipitation?[safe: index] ?? 0
+            )
+        }
+        guard !hours.isEmpty else { return nil }
+        let summary: String
+        if let first = hours.first(where: { $0.probability >= 30 || $0.amount > 0 }) {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "zh_CN")
+            formatter.timeZone = bundle.timeZone
+            formatter.dateFormat = "HH时"
+            let maxProbability = hours.map(\.probability).max() ?? 0
+            summary = "预计 \(formatter.string(from: first.date))前后开始降雨，最高概率 \(Format.percent(maxProbability))。"
+        } else {
+            summary = "未来 12 小时预计无明显降雨。"
+        }
+        return RainOutlook(hours: hours, summary: summary)
     }
 
     /// 当前小时的逐小时字段（UV、露点、能见度等 current 接口没有的量）。
