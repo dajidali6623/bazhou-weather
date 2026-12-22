@@ -44,18 +44,34 @@ struct HourlyChartView: View {
             if precipitation.contains(where: { $0.probability >= 10 }) {
                 Text("逐小时降水概率")
                     .font(.subheadline.weight(.semibold))
-                Chart(precipitation) { item in
-                    BarMark(
-                        x: .value("时间", item.date),
-                        y: .value("降水概率", item.probability)
-                    )
-                    .foregroundStyle(LinearGradient(
-                        colors: [Color(red: 0.35, green: 0.75, blue: 0.74),
-                                 Color(red: 0.20, green: 0.52, blue: 0.82)],
-                        startPoint: .bottom, endPoint: .top))
-                    .cornerRadius(5)
+                Chart {
+                    ForEach(Array(precipitation.enumerated()), id: \.offset) { index, item in
+                        BarMark(
+                            x: .value("时间", item.date),
+                            y: .value("降水概率", item.probability)
+                        )
+                        .foregroundStyle(LinearGradient(
+                            colors: [Color(red: 0.35, green: 0.75, blue: 0.74),
+                                     Color(red: 0.20, green: 0.52, blue: 0.82)],
+                            startPoint: .bottom, endPoint: .top))
+                        .cornerRadius(5)
+                        // 每 3 小时在柱顶标百分比数字，24 根柱全标会挤。
+                        .annotation(position: .top,
+                                    alignment: index == 0 ? .leading : .center,
+                                    spacing: 2) {
+                            if index % 3 == 0 {
+                                Text(Format.percent(item.probability))
+                                    .font(.system(size: 10, weight: .medium)
+                                        .monospacedDigit())
+                                    .foregroundStyle(AppTheme.secondaryInk)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
+                        }
+                    }
                 }
-                .chartYScale(domain: 0...100)
+                // 域顶留到 118，给 100% 柱顶的数字标注留位置不被裁。
+                .chartYScale(domain: 0...118)
                 .chartXAxis {
                     AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
                         AxisValueLabel(format: .dateTime.hour())
@@ -71,7 +87,7 @@ struct HourlyChartView: View {
                         }
                     }
                 }
-                .frame(height: 84)
+                .frame(height: 92)
             }
         }
     }

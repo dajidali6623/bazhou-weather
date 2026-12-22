@@ -297,7 +297,7 @@ struct RainChartView: View {
     var isSnow: Bool = false
     var foreground: Color = .white
 
-    private let maxBarHeight: CGFloat = 34
+    private let maxBarHeight: CGFloat = 28
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -315,6 +315,14 @@ struct RainChartView: View {
             HStack(alignment: .bottom, spacing: 3) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     VStack(spacing: 2) {
+                        // 每 3 小时在柱顶标百分比数字，其余占位保底边对齐；
+                        // 峰值另在标题右侧「最大 X%」标出。
+                        Text(index % 3 == 0 ? Format.percent(item.probability) : " ")
+                            .font(.system(size: 9, weight: .medium).monospacedDigit())
+                            .opacity(0.9)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .frame(height: 11)
                         Capsule(style: .continuous)
                             .fill(LinearGradient(
                                 colors: barColors(for: item),
@@ -329,7 +337,7 @@ struct RainChartView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: maxBarHeight + 13, alignment: .bottom)
+            .frame(height: maxBarHeight + 26, alignment: .bottom)
         }
     }
 
