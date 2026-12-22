@@ -2,8 +2,9 @@ import SwiftUI
 
 /// 动态天气背景：渐变底 + Canvas 粒子动画，随天气代码与昼夜自动切换。
 /// - 晴天：阳光光晕缓慢呼吸 + 云朵飘移
-/// - 多云/阴/雾：云层缓慢移动
-/// - 雨：雨丝下落；雷雨：雨丝 + 偶尔闪电微光
+/// - 多云：蓝天底 + 分散云朵；阴天：整片灰白云层缓慢流动、无阳光
+/// - 雾/雾霾：多层雾带横向漂移，灰黄朦胧、远景被雾吞没
+/// - 雨：远近两层斜雨丝，按天气代码分小雨/中雨/大雨强度；雷雨再加闪电
 /// - 雪：雪花飘落摇摆
 /// - 夜晚（晴/少云）：星星闪烁 + 月亮
 ///
@@ -56,14 +57,25 @@ struct AnimatedWeatherBackground: View {
                 if !isDay {
                     drawMoon(context: &context, size: size)
                 }
-            case .rain:
+            case .overcast:
+                drawOvercast(context: &context, size: size, time: time)
+            case .fog:
+                drawFog(context: &context, size: size, time: time)
+            case .rain(let intensity):
+                // 厚重灰蓝云层压顶
                 drawClouds(context: &context, size: size, time: time,
-                           count: 4, opacity: 0.38, speed: 10)
-                drawRain(context: &context, size: size, time: time)
+                           count: 6, opacity: 0.62, speed: 11,
+                           body: Color(red: 0.62, green: 0.68, blue: 0.78),
+                           shadow: Color(red: 0.28, green: 0.36, blue: 0.50))
+                drawRain(context: &context, size: size, time: time,
+                         intensity: intensity)
             case .thunder:
                 drawClouds(context: &context, size: size, time: time,
-                           count: 5, opacity: 0.42, speed: 12)
-                drawRain(context: &context, size: size, time: time)
+                           count: 6, opacity: 0.66, speed: 13,
+                           body: Color(red: 0.55, green: 0.62, blue: 0.74),
+                           shadow: Color(red: 0.22, green: 0.30, blue: 0.44))
+                drawRain(context: &context, size: size, time: time,
+                         intensity: 1.15)
                 drawLightning(context: &context, size: size, time: time)
             case .snow:
                 drawClouds(context: &context, size: size, time: time,
@@ -80,8 +92,8 @@ struct AnimatedWeatherBackground: View {
 
     // MARK: 场景判定
 
-    enum Scene {
-        case clearDay, cloudy, rain, thunder, snow, night
+    enum Scene: Equatable {
+        case clearDay, cloudy, overcast, fog, rain(intensity: Double), thunder, snow, night
 
         init(weatherCode: Int?, isDay: Bool) {
             switch weatherCode {
@@ -89,17 +101,25 @@ struct AnimatedWeatherBackground: View {
                 self = .thunder
             case 71, 73, 75, 77, 85, 86:
                 self = .snow
-            case 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82:
-                self = .rain
+            case 51, 53, 55, 56, 57: // 毛毛雨
+                self = .rain(intensity: 0.45)
+            case 61, 80: // 小雨
+                self = .rain(intensity: 0.65)
+            case 63, 66, 67, 81: // 中雨 / 冻雨
+                self = .rain(intensity: 0.9)
+            case 65, 82: // 大雨 / 暴雨阵雨
+                self = .rain(intensity: 1.3)
+            case 45, 48: // 雾 / 雾凇
+                self = .fog
+            case 3: // 阴
+                self = .overcast
             case 0, 1:
                 self = isDay ? .clearDay : .night
             case 2:
                 self = isDay ? .cloudy : .night
-            default: // 3 阴、45/48 雾、未知
+            default:
                 self = .cloudy
             }
-            // 夜晚的雨/雪/雷/阴保留各自效果，靠渐变压暗（见 gradientColors 需 isDay）。
-            _ = isDay
         }
 
         var gradientColors: [Color] {
@@ -110,9 +130,17 @@ struct AnimatedWeatherBackground: View {
             case .cloudy:
                 return [Color(red: 0.35, green: 0.48, blue: 0.65),
                         Color(red: 0.62, green: 0.72, blue: 0.82)]
+            case .overcast:
+                // 灰白均匀、无蓝天
+                return [Color(red: 0.52, green: 0.57, blue: 0.64),
+                        Color(red: 0.72, green: 0.76, blue: 0.81)]
+            case .fog:
+                // 灰黄朦胧
+                return [Color(red: 0.62, green: 0.62, blue: 0.58),
+                        Color(red: 0.80, green: 0.79, blue: 0.73)]
             case .rain, .thunder:
-                return [Color(red: 0.20, green: 0.30, blue: 0.48),
-                        Color(red: 0.38, green: 0.50, blue: 0.68)]
+                return [Color(red: 0.16, green: 0.25, blue: 0.42),
+                        Color(red: 0.33, green: 0.44, blue: 0.62)]
             case .snow:
                 return [Color(red: 0.50, green: 0.63, blue: 0.82),
                         Color(red: 0.78, green: 0.86, blue: 0.95)]
@@ -175,7 +203,9 @@ struct AnimatedWeatherBackground: View {
     /// 每朵云由多个大小不一的云团叠加，径向渐变羽化边缘，不再是硬边椭圆。
     private func drawClouds(context: inout GraphicsContext, size: CGSize,
                             time: TimeInterval, count: Int,
-                            opacity: Double, speed: Double) {
+                            opacity: Double, speed: Double,
+                            body: Color = .white,
+                            shadow: Color = Color(red: 0.42, green: 0.52, blue: 0.68)) {
         for index in 0..<count {
             let isFar = index % 2 == 0
             let seed = Particles.unit(index, salt: 11)
@@ -195,14 +225,16 @@ struct AnimatedWeatherBackground: View {
             drawCloud(context: &context, origin: CGPoint(x: x, y: y),
                       scale: scale,
                       opacity: opacity * (isFar ? 0.55 : 1.0),
-                      variant: index)
+                      variant: index, body: body, shadow: shadow)
         }
     }
 
     /// 一朵云：云底灰蓝阴影 + 主体云团 + 顶部受光，三层叠加营造体积感。
     /// 每个云团用径向渐变填充，中心实、边缘透明，天然羽化。
     private func drawCloud(context: inout GraphicsContext, origin: CGPoint,
-                           scale: CGFloat, opacity: Double, variant: Int) {
+                           scale: CGFloat, opacity: Double, variant: Int,
+                           body: Color = .white,
+                           shadow: Color = Color(red: 0.42, green: 0.52, blue: 0.68)) {
         // 云团布局（dx, dy, 半径），以约 210pt 宽为基准；底部一排压平、顶部隆起不规则
         let puffs: [(dx: CGFloat, dy: CGFloat, r: CGFloat)] = [
             (30, 46, 34), (62, 34, 44), (102, 26, 52), (142, 34, 42),
@@ -233,37 +265,122 @@ struct AnimatedWeatherBackground: View {
             )
         }
         // 1) 云底阴影：整体下移的灰蓝云团
-        let shadow = Color(red: 0.42, green: 0.52, blue: 0.68)
         for puff in puffs {
             fillPuff(puff, dyOffset: 12, color: shadow, alpha: opacity * 0.38)
         }
         // 2) 主体：白色云团
         for puff in puffs {
-            fillPuff(puff, dyOffset: 0, color: .white, alpha: opacity)
+            fillPuff(puff, dyOffset: 0, color: body, alpha: opacity)
         }
         // 3) 顶部受光：只给隆起的几个云团加一层更白的高光
         for puff in puffs.prefix(5) {
             fillPuff((puff.dx, puff.dy, puff.r * 0.62),
-                     dyOffset: -10, color: .white, alpha: opacity * 0.55)
+                     dyOffset: -10, color: body, alpha: opacity * 0.55)
         }
     }
 
-    /// 雨丝：斜线下落，速度/长度各异，循环。
-    private func drawRain(context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
-        let count = 90
-        var path = Path()
-        for index in 0..<count {
-            let seedX = Particles.unit(index, salt: 21)
-            let seedY = Particles.unit(index, salt: 22)
-            let speed = 520 + Particles.unit(index, salt: 23) * 380 // pt/s
-            let length = 12 + Particles.unit(index, salt: 24) * 14
-            let travel = size.height + 60
-            let y = wrap(seedY * travel + time * speed, modulus: travel) - 30
-            let x = seedX * (size.width + 80) - 40 + y * 0.08 // 轻微斜飘
-            path.move(to: CGPoint(x: x, y: y))
-            path.addLine(to: CGPoint(x: x - length * 0.18, y: y + length))
+    /// 阴天：整片灰白云层铺满上部、缓慢流动，光线均匀、无阳光光晕。
+    private func drawOvercast(context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+        // 大面积柔和云幕：多层宽椭圆径向渐变，横向慢移、互相叠压
+        for index in 0..<7 {
+            let seed = Particles.unit(index, salt: 71)
+            let w = size.width * (1.1 + seed * 0.7)
+            let h = size.height * (0.34 + Particles.unit(index, salt: 72) * 0.22)
+            let travel = size.width + w
+            let dir: Double = index % 2 == 0 ? 1 : -1
+            let x = wrap(seed * travel + dir * time * (4 + seed * 4), modulus: travel) - w / 2
+            let y = size.height * (0.02 + Double(index) * 0.085)
+            let center = CGPoint(x: x, y: y)
+            let tone = 0.78 + Particles.unit(index, salt: 73) * 0.16
+            let color = Color(red: tone * 0.96, green: tone * 0.99, blue: tone * 1.04)
+            context.fill(
+                Path(ellipseIn: CGRect(x: center.x - w / 2, y: center.y - h / 2,
+                                       width: w, height: h)),
+                with: .radialGradient(
+                    Gradient(colors: [color.opacity(0.50), color.opacity(0.28), color.opacity(0)]),
+                    center: center, startRadius: 0, endRadius: w / 2))
         }
-        context.stroke(path, with: .color(Color.white.opacity(0.45)), lineWidth: 1.1)
+        // 云团细节（灰白、低对比），比多云更密更慢
+        drawClouds(context: &context, size: size, time: time,
+                   count: 8, opacity: 0.5, speed: 4.5,
+                   body: Color(red: 0.88, green: 0.90, blue: 0.93),
+                   shadow: Color(red: 0.55, green: 0.60, blue: 0.68))
+    }
+
+    /// 雾/雾霾：多层雾带横向漂移 + 底部浓雾，灰黄朦胧、远景被吞没。
+    private func drawFog(context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
+        // 远处 faint 云影，几乎被雾吞掉
+        drawClouds(context: &context, size: size, time: time,
+                   count: 3, opacity: 0.16, speed: 3,
+                   body: Color(red: 0.92, green: 0.91, blue: 0.86),
+                   shadow: Color(red: 0.66, green: 0.66, blue: 0.62))
+        let fogColor = Color(red: 0.93, green: 0.92, blue: 0.87)
+        // 雾带：每层由几个宽扁羽化团块组成，层间反向慢漂，越靠下越浓
+        for layer in 0..<6 {
+            let depth = Double(layer) / 5.0
+            let y = size.height * (0.16 + depth * 0.78)
+            let dir: Double = layer % 2 == 0 ? 1 : -1
+            let speed = 6 + depth * 10
+            for blob in 0..<4 {
+                let seed = Particles.unit(layer * 10 + blob, salt: 81)
+                let w = size.width * (0.75 + seed * 0.65)
+                let h = size.height * (0.13 + depth * 0.10)
+                let travel = size.width + w
+                let x = wrap(seed * travel + dir * time * speed * (0.7 + seed * 0.6),
+                             modulus: travel) - w / 2
+                let center = CGPoint(x: x, y: y + sin(time * 0.18 + seed * 6.28) * 6)
+                let alpha = 0.16 + depth * 0.26
+                context.fill(
+                    Path(ellipseIn: CGRect(x: center.x - w / 2, y: center.y - h / 2,
+                                           width: w, height: h)),
+                    with: .radialGradient(
+                        Gradient(colors: [fogColor.opacity(alpha),
+                                          fogColor.opacity(alpha * 0.55),
+                                          fogColor.opacity(0)]),
+                        center: center, startRadius: 0, endRadius: w / 2))
+            }
+        }
+        // 整体雾幕：下半部更浓，能见度低的朦胧感
+        context.fill(
+            Path(CGRect(origin: .zero, size: size)),
+            with: .linearGradient(
+                Gradient(colors: [fogColor.opacity(0.10), fogColor.opacity(0.38)]),
+                startPoint: CGPoint(x: 0, y: 0),
+                endPoint: CGPoint(x: 0, y: size.height)))
+    }
+
+    /// 雨丝：远近两层斜雨——远层细密淡、近层稍粗亮；intensity 按小/中/大雨缩放数量与速度。
+    private func drawRain(context: inout GraphicsContext, size: CGSize,
+                          time: TimeInterval, intensity: Double) {
+        // (数量, 线宽, 透明度, 基础速度, 长度范围, salt 偏移)
+        let layers: [(count: Int, width: CGFloat, alpha: Double,
+                      speed: Double, len: ClosedRange<Double>, salt: Int)] = [
+            (Int(75 * intensity), 0.7, 0.26, 460, 9...16, 21),
+            (Int(48 * intensity), 1.4, 0.50, 740, 16...30, 91)
+        ]
+        for layer in layers {
+            var path = Path()
+            for index in 0..<layer.count {
+                let seedX = Particles.unit(index, salt: layer.salt)
+                let seedY = Particles.unit(index, salt: layer.salt + 1)
+                let speed = (layer.speed + Particles.unit(index, salt: layer.salt + 2) * 320)
+                    * (0.8 + intensity * 0.25)
+                let length = layer.len.lowerBound
+                    + Particles.unit(index, salt: layer.salt + 3)
+                    * (layer.len.upperBound - layer.len.lowerBound)
+                let travel = size.height + 80
+                let y = wrap(seedY * travel + time * speed, modulus: travel) - 40
+                // 斜飘：下落同时向左漂，雨丝倾斜约 13°
+                let x = wrap(seedX * (size.width + 160) - y * 0.22,
+                             modulus: size.width + 160) - 80
+                path.move(to: CGPoint(x: x, y: y))
+                path.addLine(to: CGPoint(x: x - length * 0.22, y: y + length))
+            }
+            context.stroke(path,
+                           with: .color(Color(red: 0.85, green: 0.92, blue: 1.0)
+                               .opacity(layer.alpha)),
+                           lineWidth: layer.width)
+        }
     }
 
     /// 雪花：圆点飘落 + 左右摇摆。
