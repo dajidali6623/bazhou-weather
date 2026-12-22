@@ -21,6 +21,7 @@ jobs:
       # 不签名编译：签名由使用者用自己的证书完成，仓库里不放任何证书。
       - name: Build (no code signing)
         run: |
+          set -o pipefail
           xcodebuild \
             -project BazhouWeather.xcodeproj \
             -scheme BazhouWeather \
@@ -31,7 +32,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build 2>&1 | tee build.log
 
       # 确认小组件 extension 已嵌入 .app/PlugIns（Embed App Extensions 阶段），缺了直接报错
       - name: Verify widget extension embedded
@@ -68,3 +69,12 @@ jobs:
             --title "BazhouWeather $TAG" \
             --notes "未签名 IPA，请用自己的证书签名后安装。Unsigned IPA, sign with your own certificate." \
             || gh release upload "$TAG" BazhouWeather-unsigned.ipa --clobber
+
+      - name: Publish build log (always)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="log-${{ github.run_number }}"
+          tail -c 200000 build.log > build-tail.log || true
+          gh release create "$TAG" build-tail.log --title "Build log $TAG" --notes "编译日志" || gh release upload "$TAG" build-tail.log --clobber
