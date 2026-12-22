@@ -20,8 +20,10 @@ struct HourlyChartView: View {
 
     var body: some View {
         let points = viewModel.hourlyPoints(for: bundle)
+        let precipitation = viewModel.hourlyPrecipitation(for: bundle)
+            .map { PrecipitationPoint(date: $0.date, probability: $0.probability) }
         Card(title: "24 小时预报", systemImage: "clock",
-             trailing: summaryText(points)) {
+             trailing: summaryText(points, precipitation: precipitation)) {
             if points.isEmpty {
                 Text("暂无逐小时数据").foregroundStyle(.secondary)
             } else {
@@ -39,8 +41,6 @@ struct HourlyChartView: View {
                     selectedIndex = nil
                 }
 
-            let precipitation = viewModel.hourlyPrecipitation(for: bundle)
-                .map { PrecipitationPoint(date: $0.date, probability: $0.probability) }
             if precipitation.contains(where: { $0.probability >= 10 }) {
                 Text("逐小时降水概率")
                     .font(.subheadline.weight(.semibold))
@@ -77,15 +77,15 @@ struct HourlyChartView: View {
     }
 
     /// 标题右侧摘要，如「5°~11° · 无雨雪」「3°~9° · 有雨」。
-    private func summaryText(_ points: [HourlyPoint]) -> String? {
+    private func summaryText(_ points: [HourlyPoint],
+                             precipitation: [PrecipitationPoint]) -> String? {
         guard let low = points.map(\.temperature).min(),
               let high = points.map(\.temperature).max() else { return nil }
         let rainCodes: Set<Int> = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67,
                                    80, 81, 82, 95, 96, 99]
         let snowCodes: Set<Int> = [71, 73, 75, 77, 85, 86]
         let codes = points.compactMap(\.weatherCode)
-        let maxProbability = viewModel.hourlyPrecipitation(for: bundle)
-            .map(\.probability).max() ?? 0
+        let maxProbability = precipitation.map(\.probability).max() ?? 0
         let suffix: String
         if codes.contains(where: snowCodes.contains) {
             suffix = "有雪"

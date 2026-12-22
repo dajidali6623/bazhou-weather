@@ -13,6 +13,9 @@ import SwiftUI
 struct AnimatedWeatherBackground: View {
     var weatherCode: Int?
     var isDay: Bool
+    /// 首页滚动中：暂停粒子 TimelineView（雨/雪/雾的逐帧 Canvas 重绘），
+    /// 把帧预算全让给滚动；云层/光晕是合成器变换动画，继续跑不抢帧。
+    var paused: Bool = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 天空图横移偏移：用系统动画做变换（合成器处理），不再逐帧重绘整图。
@@ -56,7 +59,8 @@ struct AnimatedWeatherBackground: View {
                     if reduceMotion {
                         canvas(time: 12)
                     } else {
-                        TimelineView(.animation(minimumInterval: scene.frameInterval)) { timeline in
+                        TimelineView(.animation(minimumInterval: scene.frameInterval,
+                                                paused: paused)) { timeline in
                             canvas(time: timeline.date.timeIntervalSinceReferenceDate)
                         }
                     }
@@ -106,6 +110,8 @@ struct AnimatedWeatherBackground: View {
                     ],
                     startPoint: .top, endPoint: .bottom)
             )
+            // 图片+色调罩+淡出罩合成单层纹理，滚动时少几层全屏混合。
+            .compositingGroup()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear {
             guard !reduceMotion else { drift = 0; return }
@@ -123,15 +129,15 @@ struct AnimatedWeatherBackground: View {
     @ViewBuilder
     private func cloudLayers(size: CGSize) -> some View {
         let style = scene.cloudStyle
-        let layerHeight = size.height * 0.55
+        let layerHeight = size.height * 0.48
         ZStack(alignment: .topLeading) {
             CloudDriftLayer(width: size.width, height: layerHeight,
                             duration: style.farDuration, color: style.farColor,
-                            opacity: style.farOpacity, count: 4, seedBase: 200,
+                            opacity: style.farOpacity, count: 3, seedBase: 200,
                             animated: !reduceMotion)
             CloudDriftLayer(width: size.width, height: layerHeight,
                             duration: style.nearDuration, color: style.nearColor,
-                            opacity: style.nearOpacity, count: 3, seedBase: 300,
+                            opacity: style.nearOpacity, count: 2, seedBase: 300,
                             animated: !reduceMotion)
         }
         .frame(width: size.width, height: layerHeight, alignment: .topLeading)

@@ -10,9 +10,10 @@ struct DailyForecastView: View {
             if let daily = bundle.main.daily {
                 let weekLow = (daily.temperatureMin ?? []).compactMap { $0 }.min() ?? 0
                 let weekHigh = (daily.temperatureMax ?? []).compactMap { $0 }.max() ?? 1
+                let dates = daily.time.map { APIDate.parse($0, timeZone: bundle.timeZone) }
                 VStack(spacing: 0) {
-                    ForEach(Array(daily.time.enumerated()), id: \.offset) { index, dateKey in
-                        if let date = APIDate.parse(dateKey, timeZone: bundle.timeZone) {
+                    ForEach(Array(daily.time.enumerated()), id: \.offset) { index, _ in
+                        if let date = dates[index] {
                             dayRow(daily: daily, index: index, date: date,
                                    weekLow: weekLow, weekHigh: weekHigh)
                                 .padding(.vertical, 7)
@@ -315,6 +316,7 @@ struct WindCardView: View {
 
     @ViewBuilder
     private func compactContent(current: CurrentWeather?) -> some View {
+        let windItems = hourlyWind
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(current?.windSpeed.map { "\(Int($0.rounded()))" } ?? "—")
@@ -343,10 +345,10 @@ struct WindCardView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
-            if !hourlyWind.isEmpty {
-                let maxSpeed = hourlyWind.map(\.speed).max() ?? 0
+            if !windItems.isEmpty {
+                let maxSpeed = windItems.map(\.speed).max() ?? 0
                 HStack(alignment: .bottom, spacing: 0) {
-                    ForEach(hourlyWind) { item in
+                    ForEach(windItems) { item in
                         VStack(spacing: 2) {
                             RoundedRectangle(cornerRadius: 2.5)
                                 .fill(Color.cyan.opacity(0.75))
@@ -369,6 +371,7 @@ struct WindCardView: View {
 
     @ViewBuilder
     private func fullContent(current: CurrentWeather?) -> some View {
+            let windItems = hourlyWind
             HStack(spacing: 16) {
                 compass(direction: current?.windDirection)
                 VStack(alignment: .leading, spacing: 4) {
@@ -389,14 +392,14 @@ struct WindCardView: View {
                 }
                 Spacer(minLength: 0)
             }
-            if !hourlyWind.isEmpty {
+            if !windItems.isEmpty {
                 Divider()
                 Text("未来几小时风速")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                let maxSpeed = hourlyWind.map(\.speed).max() ?? 0
+                let maxSpeed = windItems.map(\.speed).max() ?? 0
                 HStack(alignment: .bottom, spacing: 0) {
-                    ForEach(hourlyWind) { item in
+                    ForEach(windItems) { item in
                         VStack(spacing: 3) {
                             Text("\(Int(item.speed.rounded()))")
                                 .font(.caption.weight(.semibold))

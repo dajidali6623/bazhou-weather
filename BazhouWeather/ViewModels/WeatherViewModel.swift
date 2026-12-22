@@ -184,8 +184,33 @@ final class WeatherViewModel: ObservableObject {
 
     // MARK: 最终预报数据组装（内部共识合成，界面不列数据源）
 
+    /// 派生数据缓存：hourlyPoints 等被多个视图的 body 反复调用
+    /// （背景场景、总结句、图表、卡片过滤），每次都重解析 24 个日期。
+    /// 按 bundle 的抓取时刻+地点缓存，刷新后自动失效。
+    private var derivedKey: String?
+    private var cachedHourlyPoints: [HourlyPoint] = []
+    private var cachedHourlyPrecipitation: [(date: Date, probability: Double)] = []
+    private var cachedRainOutlook: RainOutlook?
+    private var rainOutlookComputed = false
+
+    private func derivedCacheValid(for bundle: WeatherBundle) -> Bool {
+        let key = "\(bundle.fetchedAt.timeIntervalSinceReferenceDate)|\(bundle.place.favoriteKey)"
+        if derivedKey == key { return true }
+        derivedKey = key
+        cachedHourlyPoints = computeHourlyPoints(for: bundle)
+        cachedHourlyPrecipitation = computeHourlyPrecipitation(for: bundle)
+        cachedRainOutlook = computeRainOutlook(for: bundle)
+        rainOutlookComputed = true
+        return true
+    }
+
     /// 未来 24 小时逐小时温度：只画最终采用的一条智能预报曲线。
     func hourlyPoints(for bundle: WeatherBundle) -> [HourlyPoint] {
+        _ = derivedCacheValid(for: bundle)
+        return cachedHourlyPoints
+    }
+
+    private func computeHourlyPoints(for bundle: WeatherBundle) -> [HourlyPoint] {
         guard let hourly = bundle.main.hourly,
               let currentTime = bundle.main.current?.time else { return [] }
         let startIndex = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
@@ -206,6 +231,11 @@ final class WeatherViewModel: ObservableObject {
 
     /// 未来 24 小时降水概率（智能预报合成结果），用于柱状图。
     func hourlyPrecipitation(for bundle: WeatherBundle) -> [(date: Date, probability: Double)] {
+        _ = derivedCacheValid(for: bundle)
+        return cachedHourlyPrecipitation
+    }
+
+    private func computeHourlyPrecipitation(for bundle: WeatherBundle) -> [(date: Date, probability: Double)] {
         guard let hourly = bundle.main.hourly,
               let currentTime = bundle.main.current?.time else { return [] }
         let startIndex = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
@@ -222,6 +252,11 @@ final class WeatherViewModel: ObservableObject {
 
     /// 未来 12 小时降雨提示（Open-Meteo 逐小时降水）；无明显降雨时界面隐藏卡片。
     func rainOutlook(for bundle: WeatherBundle) -> RainOutlook? {
+        _ = derivedCacheValid(for: bundle)
+        return rainOutlookComputed ? cachedRainOutlook : nil
+    }
+
+    private func computeRainOutlook(for bundle: WeatherBundle) -> RainOutlook? {
         guard let hourly = bundle.main.hourly,
               let currentTime = bundle.main.current?.time else { return nil }
         let startIndex = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0

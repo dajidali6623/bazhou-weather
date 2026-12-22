@@ -7,6 +7,10 @@ struct ContentView: View {
     @State private var showCitySearch = false
     @State private var showSettings = false
     @State private var appeared = false
+    /// 首屏入场播完后关掉入场动画，滚动中新出现的卡片直接呈现。
+    @State private var entranceFinished = false
+    /// 滚动状态（iOS 18+ 检测）：滚动时暂停背景粒子，把帧让给滚动。
+    @State private var isScrolling = false
     /// 启动页：先用缓存实时天气呈现，数据回来（且至少展示约 0.6s）后淡出进首页。
     @State private var showSplash = true
     @State private var splashReady = false
@@ -75,7 +79,8 @@ struct ContentView: View {
                 // 动态天气背景：随场景代码与昼夜自动切换（雨/雪/雷/晴/夜/雾霾…），
                 // 未来几小时明显降水或重度污染时会提前切对应场景。
                 AnimatedWeatherBackground(weatherCode: backgroundWeatherCode,
-                                          isDay: currentIsDay)
+                                          isDay: currentIsDay,
+                                          paused: isScrolling)
             }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showCitySearch) {
@@ -120,7 +125,7 @@ struct ContentView: View {
                     noticeBanner(notice)
                 }
                 currentCard(bundle)
-                    .cardEntrance(0, appeared: appeared)
+                    .cardEntrance(0, appeared: appeared, enabled: !entranceFinished)
                 // 首页卡片按用户自定义配置（顺序 + 显示/隐藏）渲染；
                 // 长按任意卡片可直接隐藏或打开自定义设置。
                 // 配对组（日出日落+生活指数、空气质量+风）相邻时并排半宽双卡；其余逐张渲染。
@@ -137,10 +142,12 @@ struct ContentView: View {
                         // 行高取两卡较高者，矮卡靠 fillsHeight 撑满，上下边缘对齐；
                         // fixedSize 防止 maxHeight .infinity 在滚动容器里无限扩张。
                         .fixedSize(horizontal: false, vertical: true)
-                        .cardEntrance(index + 1, appeared: appeared)
+                        .cardEntrance(index + 1, appeared: appeared,
+                                      enabled: !entranceFinished)
                     } else {
                         cardWithMenu(card, bundle: bundle)
-                            .cardEntrance(index + 1, appeared: appeared)
+                            .cardEntrance(index + 1, appeared: appeared,
+                                          enabled: !entranceFinished)
                     }
                 }
                 footer(bundle)
@@ -151,6 +158,7 @@ struct ContentView: View {
             .padding(.bottom, 92)
         }
         .refreshable { await viewModel.refresh() }
+        .modifier(ScrollPhaseTracker(isScrolling: $isScrolling))
         // 底部悬浮玻璃功能按钮（参考苹果天气）：左城市、中间定位、右设置。
         .overlay(alignment: .bottom) {
             bottomGlassBar
@@ -160,7 +168,14 @@ struct ContentView: View {
         // 浅色清爽版：写实天空向下淡出到浅蓝白底，统一深色文字与白卡。
         .environment(\.colorScheme, .light)
         .foregroundStyle(AppTheme.ink)
-        .onAppear { appeared = true }
+        .onAppear {
+            appeared = true
+            // 入场动画播完即禁用，之后滚动到哪卡片都直接呈现、不再飘入。
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1.4))
+                entranceFinished = true
+            }
+        }
     }
 
     /// 按卡片种类渲染对应卡片。逐小时降水无明显降雨时不占位。
@@ -169,7 +184,8 @@ struct ContentView: View {
                           compact: Bool = false) -> some View {
         switch card {
         case .modelComparison:
-            SmartForecastView(bundle: bundle)
+            // 静态卡栅格化成纹理：滚动时整卡平移，不逐层重绘阴影/渐变。
+            SmartForecastView(bundle: bundle).drawingGroup()
         case .minuteRain:
             if let outlook = viewModel.rainOutlook(for: bundle), outlook.expectsRain {
                 MinuteRainView(outlook: outlook, timeZone: bundle.timeZone)
@@ -177,7 +193,7 @@ struct ContentView: View {
         case .hourly:
             HourlyChartView(bundle: bundle, viewModel: viewModel)
         case .daily:
-            DailyForecastView(bundle: bundle)
+            DailyForecastView(bundle: bundle).drawingGroup()
         case .airQuality:
             AirQualityView(bundle: bundle, compact: compact)
         case .wind:
@@ -187,7 +203,7 @@ struct ContentView: View {
         case .lifeIndex:
             LifeIndexView(bundle: bundle, compact: compact)
         case .details:
-            WeatherDetailsView(bundle: bundle, viewModel: viewModel)
+            WeatherDetailsView(bundle: bundle, viewModel: viewModel).drawingGroup()
         }
     }
 
@@ -539,6 +555,24 @@ struct LaunchWeatherView: View {
         .environment(\.colorScheme, .light)
         .onAppear {
             withAnimation(.easeOut(duration: 0.5)) { appeared = true }
+        }
+    }
+}
+
+
+/// 滚动状态检测：iOS 18+ 用 onScrollPhaseChange（只在状态切换时回调，
+/// 不像偏移量监听那样每帧触发重渲染）；iOS 17 不检测，背景照常动画。
+private struct ScrollPhaseTracker: ViewModifier {
+    @Binding var isScrolling: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, phase in
+                isScrolling = phase.isScrolling
+            }
+        } else {
+            content
         }
     }
 }
