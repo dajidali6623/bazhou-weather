@@ -144,26 +144,55 @@ struct HourlyChartView: View {
             }
         }
         // 手指横向滑动选小时；同时手势不抢纵向滚动（竖滑仍滚页面）。
+        // 曲线上方每 3 小时一个彩色天气图标 + 时刻，用图表坐标定位与时间轴对齐。
         .chartOverlay { proxy in
             GeometryReader { geometry in
-                Rectangle()
-                    .fill(Color.clear)
-                    .contentShape(Rectangle())
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 8)
-                            .onChanged { value in
-                                // 横向位移占优才算选小时，避免与纵向滚动打架。
-                                guard abs(value.translation.width)
-                                        > abs(value.translation.height) else { return }
-                                updateSelection(at: value.location, proxy: proxy,
-                                                geometry: geometry, points: points)
+                ZStack {
+                    Rectangle()
+                        .fill(Color.clear)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 8)
+                                .onChanged { value in
+                                    // 横向位移占优才算选小时，避免与纵向滚动打架。
+                                    guard abs(value.translation.width)
+                                            > abs(value.translation.height) else { return }
+                                    updateSelection(at: value.location, proxy: proxy,
+                                                    geometry: geometry, points: points)
+                                }
+                        )
+                        .onTapGesture { location in
+                            updateSelection(at: location, proxy: proxy,
+                                            geometry: geometry, points: points)
+                        }
+                    if let plotFrame = proxy.plotFrame {
+                        let frame = geometry[plotFrame]
+                        ForEach(Array(stride(from: 0, to: points.count, by: 3)),
+                                id: \.self) { index in
+                            let point = points[index]
+                            if let x = proxy.position(forX: point.date) {
+                                VStack(spacing: 1) {
+                                    WeatherIcon(code: point.weatherCode,
+                                                isDay: point.isDay, size: 20)
+                                    Text(APIDate.hourLabel(point.date,
+                                                           timeZone: bundle.timeZone))
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(AppTheme.secondaryInk)
+                                        .monospacedDigit()
+                                }
+                                .frame(width: 40)
+                                .position(x: min(max(frame.minX + x, 20),
+                                                 geometry.size.width - 20),
+                                          y: frame.minY - 24)
+                                .allowsHitTesting(false)
                             }
-                    )
-                    .onTapGesture { location in
-                        updateSelection(at: location, proxy: proxy,
-                                        geometry: geometry, points: points)
+                        }
                     }
+                }
             }
+        }
+        .chartPlotStyle { plot in
+            plot.padding(.top, 46)
         }
         .sensoryFeedback(.selection, trigger: selectedIndex)
         .chartYScale(domain: low...high)
@@ -187,7 +216,7 @@ struct HourlyChartView: View {
                 }
             }
         }
-        .frame(height: 170)
+        .frame(height: 216)
     }
 
     /// 把手指位置换算成最近的小时点并选中。
