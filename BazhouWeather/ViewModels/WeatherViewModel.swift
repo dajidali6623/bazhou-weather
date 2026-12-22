@@ -87,13 +87,13 @@ final class WeatherViewModel: ObservableObject {
 
     // MARK: 完整预报落盘缓存
 
-    private static var bundleCacheURL: URL? {
+    nonisolated private static var bundleCacheURL: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory,
                                  in: .userDomainMask).first?
             .appendingPathComponent("weather-bundle-cache.json")
     }
 
-    private static func loadCachedBundle() -> CachedWeatherBundle? {
+    nonisolated private static func loadCachedBundle() -> CachedWeatherBundle? {
         guard let url = bundleCacheURL,
               let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(CachedWeatherBundle.self, from: data)
