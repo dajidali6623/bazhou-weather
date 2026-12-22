@@ -399,7 +399,7 @@ struct SunCardView: View {
                 Path { path in
                     path.addArc(center: center, radius: radius,
                                 startAngle: .degrees(180), endAngle: .degrees(0),
-                                clockwise: true // y 轴向下：顺时针从 180° 到 0° 走上半圆)
+                                clockwise: true) // y 轴向下：顺时针从 180° 到 0° 走上半圆
                 }
                 .stroke(Color.orange.opacity(0.55),
                         style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
