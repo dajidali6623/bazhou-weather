@@ -31,7 +31,7 @@ enum HomeCard: String, CaseIterable, Codable, Identifiable {
     var subtitle: String {
         switch self {
         case .modelComparison: return "自动选择最接近共识的数据源，只显示最终预报"
-        case .minuteRain: return "未来 12 小时降水一句话提示（有雨时才显示，概率柱在 24 小时预报里）"
+        case .minuteRain: return "配彩云 Token 显示分钟级降水图，未配为未来 12 小时降水提示（有雨时才显示）"
         case .hourly: return "逐小时温度曲线与降水概率"
         case .daily: return "未来 7 天温度区间"
         case .airQuality: return "AQI 与 PM2.5（与风并排半宽）"
@@ -160,7 +160,7 @@ struct HomeCardSettingsView: View {
             } header: {
                 Text("首页卡片")
             } footer: {
-                Text("打开开关显示、关掉隐藏；点右上角「编辑」后拖动右侧把手可调整顺序。当前天气头部固定显示，不可删除。降水提示卡片只在未来 12 小时有明显降雨时出现。也可以在首页长按任意卡片直接隐藏。")
+                Text("打开开关显示、关掉隐藏；点右上角「编辑」后拖动右侧把手可调整顺序。当前天气头部固定显示，不可删除。降水提示卡片只在有明显降雨时出现，配了彩云 Token 会显示分钟级降水图。也可以在首页长按任意卡片直接隐藏。")
             }
 
             Section {

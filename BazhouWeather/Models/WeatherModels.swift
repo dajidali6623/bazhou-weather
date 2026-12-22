@@ -221,6 +221,9 @@ struct WeatherBundle {
     var domesticToday: [ComparisonEntry]
     /// 空气质量（Open-Meteo Air Quality 模型估算）；接口失败时 nil，卡片显示暂无数据。
     var airQuality: AirQualityCurrent?
+    /// 彩云分钟级降水（用户填 Token 且接口返回 minutely 时才有）；
+    /// 未配置/无权限/解析失败为 nil，降水卡回退逐小时提示。
+    var minutePrecipitation: MinutePrecipitation? = nil
     var fetchedAt: Date
 }
 
@@ -282,6 +285,52 @@ struct RainOutlook {
     }
     /// 「降雨」或「降雪」，供各处文案统一使用。
     var kindText: String { isSnow ? "降雪" : "降雨" }
+}
+
+/// 彩云分钟级降水（未来 2 小时）：每 5 分钟一档的降水强度（mm/h），
+/// 共 24 档；probability 为逐半小时降水概率（0~1，共 4 个）。
+struct MinutePrecipitation {
+    /// 24 档强度（mm/h），下标 0 = 现在起 5 分钟。
+    var buckets: [Double]
+    var probability: [Double]
+    /// 彩云自然语言描述（如「未来两小时不会下雨」），可能为空。
+    var description: String?
+
+    /// 判定「有降水」的强度门槛（mm/h），低于此视为无明显降水。
+    static let wetThreshold = 0.1
+
+    var peak: Double { buckets.max() ?? 0 }
+    var hasPrecipitation: Bool {
+        peak >= Self.wetThreshold || (probability.max() ?? 0) >= 0.3
+    }
+    /// 最高半小时概率（%），无数据 nil。
+    var maxProbabilityPercent: Double? {
+        probability.max().map { $0 * 100 }
+    }
+
+    /// 持续/开始分钟文案。kind 为「降雨」或「降雪」。
+    func headline(kind: String) -> String {
+        let wet = buckets.map { $0 >= Self.wetThreshold }
+        guard let first = wet.firstIndex(of: true) else {
+            return "未来 2 小时无明显\(kind)"
+        }
+        if first == 0 {
+            // 从现在起连续有降水到第几档（允许中间一档短暂间断不算停）。
+            var last = 0
+            var gap = 0
+            for (i, w) in wet.enumerated() {
+                if w { last = i; gap = 0 } else {
+                    gap += 1
+                    if gap >= 2 { break }
+                }
+            }
+            if last >= wet.count - 1 {
+                return "\(kind)还将持续 120 分钟以上"
+            }
+            return "\(kind)还将持续约 \((last + 1) * 5) 分钟"
+        }
+        return "约 \(first * 5) 分钟后开始\(kind)"
+    }
 }
 
 /// 启动页缓存快照：上次成功拉取的实时天气摘要，启动时立即呈现，

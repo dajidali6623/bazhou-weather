@@ -53,12 +53,12 @@ struct ForecastService {
             }
         }
 
-        async let domesticTask = fetchDomesticToday(place: place)
+        async let domesticTask = fetchDomesticToday(place: place)  // (entries, minutely)
         // 空气质量失败只让卡片显示暂无数据，不影响天气主体。
         async let airQualityTask = fetchAirQuality(place: place)
 
         let main = try await mainTask
-        let domestic = await domesticTask
+        let domestic = await domesticTask.entries
         let airQuality = await airQualityTask
         let timeZone = main.timezone.flatMap { TimeZone(identifier: $0) } ?? .current
 
@@ -77,6 +77,7 @@ struct ForecastService {
             modelPrecipitation: modelPrecipitation,
             domesticToday: domestic,
             airQuality: airQuality,
+            minutePrecipitation: await domesticTask.minutely,
             fetchedAt: Date()
         )
     }
@@ -393,10 +394,12 @@ struct ForecastService {
 
     // MARK: 国内数据源（用户自填 Key，只参与内部共识）
 
-    private func fetchDomesticToday(place: Place) async -> [ComparisonEntry] {
+    private func fetchDomesticToday(place: Place) async
+        -> (entries: [ComparisonEntry], minutely: MinutePrecipitation?) {
         async let qweather = fetchQWeatherToday(place: place)
         async let caiyun = fetchCaiyunToday(place: place)
-        return await [qweather, caiyun]
+        let caiyunResult = await caiyun
+        return (await [qweather, caiyunResult.entry], caiyunResult.minutely)
     }
 
     /// 和风天气：先用经纬度查 LocationID，再查 3 天预报取今天。
@@ -452,14 +455,15 @@ struct ForecastService {
     }
 
     /// 彩云天气：按经纬度直接查，token 在 URL 路径里（彩云接口设计如此）。
-    private func fetchCaiyunToday(place: Place) async -> ComparisonEntry {
+    private func fetchCaiyunToday(place: Place) async
+        -> (entry: ComparisonEntry, minutely: MinutePrecipitation?) {
         var entry = ComparisonEntry(
             id: "caiyun", name: "彩云天气", origin: "国内商业气象",
             color: .pink, high: nil, low: nil,
             precipitationProbability: nil, conditionText: nil,
             status: .notConfigured
         )
-        guard let key = KeychainStore.read(.caiyun) else { return entry }
+        guard let key = KeychainStore.read(.caiyun) else { return (entry, nil) }
 
         do {
             let urlString = "https://api.caiyunapp.com/v2.6/\(key)/\(place.longitude),\(place.latitude)/weather"
@@ -467,14 +471,24 @@ struct ForecastService {
             components?.queryItems = [
                 URLQueryItem(name: "alert", value: "false"),
                 URLQueryItem(name: "dailysteps", value: "3"),
-                URLQueryItem(name: "hourlysteps", value: "24")
+                URLQueryItem(name: "hourlysteps", value: "24"),
+                // metric:v2 让分钟降水返回 mm/h（默认 metric 是 0~1 雷达强度）；
+                // 温度仍是摄氏度，不影响今日高低温共识。
+                URLQueryItem(name: "unit", value: "metric:v2"),
+                URLQueryItem(name: "lang", value: "zh_CN")
             ]
             guard let url = components?.url else { throw ForecastServiceError.badURL }
             let response = try await get(url, as: CaiyunResponse.self)
-            guard response.status == "ok",
-                  let temperature = response.result?.daily?.temperature?.first else {
+            guard response.status == "ok" else {
                 entry.status = .failed("彩云返回异常（status \(response.status ?? "?")），请检查 Key")
-                return entry
+                return (entry, nil)
+            }
+            // 分钟级降水单独解析：套餐无 minutely 权限时该字段缺失，
+            // 只让降水卡回退逐小时提示，不影响今日高低温参与共识。
+            let minutely = Self.parseMinutely(response.result)
+            guard let temperature = response.result?.daily?.temperature?.first else {
+                entry.status = .failed("彩云未返回今日温度")
+                return (entry, minutely)
             }
             entry.high = temperature.max
             entry.low = temperature.min
@@ -484,11 +498,44 @@ struct ForecastService {
             entry.precipitationProbability =
                 response.result?.daily?.precipitation?.first?.probability.map { $0 * 100 }
             entry.status = .available
-            return entry
+            return (entry, minutely)
         } catch {
             entry.status = .failed(error.localizedDescription)
-            return entry
+            return (entry, nil)
         }
+    }
+
+    /// 彩云 minutely 容错解析：precipitation_2h 正常为 120 个逐分钟强度，
+    /// 也兼容 24 个（每 5 分钟）/ 60 个（逐分钟 1 小时）等长度；
+    /// 数组元素可为 null，概率可为 0~1 或 0~100。解析不出返回 nil。
+    private static func parseMinutely(_ result: CaiyunResponse.ResultBody?) -> MinutePrecipitation? {
+        guard let minutely = result?.minutely,
+              minutely.status == nil || minutely.status == "ok" else { return nil }
+        let raw = (minutely.precipitation2h ?? minutely.precipitation ?? [])
+            .map { max($0 ?? 0, 0) }
+        guard !raw.isEmpty else { return nil }
+        // 每档分钟数：24 个按每 5 分钟，其余按逐分钟。
+        let minutesPerItem = raw.count == 24 ? 5 : 1
+        var sums = [Double](repeating: 0, count: 24)
+        var counts = [Int](repeating: 0, count: 24)
+        for (index, value) in raw.enumerated() {
+            let bucket = index * minutesPerItem / 5
+            guard bucket < 24 else { break }
+            sums[bucket] += value
+            counts[bucket] += 1
+        }
+        let buckets = zip(sums, counts).map { pair in
+            pair.1 > 0 ? pair.0 / Double(pair.1) : 0
+        }
+        let probability = (minutely.probability ?? []).compactMap { $0 }.map {
+            min(max($0 > 1 ? $0 / 100 : $0, 0), 1)
+        }
+        let description = [minutely.description, result?.forecastKeypoint]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        return MinutePrecipitation(buckets: buckets,
+                                   probability: probability,
+                                   description: description)
     }
 
     // MARK: 通用 GET
@@ -532,7 +579,26 @@ private struct QWeatherDailyResponse: Decodable {
 private struct CaiyunResponse: Decodable {
     var status: String?
     var result: ResultBody?
-    struct ResultBody: Decodable { var daily: Daily? }
+    struct ResultBody: Decodable {
+        var daily: Daily?
+        var minutely: Minutely?
+        var forecastKeypoint: String?
+        enum CodingKeys: String, CodingKey {
+            case daily, minutely
+            case forecastKeypoint = "forecast_keypoint"
+        }
+    }
+    struct Minutely: Decodable {
+        var status: String?
+        var description: String?
+        var probability: [Double?]?
+        var precipitation2h: [Double?]?
+        var precipitation: [Double?]?
+        enum CodingKeys: String, CodingKey {
+            case status, description, probability, precipitation
+            case precipitation2h = "precipitation_2h"
+        }
+    }
     struct Daily: Decodable {
         var temperature: [Temperature]?
         var skycon: [Skycon]?
