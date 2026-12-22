@@ -5,7 +5,7 @@ import SwiftUI
 /// - 晴：太阳光晕呼吸；夜：星星闪烁 + 月光晕呼吸
 /// - 雾/雾霾：多云图加灰黄罩 + 多层雾带横向漂移
 /// - 雨：雨图 + 远近两层斜雨丝，按天气代码分强度；雷雨再加闪电
-/// - 雪：多云图加冷白罩 + 三层雪花飘落（远雪点/中六角雪花/近大雪花，飘摆自转）
+/// - 雪：多云图加冷白罩 + 三层雪花飘落（远雪点/多数小雪花/少量稍大雪花，大小混搭飘摆自转）
 ///
 /// 降水层可拆到前景（见 Mode）：雪花/雨丝飘在卡片上方才有临场感，
 /// 雾带和闪电仍留在背景，避免糊住文字。前景层不挡触摸、整体略降透明度。
@@ -585,7 +585,7 @@ struct AnimatedWeatherBackground: View {
         }
     }
 
-    /// 雪花飘落三层视差：远层小雪点、中层六角雪花、近层大雪花。
+    /// 雪花飘落三层视差：远层小雪点、中层多数小六角雪花、近层少量稍大雪花，大小混搭。
     /// 雪花是六臂结晶形（主臂 + 两级分叉），下落时左右飘摆并缓慢自转，
     /// 大小/速度/转速各不相同。每层所有雪花合并成一条路径描边两次
     /// （冰蓝底 + 白芯，浅色背景上也看得清），总数克制、20fps，滚动时暂停。
@@ -606,14 +606,15 @@ struct AnimatedWeatherBackground: View {
                          with: .color(Color(red: 0.68, green: 0.80, blue: 0.94)
                              .opacity(0.55)))
         }
-        // 中层：小六角雪花，稀疏淡蓝灰。
+        // 中层：多数小六角雪花（3–6pt），稀疏淡蓝灰，是雪花主体。
         drawSnowflakeLayer(context: &context, size: size, time: time,
-                           count: 14, radiusRange: 3.5...5.5, speedRange: 34...58,
+                           count: 16, radiusRange: 3...6, speedRange: 34...58,
                            swayAmplitude: 12, lineWidth: 0.8, alpha: 0.55, salt: 41)
-        // 近层：稍大一点的小雪花，仍克制，不抢画面。
+        // 近层：少量稍大一点的雪花（9–11pt）点缀层次，数量压到 4 朵、
+        // 透明度更低，整体仍小而轻，不抢画面。
         drawSnowflakeLayer(context: &context, size: size, time: time,
-                           count: 7, radiusRange: 6...8.5, speedRange: 48...72,
-                           swayAmplitude: 16, lineWidth: 1.0, alpha: 0.48, salt: 61)
+                           count: 4, radiusRange: 9...11, speedRange: 52...76,
+                           swayAmplitude: 18, lineWidth: 1.1, alpha: 0.42, salt: 61)
     }
 
     /// 一层六角雪花：全部雪花拼进同一条 Path，一次描边画完。
