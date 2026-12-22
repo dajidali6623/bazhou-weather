@@ -290,8 +290,8 @@ struct MediumWidgetView: View {
 
 // MARK: - 逐小时降雨柱状图（未来 12 小时，中尺寸右栏）
 
-/// 圆角渐变柱：柱高综合降水概率与降水量，青绿→蓝色按强度变色。
-/// 数据是逐小时预报，不是分钟级雷达实况。
+/// 圆角渐变柱：柱高为降水概率 %，与主 App 24 小时预报卡同一口径，
+/// 青绿→蓝色按概率变色。数据是逐小时预报，不是分钟级雷达实况。
 struct RainChartView: View {
     var items: [WeatherWidgetEntry.RainItem]
     var isSnow: Bool = false
@@ -334,20 +334,17 @@ struct RainChartView: View {
     }
 
     private func barHeight(for item: WeatherWidgetEntry.RainItem) -> CGFloat {
-        let probabilityFraction = min(max((item.probability ?? 0) / 100, 0), 1)
-        let amountFraction = min(max((item.precipitation ?? 0) / 5, 0), 1)
-        let fraction = max(probabilityFraction, amountFraction)
+        let fraction = min(max((item.probability ?? 0) / 100, 0), 1)
         return max(4, maxBarHeight * CGFloat(fraction))
     }
 
     private func barColors(for item: WeatherWidgetEntry.RainItem) -> [Color] {
-        let amount = item.precipitation ?? 0
         let probability = item.probability ?? 0
-        if amount >= 2.5 || probability >= 85 {
+        if probability >= 85 {
             return [Color(red: 0.22, green: 0.48, blue: 0.82),
                     Color(red: 0.42, green: 0.68, blue: 0.92)]
         }
-        if amount >= 0.5 || probability >= 55 {
+        if probability >= 55 {
             return [Color(red: 0.26, green: 0.62, blue: 0.80),
                     Color(red: 0.48, green: 0.80, blue: 0.88)]
         }
