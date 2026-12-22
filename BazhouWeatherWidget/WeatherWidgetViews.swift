@@ -192,6 +192,12 @@ struct SmallWidgetView: View {
                 .font(.system(size: 13))
                 .opacity(0.85)
                 .lineLimit(1)
+            if let updated = entry.updatedText {
+                Text(updated)
+                    .font(.system(size: 11))
+                    .opacity(0.6)
+                    .lineLimit(1)
+            }
         }
         .foregroundStyle(scene.foreground)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -234,6 +240,12 @@ struct MediumWidgetView: View {
                     Text("空气 \(Int(aqi.rounded())) · \(Format.aqiLevel(aqi))")
                         .font(.system(size: 12, weight: .medium))
                         .opacity(0.85)
+                        .lineLimit(1)
+                }
+                if let updated = entry.updatedText {
+                    Text(updated)
+                        .font(.system(size: 11))
+                        .opacity(0.6)
                         .lineLimit(1)
                 }
             }

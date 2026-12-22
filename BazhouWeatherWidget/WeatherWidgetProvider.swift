@@ -68,6 +68,15 @@ struct WeatherWidgetEntry: TimelineEntry {
 
     var precipitationKindText: String { isSnow ? "降雪" : "降雨" }
 
+    /// 数据抓取时间「更新 HH:mm」；无数据（请求失败）时不显示，避免误导。
+    var updatedText: String? {
+        guard temperature != nil else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "HH:mm"
+        return "更新 \(formatter.string(from: date))"
+    }
+
     /// 下一个明显降水时段的提示，如「14时起降雪 · 概率 70%」；无降水为 nil。
     var nextRainHint: String? {
         guard let first = rainHourly.first(where: { $0.isRainy }) else { return nil }
