@@ -87,9 +87,10 @@ extension View {
             shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)))
     }
 
-    /// 玻璃胶囊标签。
-    func glassCapsule() -> some View {
-        modifier(LiquidGlass(shape: Capsule(style: .continuous), tintOpacity: 0.42))
+    /// 玻璃胶囊（标签 / 底部定位按钮）。
+    func glassCapsule(interactive: Bool = false) -> some View {
+        modifier(LiquidGlass(shape: Capsule(style: .continuous),
+                             interactive: interactive, tintOpacity: 0.42))
     }
 
     /// 玻璃圆形（图标底 / 顶部按钮）。

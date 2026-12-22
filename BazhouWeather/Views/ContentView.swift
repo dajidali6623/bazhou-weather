@@ -97,9 +97,16 @@ struct ContentView: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 10)
-            .padding(.bottom, 22)
+            // 底部留白给悬浮玻璃按钮栏，最后一张卡不被遮挡。
+            .padding(.bottom, 112)
         }
         .refreshable { await viewModel.refresh() }
+        // 底部悬浮玻璃功能按钮（参考苹果天气）：左城市、中间定位、右设置。
+        .overlay(alignment: .bottom) {
+            bottomGlassBar
+                .padding(.horizontal, 26)
+                .padding(.bottom, 14)
+        }
         // 浅色清爽版：写实天空向下淡出到浅蓝白底，统一深色文字与白卡。
         .environment(\.colorScheme, .light)
         .foregroundStyle(AppTheme.ink)
@@ -147,21 +154,62 @@ struct ContentView: View {
         .glassCard(cornerRadius: 16)
     }
 
-    /// 顶部小按钮行：白色小圆按钮，浮在写实天空图上。
+    /// 顶部只留收藏星：定位/城市/设置已移到悬浮玻璃按钮栏，避免重复。
     private var headerBar: some View {
-        HStack(spacing: 10) {
-            headerButton(viewModel.place.isCurrentLocation ? "location.fill" : "location",
-                         label: "当前定位天气") {
-                Task { await viewModel.locate() }
-            }
+        HStack {
+            Spacer()
             headerButton(viewModel.isFavorite(viewModel.place) ? "star.fill" : "star",
                          label: "收藏当前城市") {
                 viewModel.toggleFavorite(viewModel.place)
             }
-            Spacer()
-            headerButton("magnifyingglass", label: "搜索城市") { showCitySearch = true }
-            headerButton("gearshape", label: "设置") { showSettings = true }
         }
+    }
+
+    /// 底部悬浮液态玻璃按钮栏：左圆形城市列表、中间胶囊定位、右圆形设置。
+    /// 悬浮在内容之上，滚动时保持；overlay 默认贴合底部安全区。
+    private var bottomGlassBar: some View {
+        HStack {
+            bottomCircleButton("list.bullet", label: "城市列表与搜索") {
+                showCitySearch = true
+            }
+            Spacer()
+            // 中间胶囊：定位箭头 + 指示圆点（当前是定位城市时点亮）。
+            Button {
+                Task { await viewModel.locate() }
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: viewModel.place.isCurrentLocation
+                          ? "location.fill" : "location")
+                        .font(.system(size: 19, weight: .semibold))
+                    Circle()
+                        .fill(viewModel.place.isCurrentLocation
+                              ? AppTheme.accent : AppTheme.tertiaryInk.opacity(0.55))
+                        .frame(width: 9, height: 9)
+                }
+                .foregroundStyle(AppTheme.ink)
+                .frame(width: 104, height: 56)
+                .glassCapsule(interactive: true)
+            }
+            .buttonStyle(GlassButtonStyle())
+            .accessibilityLabel("回到定位天气")
+            Spacer()
+            bottomCircleButton("slider.horizontal.3", label: "设置与卡片自定义") {
+                showSettings = true
+            }
+        }
+    }
+
+    private func bottomCircleButton(_ systemImage: String, label: String,
+                                    action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(AppTheme.ink)
+                .frame(width: 56, height: 56)
+                .glassCircle(interactive: true)
+        }
+        .buttonStyle(GlassButtonStyle())
+        .accessibilityLabel(label)
     }
 
     private func headerButton(_ systemImage: String, label: String,
