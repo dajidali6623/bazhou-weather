@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// WMO 天气代码 → 中文描述与 SF Symbol。
 enum WeatherCodeInfo {
@@ -44,6 +45,52 @@ enum WeatherCodeInfo {
         default: return "cloud.fill"
         }
     }
+}
+
+/// 统一天气图标：SF Symbols palette 分层配色，接近苹果天气观感。
+/// 太阳黄、云灰蓝、雨蓝、雪浅蓝、雷黄、雾灰；禁止统一单色染色。
+/// 主 App 与小组件共用（本文件同时编入两个 target）。
+struct WeatherIcon: View {
+    var code: Int?
+    var isDay: Bool = true
+    var size: CGFloat = 20
+
+    var body: some View {
+        Image(systemName: WeatherCodeInfo.symbol(code, isDay: isDay))
+            .font(.system(size: size))
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(primary, secondary, tertiary)
+            .accessibilityHidden(true)
+    }
+
+    private var cloud: Color { Color(red: 0.55, green: 0.63, blue: 0.72) }
+    private var sun: Color { Color(red: 1.0, green: 0.72, blue: 0.10) }
+    private var rain: Color { Color(red: 0.20, green: 0.55, blue: 0.95) }
+
+    /// palette 第一层：多数符号是云体，晴/夜是日/月本体。
+    private var primary: Color {
+        switch code {
+        case 0, 1: return isDay ? sun : Color(red: 0.98, green: 0.85, blue: 0.45)
+        case 45, 48: return Color(red: 0.62, green: 0.66, blue: 0.70)
+        default: return cloud
+        }
+    }
+
+    /// palette 第二层：太阳/月亮、雨滴、雪花、雾线、星星。
+    private var secondary: Color {
+        switch code {
+        case 0, 1: return isDay ? Color(red: 1.0, green: 0.55, blue: 0.10)
+                                 : Color(red: 0.85, green: 0.80, blue: 0.55)
+        case 2: return isDay ? sun : Color(red: 0.98, green: 0.85, blue: 0.45)
+        case 45, 48: return Color(red: 0.78, green: 0.81, blue: 0.84)
+        case 71, 73, 75, 77, 85, 86: return Color(red: 0.55, green: 0.82, blue: 0.98)
+        case 95, 96, 99: return Color(red: 1.0, green: 0.80, blue: 0.15)
+        default: return rain
+        }
+    }
+
+    /// palette 第三层：雷雨的雨滴等。
+    private var tertiary: Color { rain }
 }
 
 /// 彩云 skycon 代码 → 中文。

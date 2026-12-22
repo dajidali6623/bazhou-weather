@@ -237,9 +237,7 @@ struct ContentView: View {
 
         return VStack(spacing: 7) {
             HStack(spacing: 6) {
-                Image(systemName: WeatherCodeInfo.symbol(current?.weatherCode, isDay: isDay))
-                    .font(.subheadline)
-                    .symbolRenderingMode(.multicolor)
+                WeatherIcon(code: current?.weatherCode, isDay: isDay, size: 21)
                 Text("\(bundle.place.name) · \(condition)")
                     .font(.headline.weight(.medium))
                     .foregroundStyle(AppTheme.secondaryInk)

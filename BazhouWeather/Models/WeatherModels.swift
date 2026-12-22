@@ -189,6 +189,8 @@ struct HourlyPoint: Identifiable {
     var color: Color
     var date: Date
     var temperature: Double
+    var weatherCode: Int?
+    var isDay: Bool = true
 }
 
 /// 共识选择结果说明：只用于生成一句可信度提示，不在界面列数据源明细。

@@ -33,8 +33,7 @@ struct DailyForecastView: View {
             Text(APIDate.weekdayLabel(date, timeZone: bundle.timeZone, isToday: index == 0))
                 .frame(width: 44, alignment: .leading)
             VStack(spacing: 1) {
-                Image(systemName: WeatherCodeInfo.symbol(code))
-                    .foregroundStyle(.orange)
+                WeatherIcon(code: code, size: 23)
                 Text(WeatherCodeInfo.text(code))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -409,9 +408,7 @@ struct SunCardView: View {
                     path.addLine(to: CGPoint(x: width - 8, y: center.y))
                 }
                 .stroke(AppTheme.hairline, lineWidth: 1)
-                Image(systemName: isDaytime ? "sun.max.fill" : "moon.stars.fill")
-                    .font(.title3)
-                    .foregroundStyle(isDaytime ? .orange : .secondary)
+                WeatherIcon(code: 0, isDay: isDaytime, size: 22)
                     .position(sunPoint)
             }
         }

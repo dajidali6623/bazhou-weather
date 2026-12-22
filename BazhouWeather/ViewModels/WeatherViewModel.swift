@@ -142,7 +142,9 @@ final class WeatherViewModel: ObservableObject {
                   let temp = hourly.temperature?[safe: index] ?? nil
             else { return nil }
             return HourlyPoint(series: "智能预报", color: AppTheme.accent,
-                               date: date, temperature: temp)
+                               date: date, temperature: temp,
+                               weatherCode: hourly.weatherCode?[safe: index] ?? nil,
+                               isDay: (hourly.isDay?[safe: index] ?? 1) == 1)
         }
     }
 

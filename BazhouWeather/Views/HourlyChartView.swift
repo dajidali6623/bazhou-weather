@@ -18,6 +18,19 @@ struct HourlyChartView: View {
             if points.isEmpty {
                 Text("暂无逐小时数据").foregroundStyle(.secondary)
             } else {
+                // 每 3 小时一个多色天气图标，一眼看懂天气变化。
+                HStack(spacing: 0) {
+                    ForEach(Array(points.enumerated().filter { $0.offset % 3 == 0 }),
+                            id: \.element.id) { _, point in
+                        VStack(spacing: 2) {
+                            WeatherIcon(code: point.weatherCode, isDay: point.isDay, size: 19)
+                            Text(APIDate.hourLabel(point.date, timeZone: bundle.timeZone))
+                                .font(.caption2)
+                                .foregroundStyle(AppTheme.tertiaryInk)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
                 Chart(points) { point in
                     LineMark(
                         x: .value("时间", point.date),

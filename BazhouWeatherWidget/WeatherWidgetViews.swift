@@ -90,9 +90,7 @@ struct SmallWidgetView: View {
                 .lineLimit(1)
             Spacer(minLength: 0)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: WeatherCodeInfo.symbol(entry.weatherCode, isDay: entry.isDay))
-                    .font(.title3)
-                    .symbolRenderingMode(.multicolor)
+                WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 26)
                 Text(Format.temp(entry.temperature))
                     .font(.system(size: 44, weight: .light))
             }
@@ -134,9 +132,7 @@ struct MediumWidgetView: View {
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 4) {
-                    Image(systemName: WeatherCodeInfo.symbol(entry.weatherCode, isDay: entry.isDay))
-                        .font(.title2)
-                        .symbolRenderingMode(.multicolor)
+                    WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 30)
                     if let spread = entry.consensusSpread {
                         // 只提示一致程度，不列数据源明细。
                         Label(spread < 2 ? "预报意见接近" : (spread <= 4 ? "预报略有分歧" : "预报分歧较大"),
@@ -180,9 +176,7 @@ struct MediumWidgetView: View {
                             Text(item.label)
                                 .font(.caption2)
                                 .opacity(0.85)
-                            Image(systemName: WeatherCodeInfo.symbol(item.weatherCode, isDay: item.isDay))
-                                .font(.callout)
-                                .symbolRenderingMode(.multicolor)
+                            WeatherIcon(code: item.weatherCode, isDay: item.isDay, size: 19)
                             Text(Format.temp(item.temperature))
                                 .font(.callout.weight(.semibold))
                         }
@@ -307,8 +301,7 @@ struct CircularWidgetView: View {
         ZStack {
             AccessoryWidgetBackground()
             VStack(spacing: 0) {
-                Image(systemName: WeatherCodeInfo.symbol(entry.weatherCode, isDay: entry.isDay))
-                    .font(.callout)
+                WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 17)
                 Text(Format.temp(entry.temperature))
                     .font(.headline)
             }
@@ -323,8 +316,7 @@ struct RectangularWidgetView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: WeatherCodeInfo.symbol(entry.weatherCode, isDay: entry.isDay))
-                .font(.title2)
+            WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(entry.placeName) \(Format.temp(entry.temperature))")
                     .font(.headline)

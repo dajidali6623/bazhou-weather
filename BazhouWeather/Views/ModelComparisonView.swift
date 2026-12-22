@@ -12,7 +12,8 @@ struct SmartForecastView: View {
             let high = daily?.temperatureMax?[safe: 0] ?? nil
             let rain = daily?.precipitationProbabilityMax?[safe: 0] ?? nil
 
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                WeatherIcon(code: daily?.weatherCode?[safe: 0] ?? nil, size: 34)
                 Text("\(Format.temp(low)) ~ \(Format.temp(high))")
                     .font(.system(size: 38, weight: .semibold))
                     .monospacedDigit()
