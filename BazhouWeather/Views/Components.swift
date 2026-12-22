@@ -31,27 +31,82 @@ extension View {
     }
 }
 
-/// 白色近不透明圆角卡：柔和阴影 + 极细描边，和浅蓝白页面底拉开层级。
-struct GlassBackground: ViewModifier {
-    var cornerRadius: CGFloat = 24
+/// 液态玻璃材质：半透明模糊 + 边缘高光，让背景天空透过来。
+/// iOS 26+ 用系统 glassEffect；低版本用 material + 白色半透明底 +
+/// 顶部亮边渐变描边模拟，最低系统版本保持 iOS 17。
+struct LiquidGlass<S: Shape>: ViewModifier {
+    var shape: S
+    /// 是否可交互（按钮）：iOS 26 玻璃带弹性反馈，低版本靠 GlassButtonStyle。
+    var interactive: Bool = false
+    /// 白色底浓度：浅色底上保证深色文字可读，卡片略实、按钮略透。
+    var tintOpacity: Double = 0.52
+
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .background {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color.white.opacity(0.96))
-            }
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(AppTheme.hairline, lineWidth: 0.7)
-            )
-            .shadow(color: Color(red: 0.25, green: 0.42, blue: 0.58).opacity(0.10),
-                    radius: 18, y: 7)
+        if #available(iOS 26.0, *) {
+            content
+                .background(shape.fill(Color.white.opacity(tintOpacity * 0.55)))
+                .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(colors: [Color.white.opacity(0.85),
+                                                Color.white.opacity(0.18)],
+                                       startPoint: .top, endPoint: .bottom),
+                        lineWidth: 0.8)
+                )
+                .shadow(color: Color(red: 0.25, green: 0.42, blue: 0.58).opacity(0.12),
+                        radius: 16, y: 6)
+        } else {
+            content
+                .background {
+                    shape.fill(.ultraThinMaterial)
+                    shape.fill(Color.white.opacity(tintOpacity))
+                    // 左上斜向高光，模拟玻璃反光。
+                    shape.fill(LinearGradient(
+                        colors: [Color.white.opacity(0.35), Color.white.opacity(0)],
+                        startPoint: .topLeading, endPoint: .center))
+                }
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(colors: [Color.white.opacity(0.95),
+                                                Color.white.opacity(0.25),
+                                                AppTheme.hairline],
+                                       startPoint: .top, endPoint: .bottom),
+                        lineWidth: 0.9)
+                )
+                .shadow(color: Color(red: 0.25, green: 0.42, blue: 0.58).opacity(0.12),
+                        radius: 16, y: 6)
+        }
     }
 }
 
 extension View {
+    /// 玻璃卡片。
     func glassCard(cornerRadius: CGFloat = 24) -> some View {
-        modifier(GlassBackground(cornerRadius: cornerRadius))
+        modifier(LiquidGlass(
+            shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)))
+    }
+
+    /// 玻璃胶囊标签。
+    func glassCapsule() -> some View {
+        modifier(LiquidGlass(shape: Capsule(style: .continuous), tintOpacity: 0.42))
+    }
+
+    /// 玻璃圆形（图标底 / 顶部按钮）。
+    func glassCircle(interactive: Bool = false) -> some View {
+        modifier(LiquidGlass(shape: Circle(), interactive: interactive,
+                             tintOpacity: 0.42))
+    }
+}
+
+/// 玻璃按钮按压反馈：轻微缩放 + 提亮，弹性回弹，克制不花哨。
+struct GlassButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.90 : 1)
+            .brightness(configuration.isPressed ? 0.06 : 0)
+            .animation(.spring(response: 0.32, dampingFraction: 0.62),
+                       value: configuration.isPressed)
     }
 }
 
@@ -70,7 +125,7 @@ struct Card<Content: View>: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(AppTheme.accent)
                             .frame(width: 34, height: 34)
-                            .background(AppTheme.paleBlue, in: Circle())
+                            .glassCircle()
                     }
                     Text(title)
                         .font(.headline.weight(.semibold))
@@ -101,7 +156,7 @@ struct DetailCell: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(AppTheme.accent)
                     .frame(width: 26, height: 26)
-                    .background(AppTheme.paleBlue, in: Circle())
+                    .glassCircle()
                 Text(label)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(AppTheme.secondaryInk)

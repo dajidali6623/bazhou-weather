@@ -144,9 +144,7 @@ struct ContentView: View {
             .accessibilityLabel("关闭提示")
         }
         .padding(12)
-        .background(Color.white.opacity(0.92),
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: Color.black.opacity(0.06), radius: 10, y: 4)
+        .glassCard(cornerRadius: 16)
     }
 
     /// 顶部小按钮行：白色小圆按钮，浮在写实天空图上。
@@ -173,11 +171,9 @@ struct ContentView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(AppTheme.ink)
                 .frame(width: 38, height: 38)
-                .background(Color.white.opacity(0.88), in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.65), lineWidth: 0.7))
-                .shadow(color: Color(red: 0.25, green: 0.42, blue: 0.58).opacity(0.14),
-                        radius: 10, y: 4)
+                .glassCircle(interactive: true)
         }
+        .buttonStyle(GlassButtonStyle())
         .accessibilityLabel(label)
     }
 

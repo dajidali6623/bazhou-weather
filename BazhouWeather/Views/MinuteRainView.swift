@@ -22,7 +22,7 @@ struct MinuteRainView: View {
                         .foregroundStyle(AppTheme.accent)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(AppTheme.paleBlue, in: Capsule())
+                        .glassCapsule()
                 }
             }
 

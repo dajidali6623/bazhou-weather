@@ -247,7 +247,7 @@ struct WindCardView: View {
                             .font(.headline)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
-                            .background(AppTheme.paleBlue, in: Capsule())
+                            .glassCapsule()
                     }
                     Text("\(Format.windDirection(current?.windDirection)) · 阵风 \(current?.windGusts.map { "\(Int($0.rounded())) km/h（\(Format.beaufortText(kmh: $0))）" } ?? "—")")
                         .font(.subheadline)

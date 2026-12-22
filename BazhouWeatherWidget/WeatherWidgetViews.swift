@@ -35,11 +35,24 @@ struct WidgetGradientBackground: View {
     var entry: WeatherWidgetEntry
 
     var body: some View {
-        LinearGradient(
-            colors: colors,
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        ZStack {
+            LinearGradient(
+                colors: colors,
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            // 玻璃感：左上斜向高光 + 顶部亮边，模拟液态玻璃反光。
+            LinearGradient(
+                colors: [Color.white.opacity(0.38), Color.white.opacity(0.05),
+                         Color.white.opacity(0)],
+                startPoint: .topLeading,
+                endPoint: .center
+            )
+            RadialGradient(
+                colors: [Color.white.opacity(0.30), Color.white.opacity(0)],
+                center: .topLeading, startRadius: 0, endRadius: 220
+            )
+        }
     }
 
     private var colors: [Color] {
@@ -132,6 +145,11 @@ struct MediumWidgetView: View {
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
                             .background(.white.opacity(0.22), in: Capsule())
+                            .overlay(Capsule().strokeBorder(
+                                LinearGradient(colors: [.white.opacity(0.75),
+                                                        .white.opacity(0.15)],
+                                               startPoint: .top, endPoint: .bottom),
+                                lineWidth: 0.7))
                     }
                     if let probability = entry.precipitationProbability {
                         Label("降雨 \(Format.percent(probability))",
