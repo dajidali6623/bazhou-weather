@@ -1,59 +1,58 @@
 import SwiftUI
 
-/// 全局浅色视觉语言：浅蓝白底、白色圆角卡、深蓝灰文字。
-/// 参考清爽型天气 App 的留白与层级，同时保留顶部写实天空图。
+/// 全局透明玻璃视觉语言（参考天迹）：全屏天气场景背景、透明卡片透出背景、白字。
+/// 卡片只用低透明白填充 + 亮边描边，不用实时模糊，滚动性能不受影响。
 enum AppTheme {
-    static let ink = Color(red: 0.13, green: 0.20, blue: 0.28)
-    static let secondaryInk = Color(red: 0.38, green: 0.47, blue: 0.56)
-    static let tertiaryInk = Color(red: 0.58, green: 0.66, blue: 0.73)
-    static let accent = Color(red: 0.16, green: 0.47, blue: 0.68)
-    static let paleBlue = Color(red: 0.90, green: 0.95, blue: 0.98)
-    static let pageBottom = Color(red: 0.965, green: 0.982, blue: 0.992)
-    static let hairline = Color(red: 0.16, green: 0.30, blue: 0.42).opacity(0.08)
+    static let ink = Color.white
+    static let secondaryInk = Color.white.opacity(0.72)
+    static let tertiaryInk = Color.white.opacity(0.55)
+    static let accent = Color(red: 0.55, green: 0.82, blue: 1.0)
+    static let paleBlue = Color.white.opacity(0.28)
+    static let pageBottom = Color(red: 0.10, green: 0.18, blue: 0.30)
+    static let hairline = Color.white.opacity(0.18)
 }
 
-/// 卡片淡色染色：accent 给图标，pale 给图标圆底/详情格子，
-/// paler 给大卡底色渐变起点。全部预先调好的近不透明实色，
-/// 不用实时模糊，染色不增加滚动开销。
+/// 卡片染色：accent 给图标（深底提亮版），pale/paler 保留作兼容，
+/// 实际卡底为透明玻璃：accent 低透明染色 + 白色低透明填充。
 struct CardTint {
     var accent: Color
     var pale: Color
     var paler: Color
 
     static let blue = CardTint(
-        accent: Color(red: 0.16, green: 0.47, blue: 0.75),
+        accent: Color(red: 0.45, green: 0.75, blue: 1.0),
         pale: Color(red: 0.86, green: 0.92, blue: 0.98),
         paler: Color(red: 0.94, green: 0.97, blue: 1.00))
     static let orange = CardTint(
-        accent: Color(red: 0.85, green: 0.45, blue: 0.12),
+        accent: Color(red: 1.0, green: 0.68, blue: 0.35),
         pale: Color(red: 0.98, green: 0.90, blue: 0.80),
         paler: Color(red: 0.99, green: 0.95, blue: 0.90))
     static let teal = CardTint(
-        accent: Color(red: 0.05, green: 0.55, blue: 0.60),
+        accent: Color(red: 0.35, green: 0.90, blue: 0.92),
         pale: Color(red: 0.82, green: 0.93, blue: 0.94),
         paler: Color(red: 0.92, green: 0.97, blue: 0.97))
     static let purple = CardTint(
-        accent: Color(red: 0.48, green: 0.36, blue: 0.78),
+        accent: Color(red: 0.75, green: 0.65, blue: 1.0),
         pale: Color(red: 0.90, green: 0.87, blue: 0.97),
         paler: Color(red: 0.95, green: 0.94, blue: 0.99))
     static let green = CardTint(
-        accent: Color(red: 0.18, green: 0.58, blue: 0.32),
+        accent: Color(red: 0.45, green: 0.90, blue: 0.55),
         pale: Color(red: 0.85, green: 0.94, blue: 0.87),
         paler: Color(red: 0.93, green: 0.98, blue: 0.94))
     static let yellow = CardTint(
-        accent: Color(red: 0.78, green: 0.58, blue: 0.05),
+        accent: Color(red: 1.0, green: 0.85, blue: 0.35),
         pale: Color(red: 0.98, green: 0.93, blue: 0.78),
         paler: Color(red: 0.99, green: 0.97, blue: 0.90))
     static let grayBlue = CardTint(
-        accent: Color(red: 0.42, green: 0.55, blue: 0.68),
+        accent: Color(red: 0.75, green: 0.85, blue: 0.95),
         pale: Color(red: 0.87, green: 0.91, blue: 0.95),
         paler: Color(red: 0.94, green: 0.96, blue: 0.98))
     static let pink = CardTint(
-        accent: Color(red: 0.82, green: 0.32, blue: 0.48),
+        accent: Color(red: 1.0, green: 0.60, blue: 0.72),
         pale: Color(red: 0.98, green: 0.88, blue: 0.91),
         paler: Color(red: 0.99, green: 0.94, blue: 0.96))
     static let indigo = CardTint(
-        accent: Color(red: 0.30, green: 0.38, blue: 0.78),
+        accent: Color(red: 0.62, green: 0.70, blue: 1.0),
         pale: Color(red: 0.87, green: 0.89, blue: 0.98),
         paler: Color(red: 0.94, green: 0.95, blue: 0.99))
 }
@@ -94,8 +93,8 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
     var interactive: Bool = false
     /// 底色渐变（近不透明实色）：默认极淡蓝灰到近白，
     /// 给卡片一点色彩又不花；染色卡传各自的淡色。
-    var fillColors: [Color] = [Color(red: 0.94, green: 0.965, blue: 0.99).opacity(0.97),
-                               Color(red: 0.985, green: 0.99, blue: 1.0).opacity(0.97)]
+    var fillColors: [Color] = [Color.white.opacity(0.24),
+                               Color.white.opacity(0.14)]
     /// 内层小格子/图标底不投阴影：阴影要离屏渲染，十几处叠加拖滚动。
     var castsShadow: Bool = true
 
@@ -104,22 +103,22 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
         if interactive {
             // 悬浮按钮不用实时模糊/glassEffect：它们压在滚动内容上，
             // 背景模糊每帧都要重算，是滚动掉帧的隐藏大头。
-            // 改近不透明白底 + 高光 + 亮边，浅色底上观感接近玻璃。
+            // 改白色低透明填充 + 高光 + 亮边，透出背景的透明玻璃。
             content
                 .background {
                     shape.fill(LinearGradient(
-                        colors: [Color.white.opacity(0.94),
-                                 Color(red: 0.93, green: 0.96, blue: 0.99).opacity(0.94)],
+                        colors: [Color.white.opacity(0.28),
+                                 Color.white.opacity(0.16)],
                         startPoint: .topLeading, endPoint: .bottomTrailing))
                     shape.fill(highlight)
                 }
                 .overlay(borderOverlay)
-                .shadow(color: Color(red: 0.25, green: 0.42, blue: 0.58).opacity(0.14),
+                .shadow(color: Color.black.opacity(0.22),
                         radius: 8, y: 3)
         } else {
             // 卡片/图标底不用实时模糊：十几张卡叠 blur 是滚动掉帧主因。
-            // 改近不透明淡色实色渐变 + 斜向高光 + 亮边模拟玻璃；接近不透明还能让
-            // GPU 跳过卡片下方动画背景的混合（遮挡剔除），滚动更跟手。
+            // 改白色低透明填充（0.14–0.28）+ 斜向高光 + 亮边描边，
+            // 背景场景透过卡片可见，纯填充混合开销很低，滚动仍跟手。
             content
                 .background {
                     shape.fill(LinearGradient(colors: fillColors,
@@ -129,22 +128,22 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
                 }
                 .overlay(borderOverlay)
                 .shadow(color: castsShadow
-                        ? Color(red: 0.25, green: 0.42, blue: 0.58).opacity(0.06)
+                        ? Color.black.opacity(0.16)
                         : Color.clear,
                         radius: castsShadow ? 5 : 0, y: castsShadow ? 2 : 0)
         }
     }
 
     private var highlight: LinearGradient {
-        LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0)],
+        LinearGradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0)],
                        startPoint: .topLeading, endPoint: .center)
     }
 
     private var borderOverlay: some View {
         shape.strokeBorder(
-            LinearGradient(colors: [Color.white.opacity(0.95),
-                                    Color.white.opacity(0.25),
-                                    AppTheme.hairline],
+            LinearGradient(colors: [Color.white.opacity(0.55),
+                                    Color.white.opacity(0.28),
+                                    Color.white.opacity(0.12)],
                            startPoint: .top, endPoint: .bottom),
             lineWidth: 0.9)
     }
@@ -155,14 +154,14 @@ extension View {
     /// 染色略深一档，与外层大卡拉开层次。
     func glassCard(cornerRadius: CGFloat = 24, castsShadow: Bool = true,
                    tint: CardTint? = nil, strongTint: Bool = false) -> some View {
-        let nearWhite = Color(red: 0.99, green: 0.995, blue: 1.0).opacity(0.97)
         let colors: [Color]
         if let tint {
+            // 透明玻璃 + 同色系淡淡染色：详情格子染色略深，与大卡拉开层次。
             colors = strongTint
-                ? [tint.pale.opacity(0.97), tint.paler.opacity(0.97)]
-                : [tint.paler.opacity(0.97), nearWhite]
+                ? [tint.accent.opacity(0.24), Color.white.opacity(0.16)]
+                : [tint.accent.opacity(0.15), Color.white.opacity(0.14)]
         } else {
-            colors = [Color(red: 0.94, green: 0.965, blue: 0.99).opacity(0.97), nearWhite]
+            colors = [Color.white.opacity(0.24), Color.white.opacity(0.14)]
         }
         return modifier(LiquidGlass(
             shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
@@ -174,18 +173,17 @@ extension View {
         let t = tint ?? .blue
         return modifier(LiquidGlass(shape: Capsule(style: .continuous),
                                     interactive: interactive,
-                                    fillColors: [t.pale.opacity(0.95),
-                                                 t.paler.opacity(0.95)]))
+                                    fillColors: [t.accent.opacity(0.20),
+                                                 Color.white.opacity(0.16)]))
     }
 
     /// 玻璃圆形（图标底 / 顶部按钮）。tint 时图标圆底同色系染色。
     func glassCircle(interactive: Bool = false, tint: CardTint? = nil) -> some View {
         let colors: [Color]
         if let tint {
-            colors = [tint.pale.opacity(0.97), tint.paler.opacity(0.97)]
+            colors = [tint.accent.opacity(0.26), Color.white.opacity(0.18)]
         } else {
-            colors = [Color(red: 0.90, green: 0.94, blue: 0.98).opacity(0.95),
-                      Color(red: 0.97, green: 0.98, blue: 1.0).opacity(0.95)]
+            colors = [Color.white.opacity(0.26), Color.white.opacity(0.16)]
         }
         return modifier(LiquidGlass(shape: Circle(), interactive: interactive,
                                     fillColors: colors, castsShadow: interactive))
@@ -203,7 +201,7 @@ struct GlassButtonStyle: ButtonStyle {
     }
 }
 
-/// 通用卡片容器：标题配圆形染色图标底，卡底极淡同色渐变，正文深色文字、充足留白。
+/// 通用卡片容器：标题配圆形染色图标底，透明玻璃卡底透出场景背景，白字、充足留白。
 struct Card<Content: View>: View {
     var title: String? = nil
     var systemImage: String? = nil
@@ -249,7 +247,7 @@ struct Card<Content: View>: View {
     }
 }
 
-/// 详情小格子：按类型淡淡染色的实色格 + 同色系圆形图标，标签与值层级分明。
+/// 详情小格子：按类型透明染色的玻璃格 + 同色系圆形图标，标签与值层级分明。
 struct DetailCell: View {
     var systemImage: String
     var label: String

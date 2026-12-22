@@ -45,7 +45,7 @@ struct DailyForecastView: View {
                 if let precip, precip >= 20 {
                     Text(Format.percent(precip))
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color(red: 0.20, green: 0.52, blue: 0.82))
+                        .foregroundStyle(Color(red: 0.55, green: 0.82, blue: 1.0))
                 }
             }
             .frame(width: 34)
@@ -73,7 +73,7 @@ struct DailyForecastView: View {
             let end = ((high ?? weekHigh) - weekLow) / span
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color(red: 0.87, green: 0.91, blue: 0.95))
+                    .fill(Color.white.opacity(0.28))
                     .frame(height: 6)
                 Capsule()
                     .fill(LinearGradient(
@@ -265,7 +265,7 @@ struct AirQualityView: View {
                     .frame(height: 8)
                 Circle()
                     .fill(.white)
-                    .overlay(Circle().strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.7), lineWidth: 1))
                     .frame(width: 14, height: 14)
                     .offset(x: max(0, min(aqi, 300) / 300 * geometry.size.width - 7))
             }
@@ -291,7 +291,7 @@ struct AirQualityView: View {
     static func levelColor(_ aqi: Double) -> Color {
         switch aqi {
         case ..<51: return .green
-        case ..<101: return Color(red: 0.85, green: 0.75, blue: 0.10)
+        case ..<101: return Color(red: 0.92, green: 0.78, blue: 0.15)
         case ..<151: return .orange
         case ..<201: return .red
         case ..<301: return .purple

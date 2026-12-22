@@ -257,9 +257,10 @@ struct HourlyChartView: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
-        .background(Color.white.opacity(0.92),
+        .background(Color.black.opacity(0.45),
                     in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.35), lineWidth: 0.8))
+        .shadow(color: Color.black.opacity(0.25), radius: 4, y: 2)
         .fixedSize()
     }
 

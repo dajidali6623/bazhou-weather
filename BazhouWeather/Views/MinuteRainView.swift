@@ -134,7 +134,7 @@ struct MinuteRainView: View {
                                 RoundedRectangle(cornerRadius: 4.5, style: .continuous)
                                     .fill(LinearGradient(
                                         colors: [Color(red: 0.45, green: 0.78, blue: 0.86),
-                                                 Color(red: 0.20, green: 0.52, blue: 0.82)],
+                                                 Color(red: 0.40, green: 0.72, blue: 1.0)],
                                         startPoint: .bottom, endPoint: .top))
                                     .frame(width: 9, height: barHeight)
                                 // 每 3 小时标降水量 mm：与柱子同列居中，紧贴柱顶上方。
@@ -288,8 +288,8 @@ struct MinuteRainView: View {
 
     // 强度染色（mm/h）：微 <1 青绿、小 1~2.5 浅蓝、中到大 ≥2.5 深蓝。
     private static let lightColor = Color(red: 0.45, green: 0.78, blue: 0.72)
-    private static let midColor = Color(red: 0.45, green: 0.68, blue: 0.88)
-    private static let heavyColor = Color(red: 0.16, green: 0.47, blue: 0.80)
+    private static let midColor = Color(red: 0.55, green: 0.80, blue: 0.98)
+    private static let heavyColor = Color(red: 0.35, green: 0.68, blue: 1.0)
 
     private func barColor(_ value: Double) -> Color {
         if value < MinutePrecipitation.wetThreshold {

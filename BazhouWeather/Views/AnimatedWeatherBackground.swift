@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 动态天气背景：顶部写实天空图向下淡出到浅蓝白页面，叠加明显但克制的动态层。
+/// 动态天气背景：全屏天气场景（天空图铺满 + 场景渐变压暗），透明卡片透出背景、白字可读。
 /// - 所有场景：天空图大幅缓慢横移 + 两层半透明云雾单向飘移（远慢近快，视差）
 /// - 晴：太阳光晕呼吸；夜：星星闪烁 + 月光晕呼吸
 /// - 多云：蓝天多白云图（与晴的太阳蓝天、阴的满天灰云区分）
@@ -91,11 +91,9 @@ struct AnimatedWeatherBackground: View {
     private var backgroundBody: some View {
         GeometryReader { geometry in
             ZStack {
-                // 页面下半部是参考图的浅蓝白底，写实天空只占顶部并向下淡出。
-                LinearGradient(
-                    colors: [Color(red: 0.86, green: 0.93, blue: 0.98),
-                             AppTheme.pageBottom],
-                    startPoint: .top, endPoint: .bottom)
+                // 全屏场景渐变打底（图加载/边缘兜底），随天气+昼夜变色。
+                LinearGradient(colors: scene.gradientColors(isDay: isDay),
+                               startPoint: .top, endPoint: .bottom)
 
                 skyImage(size: geometry.size)
 
@@ -125,48 +123,34 @@ struct AnimatedWeatherBackground: View {
         .accessibilityHidden(true)
     }
 
-    /// 顶部写实天空图：缓慢横移制造呼吸感，向下用渐变遮罩融入浅色页面。
-    /// 每种天气一张专用图 + 强化色罩；夜晚图也向浅底淡出，
-    /// 因此头部和卡片可以统一使用深色文字。
+    /// 全屏写实天空图：铺满整个屏幕缓慢横移，叠场景色罩与压暗渐变，
+    /// 透明玻璃卡片透出背景的同时保证白字可读（雪/雾等浅场景压暗更强）。
     private func skyImage(size: CGSize) -> some View {
-        let imageHeight = size.height * 0.62
-        return ZStack(alignment: .top) {
-                Image(scene.imageName(isDay: isDay))
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size.width + 80, height: imageHeight)
-                    .offset(x: drift)
-                    .clipped()
+        ZStack {
+            Image(scene.imageName(isDay: isDay))
+                .resizable()
+                .scaledToFill()
+                .frame(width: size.width + 80, height: size.height)
+                .offset(x: drift)
+                .clipped()
 
-                // 色调罩：强化场景区分（雨深灰蓝/雷更深/雪冷白/雾灰黄，夜间压暗）。
-                Rectangle()
-                    .fill(scene.tint(isDay: isDay))
-                    .frame(width: size.width, height: imageHeight)
+            // 场景色罩：强化区分并压暗浅场景（雪冷蓝灰/雾灰黄压暗保白字）。
+            Rectangle().fill(scene.tint(isDay: isDay))
 
-                // 头部可读性罩 + 向页面底色淡出。
-                LinearGradient(
-                    stops: [
-                        .init(color: Color.white.opacity(scene.topVeil(isDay: isDay)), location: 0),
-                        .init(color: Color.white.opacity(0.28), location: 0.42),
-                        .init(color: AppTheme.pageBottom.opacity(0.92), location: 0.82),
-                        .init(color: AppTheme.pageBottom, location: 1)
-                    ],
-                    startPoint: .top, endPoint: .bottom)
-                    .frame(width: size.width, height: imageHeight)
-            }
-            .frame(width: size.width, height: imageHeight, alignment: .top)
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .black, location: 0),
-                        .init(color: .black, location: 0.72),
-                        .init(color: .clear, location: 1)
-                    ],
-                    startPoint: .top, endPoint: .bottom)
-            )
-            // 图片+色调罩+淡出罩合成单层纹理，滚动时少几层全屏混合。
-            .compositingGroup()
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // 可读性压暗：顶部与底部略深，中部透亮，卡片区白字清晰。
+            LinearGradient(
+                stops: [
+                    .init(color: Color.black.opacity(0.22), location: 0),
+                    .init(color: Color.black.opacity(0.10), location: 0.35),
+                    .init(color: Color.black.opacity(0.16), location: 0.75),
+                    .init(color: Color.black.opacity(0.30), location: 1)
+                ],
+                startPoint: .top, endPoint: .bottom)
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        // 图片+色罩+压暗合成单层纹理，滚动时少几层全屏混合。
+        .compositingGroup()
         .onAppear {
             guard !reduceMotion else { drift = 0; return }
             withAnimation(.easeInOut(duration: 26).repeatForever(autoreverses: true)) {
@@ -183,7 +167,7 @@ struct AnimatedWeatherBackground: View {
     @ViewBuilder
     private func cloudLayers(size: CGSize) -> some View {
         let style = scene.cloudStyle
-        let layerHeight = size.height * 0.48
+        let layerHeight = size.height * 0.55
         ZStack(alignment: .topLeading) {
             CloudDriftLayer(width: size.width, height: layerHeight,
                             duration: style.farDuration, color: style.farColor,
@@ -367,36 +351,67 @@ struct AnimatedWeatherBackground: View {
             }
             switch self {
             case .clearDay:
-                return Color.white.opacity(0.03)
+                return Color(red: 0.10, green: 0.28, blue: 0.55).opacity(0.18)
             case .cloudy:
-                return Color(red: 0.82, green: 0.90, blue: 0.97).opacity(0.08)
+                return Color(red: 0.16, green: 0.30, blue: 0.48).opacity(0.26)
             case .overcast:
-                return Color(red: 0.66, green: 0.72, blue: 0.80).opacity(0.14)
+                return Color(red: 0.24, green: 0.32, blue: 0.42).opacity(0.36)
             case .fog:
-                return Color(red: 0.88, green: 0.85, blue: 0.72).opacity(0.18)
+                // 雾/雾霾灰黄但压暗，统一白字可读。
+                return Color(red: 0.38, green: 0.36, blue: 0.28).opacity(0.48)
             case .rain:
-                return Color(red: 0.16, green: 0.27, blue: 0.40).opacity(0.24)
+                return Color(red: 0.10, green: 0.20, blue: 0.32).opacity(0.34)
             case .thunder:
-                return Color(red: 0.08, green: 0.14, blue: 0.26).opacity(0.38)
+                return Color(red: 0.06, green: 0.10, blue: 0.20).opacity(0.46)
             case .snow:
-                return Color(red: 0.88, green: 0.94, blue: 1.0).opacity(0.12)
+                // 雪景冷白蓝灰压暗成蓝灰，雪花与白字都立得住。
+                return Color(red: 0.28, green: 0.40, blue: 0.55).opacity(0.44)
             case .night:
-                return Color(red: 0.10, green: 0.18, blue: 0.38).opacity(0.12)
+                return Color(red: 0.06, green: 0.12, blue: 0.30).opacity(0.22)
             }
         }
 
-        /// 顶部白色罩强度：保证深色头部文字可读，但不能把雨/夜图洗成多云——
-        /// 雨/雷/夜只罩到刚好可读，场景的深色感保留。
-        func topVeil(isDay: Bool) -> Double {
+        /// 全屏场景渐变（图片兜底/边缘）：晴蓝、多云灰蓝、阴灰、雨深灰蓝、
+        /// 雪冷蓝灰、雾霾灰黄、夜深蓝；昼夜区分。
+        func gradientColors(isDay: Bool) -> [Color] {
+            if !isDay {
+                switch self {
+                case .snow:
+                    return [Color(red: 0.16, green: 0.24, blue: 0.38),
+                            Color(red: 0.28, green: 0.38, blue: 0.52)]
+                case .fog:
+                    return [Color(red: 0.22, green: 0.23, blue: 0.24),
+                            Color(red: 0.34, green: 0.34, blue: 0.30)]
+                default:
+                    return [Color(red: 0.05, green: 0.10, blue: 0.24),
+                            Color(red: 0.12, green: 0.22, blue: 0.42)]
+                }
+            }
             switch self {
-            case .night: return 0.30
-            case .thunder: return 0.22
-            case .rain: return 0.26
-            case .overcast: return isDay ? 0.22 : 0.30
-            case .fog: return 0.18
-            case .cloudy: return 0.16
-            case .snow: return isDay ? 0.14 : 0.26
-            case .clearDay: return 0.12
+            case .clearDay:
+                return [Color(red: 0.16, green: 0.42, blue: 0.78),
+                        Color(red: 0.45, green: 0.68, blue: 0.92)]
+            case .cloudy:
+                return [Color(red: 0.30, green: 0.48, blue: 0.68),
+                        Color(red: 0.55, green: 0.68, blue: 0.82)]
+            case .overcast:
+                return [Color(red: 0.32, green: 0.40, blue: 0.50),
+                        Color(red: 0.52, green: 0.60, blue: 0.68)]
+            case .fog:
+                return [Color(red: 0.42, green: 0.42, blue: 0.36),
+                        Color(red: 0.58, green: 0.56, blue: 0.46)]
+            case .rain:
+                return [Color(red: 0.16, green: 0.26, blue: 0.38),
+                        Color(red: 0.34, green: 0.46, blue: 0.58)]
+            case .thunder:
+                return [Color(red: 0.10, green: 0.16, blue: 0.28),
+                        Color(red: 0.24, green: 0.34, blue: 0.48)]
+            case .snow:
+                return [Color(red: 0.36, green: 0.48, blue: 0.62),
+                        Color(red: 0.58, green: 0.68, blue: 0.80)]
+            case .night:
+                return [Color(red: 0.05, green: 0.10, blue: 0.24),
+                        Color(red: 0.12, green: 0.22, blue: 0.42)]
             }
         }
 
@@ -576,7 +591,7 @@ struct AnimatedWeatherBackground: View {
         context.fill(
             Path(CGRect(origin: .zero, size: size)),
             with: .linearGradient(
-                Gradient(colors: [fogColor.opacity(0.10), fogColor.opacity(0.38)]),
+                Gradient(colors: [fogColor.opacity(0.06), fogColor.opacity(0.22)]),
                 startPoint: CGPoint(x: 0, y: 0),
                 endPoint: CGPoint(x: 0, y: size.height)))
     }
@@ -609,7 +624,7 @@ struct AnimatedWeatherBackground: View {
                 path.addLine(to: CGPoint(x: x - length * 0.22, y: y + length))
             }
             context.stroke(path,
-                           with: .color(Color(red: 0.35, green: 0.55, blue: 0.75)
+                           with: .color(Color(red: 0.75, green: 0.86, blue: 0.98)
                                .opacity(layer.alpha)),
                            lineWidth: layer.width)
         }

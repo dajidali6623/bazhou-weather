@@ -115,15 +115,15 @@ struct WeatherIcon: View {
             .accessibilityHidden(true)
     }
 
-    private var cloud: Color { Color(red: 0.55, green: 0.63, blue: 0.72) }
+    private var cloud: Color { Color(red: 0.82, green: 0.88, blue: 0.94) }
     private var sun: Color { Color(red: 1.0, green: 0.72, blue: 0.10) }
-    private var rain: Color { Color(red: 0.20, green: 0.55, blue: 0.95) }
+    private var rain: Color { Color(red: 0.40, green: 0.72, blue: 1.0) }
 
     /// palette 第一层：多数符号是云体，晴/夜是日/月本体。
     private var primary: Color {
         switch code {
         case 0, 1: return isDay ? sun : Color(red: 0.98, green: 0.85, blue: 0.45)
-        case 45, 48: return Color(red: 0.62, green: 0.66, blue: 0.70)
+        case 45, 48: return Color(red: 0.80, green: 0.83, blue: 0.86)
         default: return cloud
         }
     }

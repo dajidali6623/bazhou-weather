@@ -58,8 +58,8 @@ struct ContentView: View {
                 switch viewModel.state {
                 case .loading:
                     VStack(spacing: 14) {
-                        ProgressView()
-                        Text("正在获取天气…").foregroundStyle(.secondary)
+                        ProgressView().tint(.white)
+                        Text("正在获取天气…").foregroundStyle(AppTheme.secondaryInk)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .failed(let message):
@@ -87,12 +87,14 @@ struct ContentView: View {
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showCitySearch) {
                 CitySearchView(viewModel: viewModel)
+                    .environment(\.colorScheme, .dark)
             }
             .sheet(isPresented: $showSettings, onDismiss: {
                 // 设置里改了 Key / Host 后自动刷新对比数据
                 Task { await viewModel.refresh() }
             }) {
                 SettingsView(cardStore: cardStore)
+                    .environment(\.colorScheme, .dark)
             }
             .overlay {
                 if showSplash {
@@ -184,8 +186,8 @@ struct ContentView: View {
                                       mode: .precipitationOnly)
                 .allowsHitTesting(false)
         }
-        // 浅色清爽版：写实天空向下淡出到浅蓝白底，统一深色文字与白卡。
-        .environment(\.colorScheme, .light)
+        // 透明玻璃版：全屏场景背景 + 透明卡片，统一白字（次级文字白 72%）。
+        .environment(\.colorScheme, .dark)
         .foregroundStyle(AppTheme.ink)
         .onAppear {
             appeared = true
@@ -282,7 +284,7 @@ struct ContentView: View {
             Button {
                 viewModel.notice = nil
             } label: {
-                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                Image(systemName: "xmark.circle.fill").foregroundStyle(AppTheme.tertiaryInk)
             }
             .accessibilityLabel("关闭提示")
         }
@@ -429,6 +431,7 @@ struct ContentView: View {
         .multilineTextAlignment(.center)
         .padding(.top, 14)
         .padding(.bottom, 10)
+        .shadow(color: Color.black.opacity(0.25), radius: 6, y: 2)
     }
 
     /// 一句预报总结：基于未来 24 小时逐小时天气代码的变化生成，
@@ -572,7 +575,7 @@ struct LaunchWeatherView: View {
                         .foregroundStyle(AppTheme.secondaryInk)
                 }
                 Spacer()
-                ProgressView()
+                ProgressView().tint(.white)
                     .padding(.bottom, 36)
             }
             .frame(maxWidth: .infinity)
@@ -581,7 +584,7 @@ struct LaunchWeatherView: View {
             .offset(y: appeared ? 0 : 16)
         }
         .ignoresSafeArea()
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
         .onAppear {
             withAnimation(.easeOut(duration: 0.5)) { appeared = true }
         }
