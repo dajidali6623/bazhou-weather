@@ -3,9 +3,11 @@ import SwiftUI
 /// 动态天气背景：顶部写实天空图向下淡出到浅蓝白页面，叠加明显但克制的动态层。
 /// - 所有场景：天空图大幅缓慢横移 + 两层半透明云雾单向飘移（远慢近快，视差）
 /// - 晴：太阳光晕呼吸；夜：星星闪烁 + 月光晕呼吸
-/// - 雾/雾霾：多云图加灰黄罩 + 多层雾带横向漂移
-/// - 雨：雨图 + 远近两层斜雨丝，按天气代码分强度；雷雨再加闪电
-/// - 雪：多云图加冷白罩 + 三层雪花飘落（远雪点/多数小雪花/少量稍大雪花，大小混搭飘摆自转）
+/// - 多云：蓝天多白云图（与晴的太阳蓝天、阴的满天灰云区分）
+/// - 阴：满天灰云图；雾/雾霾：灰黄雾图 + 多层雾带横向漂移
+/// - 雨：深灰蓝雨幕图 + 远近两层斜雨丝，按天气代码分强度；雷雨同图加深色罩 + 闪电
+/// - 雪：冷白蓝灰雪景图 + 三层雪花飘落（远雪点/多数小雪花/少量稍大雪花，大小混搭飘摆自转）
+/// - 夜：深蓝星月图；夜间雨/雪/雾在各自图上加深蓝罩压暗
 ///
 /// 降水层可拆到前景（见 Mode）：雪花/雨丝飘在卡片上方才有临场感，
 /// 雾带和闪电仍留在背景，避免糊住文字。前景层不挡触摸、整体略降透明度。
@@ -124,27 +126,27 @@ struct AnimatedWeatherBackground: View {
     }
 
     /// 顶部写实天空图：缓慢横移制造呼吸感，向下用渐变遮罩融入浅色页面。
-    /// 雪天给多云图加冷白罩，雾天加灰黄罩；夜晚图也向浅底淡出，
+    /// 每种天气一张专用图 + 强化色罩；夜晚图也向浅底淡出，
     /// 因此头部和卡片可以统一使用深色文字。
     private func skyImage(size: CGSize) -> some View {
         let imageHeight = size.height * 0.62
         return ZStack(alignment: .top) {
-                Image(scene.imageName)
+                Image(scene.imageName(isDay: isDay))
                     .resizable()
                     .scaledToFill()
                     .frame(width: size.width + 80, height: imageHeight)
                     .offset(x: drift)
                     .clipped()
 
-                // 色调罩：压住图片对比度，并让雪/雾借用多云图时更贴合天气。
+                // 色调罩：强化场景区分（雨深灰蓝/雷更深/雪冷白/雾灰黄，夜间压暗）。
                 Rectangle()
-                    .fill(scene.tint)
+                    .fill(scene.tint(isDay: isDay))
                     .frame(width: size.width, height: imageHeight)
 
                 // 头部可读性罩 + 向页面底色淡出。
                 LinearGradient(
                     stops: [
-                        .init(color: Color.white.opacity(scene.topVeil), location: 0),
+                        .init(color: Color.white.opacity(scene.topVeil(isDay: isDay)), location: 0),
                         .init(color: Color.white.opacity(0.28), location: 0.42),
                         .init(color: AppTheme.pageBottom.opacity(0.92), location: 0.82),
                         .init(color: AppTheme.pageBottom, location: 1)
@@ -326,46 +328,74 @@ struct AnimatedWeatherBackground: View {
             }
         }
 
-        var imageName: String {
+        /// 每种天气一张专用图，不再借图：多云=蓝天多白云、阴=满天灰云、
+        /// 雪=冷白雪景、雾=灰黄雾、雨/雷=深灰蓝雨幕、晴=太阳蓝天、夜=星月。
+        /// 阴天夜里用夜图（灰云图是白天的，夜里会出现违和的亮灰）。
+        func imageName(isDay: Bool) -> String {
             switch self {
             case .clearDay:
                 return "bg-sunny"
-            case .cloudy, .overcast, .fog, .snow:
-                return "bg-cloudy"
+            case .cloudy:
+                return "bg-partly"
+            case .overcast:
+                return isDay ? "bg-overcast" : "bg-night"
+            case .fog:
+                return "bg-fog"
             case .rain, .thunder:
                 return "bg-rain"
+            case .snow:
+                return "bg-snow"
             case .night:
                 return "bg-night"
             }
         }
 
-        /// 图片色调罩：雪偏冷白、雾偏灰黄、阴天略灰，晴天几乎不加。
-        var tint: Color {
+        /// 图片色调罩：专用图本身已贴合天气，色罩只做强化区分——
+        /// 雨压深灰蓝、雷更深、雪冷白、雾灰黄；夜间降水/雾加深蓝罩压暗。
+        func tint(isDay: Bool) -> Color {
+            if !isDay {
+                switch self {
+                case .snow:
+                    return Color(red: 0.16, green: 0.26, blue: 0.46).opacity(0.34)
+                case .fog:
+                    return Color(red: 0.20, green: 0.24, blue: 0.34).opacity(0.36)
+                case .rain, .thunder, .night, .overcast:
+                    break // 雨图/夜图本身已暗，走下面常规罩
+                case .clearDay, .cloudy:
+                    break // 夜里不会进这两个场景（已切夜场景）
+                }
+            }
             switch self {
             case .clearDay:
                 return Color.white.opacity(0.03)
             case .cloudy:
-                return Color(red: 0.82, green: 0.90, blue: 0.97).opacity(0.10)
+                return Color(red: 0.82, green: 0.90, blue: 0.97).opacity(0.08)
             case .overcast:
-                return Color(red: 0.72, green: 0.78, blue: 0.84).opacity(0.18)
+                return Color(red: 0.66, green: 0.72, blue: 0.80).opacity(0.14)
             case .fog:
-                return Color(red: 0.88, green: 0.86, blue: 0.76).opacity(0.34)
-            case .rain, .thunder:
-                return Color(red: 0.72, green: 0.82, blue: 0.92).opacity(0.16)
+                return Color(red: 0.88, green: 0.85, blue: 0.72).opacity(0.18)
+            case .rain:
+                return Color(red: 0.16, green: 0.27, blue: 0.40).opacity(0.24)
+            case .thunder:
+                return Color(red: 0.08, green: 0.14, blue: 0.26).opacity(0.38)
             case .snow:
-                return Color(red: 0.90, green: 0.96, blue: 1.0).opacity(0.30)
+                return Color(red: 0.88, green: 0.94, blue: 1.0).opacity(0.12)
             case .night:
-                return Color(red: 0.72, green: 0.82, blue: 0.96).opacity(0.22)
+                return Color(red: 0.10, green: 0.18, blue: 0.38).opacity(0.12)
             }
         }
 
-        /// 顶部白色罩强度：夜图/雨图更暗，需要更强罩层保证深色头部文字可读。
-        var topVeil: Double {
+        /// 顶部白色罩强度：保证深色头部文字可读，但不能把雨/夜图洗成多云——
+        /// 雨/雷/夜只罩到刚好可读，场景的深色感保留。
+        func topVeil(isDay: Bool) -> Double {
             switch self {
-            case .night: return 0.42
-            case .rain, .thunder: return 0.34
-            case .overcast, .fog: return 0.26
-            case .cloudy, .snow: return 0.20
+            case .night: return 0.30
+            case .thunder: return 0.22
+            case .rain: return 0.26
+            case .overcast: return isDay ? 0.22 : 0.30
+            case .fog: return 0.18
+            case .cloudy: return 0.16
+            case .snow: return isDay ? 0.14 : 0.26
             case .clearDay: return 0.12
             }
         }

@@ -40,7 +40,8 @@ private enum WidgetScene {
     case sunny      // 晴（白天）：苹果式蓝渐变上深下浅，白字
     case cloudy     // 多云：灰蓝浅底，深字
     case overcast   // 阴：浅灰蓝，深字
-    case rain       // 雨 / 雷雨：深灰蓝，白字
+    case rain       // 雨：深灰蓝，白字
+    case thunder    // 雷雨：更深的灰蓝紫，白字
     case snow       // 雪：浅冷白蓝，深字
     case fog        // 雾 / 雾霾：浅灰黄，深字
     case night      // 夜晚（无降水时）：深蓝，白字
@@ -48,7 +49,9 @@ private enum WidgetScene {
     init(code: Int?, isDay: Bool) {
         let code = code ?? 2
         switch code {
-        case 51...67, 80...82, 95...99:
+        case 95...99:
+            self = .thunder
+        case 51...67, 80...82:
             self = .rain
         case 71...77, 85, 86:
             self = .snow
@@ -88,6 +91,9 @@ private enum WidgetScene {
         case .rain:
             return [Color(red: 0.29, green: 0.38, blue: 0.46),
                     Color(red: 0.43, green: 0.52, blue: 0.60)]
+        case .thunder:
+            return [Color(red: 0.18, green: 0.24, blue: 0.36),
+                    Color(red: 0.32, green: 0.40, blue: 0.52)]
         case .snow:
             return [Color(red: 0.85, green: 0.90, blue: 0.94),
                     Color(red: 0.94, green: 0.96, blue: 0.98)]
@@ -103,7 +109,7 @@ private enum WidgetScene {
     /// 深底场景白字，浅底场景深藏青字，自动切换保对比。
     var isDarkBackground: Bool {
         switch self {
-        case .sunny, .rain, .night: return true
+        case .sunny, .rain, .thunder, .night: return true
         case .cloudy, .overcast, .snow, .fog: return false
         }
     }
