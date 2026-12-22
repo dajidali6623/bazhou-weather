@@ -5,7 +5,7 @@ import SwiftUI
 /// - 晴：太阳光晕呼吸；夜：星星闪烁 + 月光晕呼吸
 /// - 雾/雾霾：多云图加灰黄罩 + 多层雾带横向漂移
 /// - 雨：雨图 + 远近两层斜雨丝，按天气代码分强度；雷雨再加闪电
-/// - 雪：多云图加冷白罩 + 雪花飘落摇摆
+/// - 雪：多云图加冷白罩 + 三层雪花飘落（远雪点/中六角雪花/近大雪花，飘摆自转）
 ///
 /// 性能：云层/光晕/星星全部是系统动画的变换与透明度（合成器处理，零逐帧重绘），
 /// 只有雨/雪/雾粒子走 Canvas TimelineView 且数量封顶，滚动不抢帧。
@@ -513,22 +513,100 @@ struct AnimatedWeatherBackground: View {
         }
     }
 
-    /// 雪花：圆点飘落 + 左右摇摆。
+    /// 雪花飘落三层视差：远层小雪点、中层六角雪花、近层大雪花。
+    /// 雪花是六臂结晶形（主臂 + 两级分叉），下落时左右飘摆并缓慢自转，
+    /// 大小/速度/转速各不相同。每层所有雪花合并成一条路径描边两次
+    /// （冰蓝底 + 白芯，浅色背景上也看得清），总数克制、20fps，滚动时暂停。
     private func drawSnow(context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
-        let count = 70
-        for index in 0..<count {
+        // 远层：小雪点，慢而淡，营造纵深。
+        for index in 0..<36 {
             let seedX = Particles.unit(index, salt: 31)
             let seedY = Particles.unit(index, salt: 32)
-            let speed = 34 + Particles.unit(index, salt: 33) * 46 // pt/s
-            let radius = 1.6 + Particles.unit(index, salt: 34) * 2.6
+            let speed = 26 + Particles.unit(index, salt: 33) * 34 // pt/s
+            let radius = 1.2 + Particles.unit(index, salt: 34) * 1.5
             let travel = size.height + 40
             let y = wrap(seedY * travel + time * speed, modulus: travel) - 20
-            let sway = sin(time * (0.7 + seedX) + seedY * 6.28) * 14
+            let sway = sin(time * (0.6 + seedX * 0.7) + seedY * 6.28) * 12
             let x = seedX * size.width + sway
             let rect = CGRect(x: x - radius, y: y - radius,
                               width: radius * 2, height: radius * 2)
             context.fill(Path(ellipseIn: rect),
-                         with: .color(Color(red: 0.75, green: 0.86, blue: 0.97).opacity(0.95)))
+                         with: .color(Color(red: 0.62, green: 0.78, blue: 0.95)
+                             .opacity(0.80)))
+        }
+        // 中层：看得清形状的六角雪花。
+        drawSnowflakeLayer(context: &context, size: size, time: time,
+                           count: 20, radiusRange: 5...9, speedRange: 42...78,
+                           swayAmplitude: 16, lineWidth: 1.1, alpha: 0.78, salt: 41)
+        // 近层：少数大雪花，飘得快、摆得大、略透明，像贴近镜头掠过。
+        drawSnowflakeLayer(context: &context, size: size, time: time,
+                           count: 8, radiusRange: 11...17, speedRange: 62...98,
+                           swayAmplitude: 26, lineWidth: 1.5, alpha: 0.60, salt: 61)
+    }
+
+    /// 一层六角雪花：全部雪花拼进同一条 Path，一次描边画完。
+    private func drawSnowflakeLayer(context: inout GraphicsContext, size: CGSize,
+                                    time: TimeInterval, count: Int,
+                                    radiusRange: ClosedRange<Double>,
+                                    speedRange: ClosedRange<Double>,
+                                    swayAmplitude: Double, lineWidth: CGFloat,
+                                    alpha: Double, salt: Int) {
+        var path = Path()
+        for index in 0..<count {
+            let seedX = Particles.unit(index, salt: salt)
+            let seedY = Particles.unit(index, salt: salt + 1)
+            let seedR = Particles.unit(index, salt: salt + 2)
+            let seedS = Particles.unit(index, salt: salt + 3)
+            let seedSpin = Particles.unit(index, salt: salt + 4)
+            let radius = radiusRange.lowerBound
+                + seedR * (radiusRange.upperBound - radiusRange.lowerBound)
+            let speed = speedRange.lowerBound
+                + seedS * (speedRange.upperBound - speedRange.lowerBound)
+            let travel = size.height + radius * 4
+            let y = wrap(seedY * travel + time * speed, modulus: travel) - radius * 2
+            // 飘摆：横向正弦摆动 + 一点整体风漂，摆幅随雪花大小放大。
+            let sway = sin(time * (0.5 + seedX * 0.6) + seedY * 6.28)
+                * swayAmplitude * (0.6 + seedR * 0.7)
+            let driftTravel = size.width + 80
+            let x = wrap(seedX * driftTravel + time * 7, modulus: driftTravel) - 40 + sway
+            // 自转：方向/快慢各异，±0.55 rad/s 以内，慢悠悠转。
+            let rotation = seedSpin * 6.28 + time * (seedSpin - 0.5) * 1.1
+            appendSnowflake(to: &path, center: CGPoint(x: x, y: y),
+                            radius: radius, rotation: rotation)
+        }
+        // 双层描边：先冰蓝粗底勾出轮廓，再白芯提亮，雪花在浅底上立得住。
+        context.stroke(path,
+                       with: .color(Color(red: 0.52, green: 0.70, blue: 0.92)
+                           .opacity(alpha)),
+                       style: StrokeStyle(lineWidth: lineWidth * 1.9, lineCap: .round))
+        context.stroke(path,
+                       with: .color(Color.white.opacity(alpha * 0.95)),
+                       style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+    }
+
+    /// 一朵六角雪花：6 条主臂，每条带两级斜分叉，经典结晶形。
+    private func appendSnowflake(to path: inout Path, center: CGPoint,
+                                 radius: Double, rotation: Double) {
+        for arm in 0..<6 {
+            let angle = rotation + Double(arm) * Double.pi / 3
+            let dir = CGPoint(x: cos(angle), y: sin(angle))
+            let tip = CGPoint(x: center.x + dir.x * radius,
+                              y: center.y + dir.y * radius)
+            path.move(to: center)
+            path.addLine(to: tip)
+            // 两级分叉：靠内长、靠外短，向臂尖方向斜出约 40°。
+            for (fraction, lengthScale) in [(0.42, 0.36), (0.68, 0.26)] {
+                let base = CGPoint(x: center.x + dir.x * radius * fraction,
+                                   y: center.y + dir.y * radius * fraction)
+                let branchLength = radius * lengthScale
+                for sign in [-1.0, 1.0] {
+                    let branchAngle = angle + sign * 0.70
+                    path.move(to: base)
+                    path.addLine(to: CGPoint(
+                        x: base.x + cos(branchAngle) * branchLength,
+                        y: base.y + sin(branchAngle) * branchLength))
+                }
+            }
         }
     }
 
