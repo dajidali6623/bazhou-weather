@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 动态天气背景：全屏天气场景（天空图铺满 + 场景渐变压暗），透明卡片透出背景、白字可读。
-/// - 所有场景：天空图大幅缓慢横移 + 两层半透明云雾单向飘移（远慢近快，视差）
+/// - 所有场景：天空图缓慢缩放呼吸 + 微小横移（不整图拉动）+ 两层半透明云雾无缝飘移（远慢近快，视差）
 /// - 晴：太阳光晕呼吸；夜：星星闪烁 + 月光晕呼吸
 /// - 多云：蓝天多白云图（与晴的太阳蓝天、阴的满天灰云区分）
 /// - 阴：满天灰云图；雾/雾霾：灰黄雾图 + 多层雾带横向漂移
@@ -32,9 +32,12 @@ struct AnimatedWeatherBackground: View {
     var mode: Mode = .full
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// 天空图横移偏移：用系统动画做变换（合成器处理），不再逐帧重绘整图。
-    /// 幅度 ±36pt、单程 26 秒，肉眼能看出云在动又不晕。
-    @State private var drift: CGFloat = -36
+    /// 天空图微移偏移：幅度只 ±7pt，配合缩放呼吸营造缓慢流动感，
+    /// 不再整张图从右拉到左（用户反馈像拉图片、且边缘易露接缝）。
+    @State private var drift: CGFloat = -7
+    /// 天空图缩放呼吸开关：1.06 ↔ 1.11，单程 24 秒。
+    /// 放大余量保证微移时四边始终盖满屏幕，不露底、不露边。
+    @State private var breathe = false
     /// 太阳/月亮光晕呼吸开关。
     @State private var glowPulse = false
 
@@ -130,7 +133,10 @@ struct AnimatedWeatherBackground: View {
             Image(scene.imageName(isDay: isDay))
                 .resizable()
                 .scaledToFill()
-                .frame(width: size.width + 80, height: size.height)
+                .frame(width: size.width, height: size.height)
+                // 缩放呼吸 + ±7pt 微移：放大余量盖住微移，四边不露底；
+                // 动感来自缓慢推近/拉远，不再整图横向拉动。
+                .scaleEffect(reduceMotion ? 1.08 : (breathe ? 1.11 : 1.06))
                 .offset(x: drift)
                 .clipped()
 
@@ -153,8 +159,11 @@ struct AnimatedWeatherBackground: View {
         .compositingGroup()
         .onAppear {
             guard !reduceMotion else { drift = 0; return }
-            withAnimation(.easeInOut(duration: 26).repeatForever(autoreverses: true)) {
-                drift = 36
+            withAnimation(.easeInOut(duration: 30).repeatForever(autoreverses: true)) {
+                drift = 7
+            }
+            withAnimation(.easeInOut(duration: 24).repeatForever(autoreverses: true)) {
+                breathe = true
             }
             withAnimation(.easeInOut(duration: 5).repeatForever(autoreverses: true)) {
                 glowPulse = true
@@ -179,6 +188,14 @@ struct AnimatedWeatherBackground: View {
                             animated: !reduceMotion)
         }
         .frame(width: size.width, height: layerHeight, alignment: .topLeading)
+        // 底部渐隐：云雾层下缘不再硬切出一条横线。
+        .mask(LinearGradient(
+            stops: [
+                .init(color: .white, location: 0),
+                .init(color: .white, location: 0.72),
+                .init(color: .clear, location: 1)
+            ],
+            startPoint: .top, endPoint: .bottom))
         .clipped()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .allowsHitTesting(false)
@@ -577,14 +594,22 @@ struct AnimatedWeatherBackground: View {
                              modulus: travel) - w / 2
                 let center = CGPoint(x: x, y: y + sin(time * 0.18 + seed * 6.28) * 6)
                 let alpha = 0.16 + depth * 0.26
-                context.fill(
-                    Path(ellipseIn: CGRect(x: center.x - w / 2, y: center.y - h / 2,
-                                           width: w, height: h)),
+                // 椭圆渐变：先把坐标系纵向压扁再画正圆渐变，
+                // 四周边缘 alpha 都归零——直接给椭圆填圆形渐变的话
+                // 上下边羽化不完，会显出一条条波浪硬边。
+                var blobContext = context
+                blobContext.translateBy(x: center.x, y: center.y)
+                blobContext.scaleBy(x: 1, y: h / w)
+                blobContext.fill(
+                    Path(ellipseIn: CGRect(x: -w / 2, y: -w / 2,
+                                           width: w, height: w)),
                     with: .radialGradient(
-                        Gradient(colors: [fogColor.opacity(alpha),
-                                          fogColor.opacity(alpha * 0.55),
-                                          fogColor.opacity(0)]),
-                        center: center, startRadius: 0, endRadius: w / 2))
+                        Gradient(stops: [
+                            .init(color: fogColor.opacity(alpha), location: 0),
+                            .init(color: fogColor.opacity(alpha * 0.4), location: 0.55),
+                            .init(color: fogColor.opacity(0), location: 1)
+                        ]),
+                        center: .zero, startRadius: 0, endRadius: w / 2))
             }
         }
         // 整体雾幕：下半部更浓，能见度低的朦胧感
@@ -798,28 +823,36 @@ private struct CloudDriftLayer: View {
     }
 
     /// 一份可平铺的云雾图案：几个宽扁的羽化团块错落分布。
-    /// 团块用圆形径向渐变纵向压扁，边缘四周都羽化，没有硬边。
+    /// 每个团块同时画在 x-width / x / x+width 三处（环绕复制），
+    /// 贴边团块被裁掉的半边会由相邻图案的复制补齐——
+    /// 两份图案拼接处和循环重置时都严丝合缝，没有竖直接缝。
+    /// 渐变羽化更软（中段只剩三成），团块不再显出椭圆轮廓。
     private var pattern: some View {
         ZStack {
-            ForEach(0..<count, id: \.self) { index in
+            ForEach(0..<(count * 3), id: \.self) { item in
+                let index = item / 3
+                let copy = CGFloat(item % 3 - 1) // -1 / 0 / +1 环绕复制
                 let seedX = Particles.unit(index, salt: seedBase)
                 let seedY = Particles.unit(index, salt: seedBase + 1)
                 let seedS = Particles.unit(index, salt: seedBase + 2)
                 let blobWidth = width * (0.55 + seedS * 0.55)
                 Circle()
                     .fill(RadialGradient(
-                        colors: [color.opacity(opacity),
-                                 color.opacity(opacity * 0.45),
-                                 color.opacity(0)],
+                        stops: [
+                            .init(color: color.opacity(opacity * 0.8), location: 0),
+                            .init(color: color.opacity(opacity * 0.28), location: 0.55),
+                            .init(color: color.opacity(0), location: 1)
+                        ],
                         center: .center, startRadius: 0,
                         endRadius: blobWidth / 2))
                     .frame(width: blobWidth, height: blobWidth)
                     .scaleEffect(x: 1, y: 0.34)
-                    .position(x: seedX * width,
+                    .position(x: (seedX + copy) * width,
                               y: height * (0.16 + seedY * 0.62))
             }
         }
         .frame(width: width, height: height)
+        .clipped()
         .drawingGroup()
     }
 }
