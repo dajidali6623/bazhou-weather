@@ -13,6 +13,13 @@ final class WeatherViewModel: ObservableObject {
     @Published private(set) var state: LoadState = .loading
     @Published private(set) var place: Place
     @Published private(set) var favorites: [Place] = []
+    /// 最近一次成功定位的城市：城市列表置顶显示「我的位置」，
+    /// 即使当前在看别的城市也不丢；从未定位成功则为 nil（列表不显示该卡）。
+    @Published private(set) var locatedPlace: Place?
+    /// 城市列表卡片摘要缓存（key 为 favoriteKey）：打开先显示缓存，
+    /// 再批量刷新；持久化到 UserDefaults，重启不白屏。
+    @Published private(set) var citySummaries: [String: CitySummary] = [:]
+    @Published private(set) var isRefreshingSummaries = false
     @Published private(set) var isRefreshing = false
     /// 定位失败等一次性提示，界面以横幅显示，可关闭。
     @Published var notice: String?
@@ -28,6 +35,8 @@ final class WeatherViewModel: ObservableObject {
 
     private static let placeKey = "weather.selectedPlace"
     private static let favoritesKey = "weather.favorites"
+    private static let locatedKey = "weather.locatedPlace"
+    private static let summariesKey = "weather.citySummaries"
     private static let launchedKey = "weather.hasLaunched"
     private static let snapshotKey = "weather.cachedSnapshot"
 
@@ -41,6 +50,16 @@ final class WeatherViewModel: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: Self.favoritesKey),
            let saved = try? JSONDecoder().decode([Place].self, from: data) {
             favorites = saved
+        }
+        if let data = UserDefaults.standard.data(forKey: Self.locatedKey),
+           let saved = try? JSONDecoder().decode(Place.self, from: data) {
+            locatedPlace = saved
+        } else if place.isCurrentLocation {
+            locatedPlace = place
+        }
+        if let data = UserDefaults.standard.data(forKey: Self.summariesKey),
+           let saved = try? JSONDecoder().decode([String: CitySummary].self, from: data) {
+            citySummaries = saved
         }
         // 启动页缓存：优先本机 UserDefaults，App Group 共享区兜底。
         let snapshotData = UserDefaults.standard.data(forKey: Self.snapshotKey)
@@ -93,6 +112,9 @@ final class WeatherViewModel: ObservableObject {
             guard generation == refreshGeneration else { return }
             state = .loaded(bundle)
             saveSnapshot(bundle)
+            // 当前城市摘要顺手更新，城市列表里这张卡不用再等批量刷新。
+            citySummaries[bundle.place.favoriteKey] = CitySummary(bundle: bundle)
+            persistSummaries()
         } catch {
             guard generation == refreshGeneration else { return }
             if Self.isCancellation(error) { return }
@@ -124,6 +146,10 @@ final class WeatherViewModel: ObservableObject {
     func locate(fallbackNotice: Bool = true) async {
         do {
             let located = try await locationManager.currentPlace()
+            locatedPlace = located
+            if let data = try? JSONEncoder().encode(located) {
+                UserDefaults.standard.set(data, forKey: Self.locatedKey)
+            }
             await select(located)
         } catch {
             if Self.isCancellation(error) { return }
@@ -153,15 +179,83 @@ final class WeatherViewModel: ObservableObject {
             saved.isCurrentLocation = false // 收藏的是这个地点本身，不带定位标记
             favorites.append(saved)
         }
+        persistFavorites()
+    }
+
+    /// 城市页「+」添加：已收藏不重复加。
+    func addFavorite(_ candidate: Place) {
+        guard !isFavorite(candidate) else { return }
+        var saved = candidate
+        saved.isCurrentLocation = false
+        favorites.append(saved)
+        persistFavorites()
+    }
+
+    func removeFavorites(at offsets: IndexSet) {
+        favorites.remove(atOffsets: offsets)
+        persistFavorites()
+    }
+
+    /// 城市页拖动排序，顺序即主页左右滑动切换的顺序。
+    func moveFavorites(from source: IndexSet, to destination: Int) {
+        favorites.move(fromOffsets: source, toOffset: destination)
+        persistFavorites()
+    }
+
+    private func persistFavorites() {
         if let data = try? JSONEncoder().encode(favorites) {
             UserDefaults.standard.set(data, forKey: Self.favoritesKey)
         }
     }
 
-    func removeFavorites(at offsets: IndexSet) {
-        favorites.remove(atOffsets: offsets)
-        if let data = try? JSONEncoder().encode(favorites) {
-            UserDefaults.standard.set(data, forKey: Self.favoritesKey)
+    // MARK: 多城市
+
+    /// 城市切换序列：定位城市置顶 + 收藏城市（与城市列表顺序一致，去重）。
+    var citySequence: [Place] {
+        var sequence: [Place] = []
+        if let locatedPlace { sequence.append(locatedPlace) }
+        for favorite in favorites
+        where !sequence.contains(where: { $0.favoriteKey == favorite.favoriteKey }) {
+            sequence.append(favorite)
+        }
+        return sequence
+    }
+
+    /// 主页左右滑动切换城市：offset +1 下一个、-1 上一个，到头停住不循环。
+    /// 当前城市不在序列里时，滑向序列首/尾。
+    func switchCity(offset: Int) async {
+        let sequence = citySequence
+        guard sequence.count > 1 else { return }
+        let currentIndex = sequence.firstIndex { $0.favoriteKey == place.favoriteKey }
+        let targetIndex: Int
+        if let currentIndex {
+            targetIndex = min(max(currentIndex + offset, 0), sequence.count - 1)
+            guard targetIndex != currentIndex else { return }
+        } else {
+            targetIndex = offset > 0 ? 0 : sequence.count - 1
+        }
+        await select(sequence[targetIndex])
+    }
+
+    /// 打开城市页时批量刷新全部卡片摘要（一次请求），失败保留缓存。
+    func refreshCitySummaries() async {
+        guard !isRefreshingSummaries else { return }
+        var places = citySequence
+        if !places.contains(where: { $0.favoriteKey == place.favoriteKey }) {
+            places.append(place)
+        }
+        guard !places.isEmpty else { return }
+        isRefreshingSummaries = true
+        defer { isRefreshingSummaries = false }
+        let fresh = await service.fetchSummaries(for: places)
+        guard !fresh.isEmpty else { return }
+        for (key, summary) in fresh { citySummaries[key] = summary }
+        persistSummaries()
+    }
+
+    private func persistSummaries() {
+        if let data = try? JSONEncoder().encode(citySummaries) {
+            UserDefaults.standard.set(data, forKey: Self.summariesKey)
         }
     }
 

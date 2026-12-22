@@ -384,3 +384,32 @@ struct CachedWeatherSnapshot: Codable {
         fetchedAt = bundle.fetchedAt
     }
 }
+
+/// 城市列表卡片摘要：当前温度/状况/今日高低温/更新时间。
+/// 打开城市页时批量刷新并缓存，下次打开先显示缓存不白屏。
+struct CitySummary: Codable {
+    var temperature: Double?
+    var weatherCode: Int?
+    var isDay: Bool
+    var high: Double?
+    var low: Double?
+    var fetchedAt: Date
+
+    init(response: ForecastResponse, fetchedAt: Date) {
+        temperature = response.current?.temperature
+        weatherCode = response.current?.weatherCode
+        isDay = (response.current?.isDay ?? 1) == 1
+        high = response.daily?.temperatureMax?[safe: 0] ?? nil
+        low = response.daily?.temperatureMin?[safe: 0] ?? nil
+        self.fetchedAt = fetchedAt
+    }
+
+    init(bundle: WeatherBundle) {
+        temperature = bundle.main.current?.temperature
+        weatherCode = bundle.main.current?.weatherCode
+        isDay = (bundle.main.current?.isDay ?? 1) == 1
+        high = bundle.main.daily?.temperatureMax?[safe: 0] ?? nil
+        low = bundle.main.daily?.temperatureMin?[safe: 0] ?? nil
+        fetchedAt = bundle.fetchedAt
+    }
+}

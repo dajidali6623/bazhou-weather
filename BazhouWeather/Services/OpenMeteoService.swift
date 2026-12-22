@@ -378,6 +378,39 @@ struct ForecastService {
         return (try? await get(url, as: AirQualityResponse.self))?.current
     }
 
+    /// 城市列表批量摘要：Open-Meteo 支持经纬度逗号分隔多地点，
+    /// 一次请求拿全部城市的当前温度/状况/今日高低温，不逐个城市发请求。
+    /// 单地点返回对象、多地点返回数组，两种都兼容；失败返回空表（界面用缓存）。
+    func fetchSummaries(for places: [Place]) async -> [String: CitySummary] {
+        guard !places.isEmpty else { return [:] }
+        var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
+        components?.queryItems = [
+            URLQueryItem(name: "latitude",
+                         value: places.map { String($0.latitude) }.joined(separator: ",")),
+            URLQueryItem(name: "longitude",
+                         value: places.map { String($0.longitude) }.joined(separator: ",")),
+            URLQueryItem(name: "current", value: "temperature_2m,weather_code,is_day"),
+            URLQueryItem(name: "daily", value: "temperature_2m_max,temperature_2m_min"),
+            URLQueryItem(name: "timezone", value: "auto"),
+            URLQueryItem(name: "forecast_days", value: "1")
+        ]
+        guard let url = components?.url else { return [:] }
+        let responses: [ForecastResponse]
+        if places.count == 1 {
+            guard let single = try? await get(url, as: ForecastResponse.self) else { return [:] }
+            responses = [single]
+        } else {
+            guard let list = try? await get(url, as: [ForecastResponse].self) else { return [:] }
+            responses = list
+        }
+        let now = Date()
+        var summaries: [String: CitySummary] = [:]
+        for (place, response) in zip(places, responses) {
+            summaries[place.favoriteKey] = CitySummary(response: response, fetchedAt: now)
+        }
+        return summaries
+    }
+
     /// 城市搜索（支持中文名）。
     func searchPlaces(keyword: String) async throws -> [Place] {
         var components = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")

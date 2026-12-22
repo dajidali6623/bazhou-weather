@@ -86,7 +86,7 @@ struct ContentView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showCitySearch) {
-                CitySearchView(viewModel: viewModel)
+                CityListView(viewModel: viewModel)
                     .environment(\.colorScheme, .dark)
             }
             .sheet(isPresented: $showSettings, onDismiss: {
@@ -167,15 +167,21 @@ struct ContentView: View {
             .padding(.horizontal, 18)
             .padding(.top, 10)
             // 底部留白给悬浮玻璃按钮栏，最后一张卡不被遮挡。
-            .padding(.bottom, 92)
+            .padding(.bottom, 106)
         }
         .refreshable { await viewModel.refresh() }
         .modifier(ScrollPhaseTracker(isScrolling: $isScrolling))
+        // 主页边缘左右滑切换城市（定位 + 收藏序列）：只认屏幕边缘起手的
+        // 横向滑动，避免和 24 小时曲线滑动选点、纵向滚动打架。
+        .simultaneousGesture(citySwipeGesture)
         // 底部悬浮玻璃功能按钮（参考苹果天气）：左城市、中间定位、右设置。
         .overlay(alignment: .bottom) {
-            bottomGlassBar
-                .padding(.horizontal, 26)
-                .padding(.bottom, 10)
+            VStack(spacing: 8) {
+                cityPageDots
+                bottomGlassBar
+                    .padding(.horizontal, 26)
+            }
+            .padding(.bottom, 10)
         }
         // 前景降水层：雪花/雨丝全屏飘在卡片与按钮上方，不再被卡片挡住；
         // 不挡触摸、透明度克制，滚动时与背景粒子一并暂停保帧率。
@@ -290,6 +296,47 @@ struct ContentView: View {
         }
         .padding(12)
         .glassCard(cornerRadius: 16)
+    }
+
+    /// 边缘左右滑切换城市：左边缘右滑回上一个、右边缘左滑去下一个。
+    private var citySwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 30)
+            .onEnded { value in
+                let width = UIScreen.main.bounds.width
+                let startX = value.startLocation.x
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard abs(dx) > 60, abs(dx) > abs(dy) * 1.8 else { return }
+                if startX < 28, dx > 0 {
+                    Task { await viewModel.switchCity(offset: -1) }
+                } else if startX > width - 28, dx < 0 {
+                    Task { await viewModel.switchCity(offset: 1) }
+                }
+            }
+    }
+
+    /// 多城市页码圆点：定位城市用箭头点，其余圆点，当前城市高亮。
+    @ViewBuilder
+    private var cityPageDots: some View {
+        let sequence = viewModel.citySequence
+        if sequence.count > 1 {
+            HStack(spacing: 6) {
+                ForEach(sequence) { city in
+                    let isCurrent = city.favoriteKey == viewModel.place.favoriteKey
+                    if city.isCurrentLocation {
+                        Image(systemName: "location.fill")
+                            .font(.system(size: 8))
+                            .foregroundStyle(isCurrent ? AppTheme.ink
+                                             : AppTheme.tertiaryInk)
+                    } else {
+                        Circle()
+                            .fill(isCurrent ? AppTheme.ink : AppTheme.tertiaryInk)
+                            .frame(width: 6, height: 6)
+                    }
+                }
+            }
+            .shadow(color: Color.black.opacity(0.3), radius: 3, y: 1)
+        }
     }
 
     /// 顶部只留收藏星：定位/城市/设置已移到悬浮玻璃按钮栏，避免重复。
