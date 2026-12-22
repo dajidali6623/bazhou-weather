@@ -8,11 +8,25 @@ struct SettingsView: View {
     @State private var qweatherKey = ""
     @State private var caiyunKey = ""
     @AppStorage(SettingsKeys.qweatherHost) private var qweatherHost = ""
+    /// 外观模式：默认跟随 iOS 系统深色（夜晚模式），可手动始终浅/深。
+    @AppStorage(SettingsKeys.appearanceMode)
+    private var appearanceModeRaw = AppearanceMode.system.rawValue
     @State private var savedMessage: String?
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("外观") {
+                    Picker("夜晚模式", selection: $appearanceModeRaw) {
+                        ForEach(AppearanceMode.allCases) { mode in
+                            Text(mode.title).tag(mode.rawValue)
+                        }
+                    }
+                    Text("默认跟随 iOS 系统深色模式：系统切深色，App 自动进夜晚模式（夜空背景、更深的玻璃卡片、月亮图标），桌面图标也跟随系统切深色版。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("首页卡片") {
                     NavigationLink {
                         HomeCardSettingsView(store: cardStore)

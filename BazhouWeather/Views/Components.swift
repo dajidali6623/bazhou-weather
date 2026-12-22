@@ -1,5 +1,46 @@
 import SwiftUI
 
+/// 外观模式：默认跟随 iOS 系统深色模式（系统切深色，App 进夜晚模式：
+/// 夜空背景、更深的玻璃卡片、白字、月亮图标）；也可手动始终浅/深。
+/// 不按日出日落自动切换。
+enum AppearanceMode: String, CaseIterable, Identifiable {
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "始终浅色"
+        case .dark: return "始终深色（夜晚）"
+        }
+    }
+
+    /// 是否夜晚：跟随系统看系统 colorScheme，手动模式直接定。
+    func isNight(systemScheme: ColorScheme) -> Bool {
+        switch self {
+        case .system: return systemScheme == .dark
+        case .light: return false
+        case .dark: return true
+        }
+    }
+}
+
+/// 夜晚外观标记：由 ContentView 按外观模式 + 系统 colorScheme 解析后注入，
+/// 玻璃卡片据此加深，背景/图标据此切夜空与月亮。
+private struct NightAppearanceKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var isNightAppearance: Bool {
+        get { self[NightAppearanceKey.self] }
+        set { self[NightAppearanceKey.self] = newValue }
+    }
+}
+
 /// 全局透明玻璃视觉语言（参考天迹）：全屏天气场景背景、透明卡片透出背景、白字。
 /// 卡片只用低透明白填充 + 亮边描边，不用实时模糊，滚动性能不受影响。
 enum AppTheme {
@@ -97,6 +138,16 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
                                Color.white.opacity(0.35)]
     /// 内层小格子/图标底不投阴影：阴影要离屏渲染，十几处叠加拖滚动。
     var castsShadow: Bool = true
+    /// 夜晚模式（跟随系统深色）：玻璃底加一层深蓝压暗，白字更立体。
+    @Environment(\.isNightAppearance) private var isNight
+
+    /// 夜晚深玻璃罩：深海军蓝半透明，盖在原填充上、亮边之下。
+    @ViewBuilder
+    private var nightOverlay: some View {
+        if isNight {
+            shape.fill(Color(red: 0.03, green: 0.07, blue: 0.17).opacity(0.42))
+        }
+    }
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -110,6 +161,7 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
                         colors: [Color.white.opacity(0.44),
                                  Color.white.opacity(0.35)],
                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    nightOverlay
                     shape.fill(highlight)
                 }
                 .overlay(borderOverlay)
@@ -124,6 +176,7 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
                     shape.fill(LinearGradient(colors: fillColors,
                                               startPoint: .topLeading,
                                               endPoint: .bottomTrailing))
+                    nightOverlay
                     shape.fill(highlight)
                 }
                 .overlay(borderOverlay)
@@ -141,8 +194,8 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
 
     private var borderOverlay: some View {
         shape.strokeBorder(
-            LinearGradient(colors: [Color.white.opacity(0.55),
-                                    Color.white.opacity(0.28),
+            LinearGradient(colors: [Color.white.opacity(isNight ? 0.38 : 0.55),
+                                    Color.white.opacity(isNight ? 0.20 : 0.28),
                                     Color.white.opacity(0.12)],
                            startPoint: .top, endPoint: .bottom),
             lineWidth: 0.9)

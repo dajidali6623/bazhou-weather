@@ -7,6 +7,9 @@ import SwiftUI
 struct CityListView: View {
     @ObservedObject var viewModel: WeatherViewModel
     @Environment(\.dismiss) private var dismiss
+    /// 夜晚模式（系统深色/始终深色）：背景切夜空、玻璃加深。
+    @Environment(\.isNightAppearance) private var isNight
+    @Environment(\.colorScheme) private var resolvedScheme
     @State private var showSearch = false
     @State private var editMode: EditMode = .inactive
 
@@ -18,12 +21,8 @@ struct CityListView: View {
         return viewModel.cachedSnapshot?.weatherCode
     }
 
-    private var backgroundIsDay: Bool {
-        if case .loaded(let bundle) = viewModel.state {
-            return (bundle.main.current?.isDay ?? 1) == 1
-        }
-        return viewModel.cachedSnapshot?.isDay ?? true
-    }
+    /// 外观昼夜跟随系统深色模式，不按当地日出日落。
+    private var backgroundIsDay: Bool { !isNight }
 
     var body: some View {
         NavigationStack {
@@ -87,12 +86,12 @@ struct CityListView: View {
                 Task { await viewModel.refreshCitySummaries() }
             }) {
                 CitySearchView(viewModel: viewModel)
-                    .environment(\.colorScheme, .dark)
+                    .environment(\.colorScheme, resolvedScheme)
+                    .environment(\.isNightAppearance, isNight)
             }
             .task { await viewModel.refreshCitySummaries() }
             .refreshable { await viewModel.refreshCitySummaries() }
         }
-        .environment(\.colorScheme, .dark)
         .foregroundStyle(AppTheme.ink)
     }
 

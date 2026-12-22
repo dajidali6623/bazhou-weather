@@ -616,6 +616,8 @@ struct ForecastService {
 /// 设置项的 UserDefaults 键（API Key 本身存 Keychain，不在这里）。
 enum SettingsKeys {
     static let qweatherHost = "settings.qweatherHost"
+    /// 外观模式（AppearanceMode.rawValue）：跟随系统 / 始终浅色 / 始终深色。
+    static let appearanceMode = "settings.appearanceMode"
 }
 
 // MARK: - 国内数据源响应结构

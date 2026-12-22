@@ -14,6 +14,20 @@ struct ContentView: View {
     /// 启动页：先用缓存实时天气呈现，数据回来（且至少展示约 0.6s）后淡出进首页。
     @State private var showSplash = true
     @State private var splashReady = false
+    /// 系统深色模式（根视图未强制 colorScheme，这里读到的是 iOS 系统设定）。
+    @Environment(\.colorScheme) private var systemScheme
+    /// 外观模式：默认跟随系统深色，设置里可改始终浅/深。
+    @AppStorage(SettingsKeys.appearanceMode)
+    private var appearanceModeRaw = AppearanceMode.system.rawValue
+
+    private var appearanceMode: AppearanceMode {
+        AppearanceMode(rawValue: appearanceModeRaw) ?? .system
+    }
+
+    /// 是否夜晚模式：跟随 iOS 系统深色（或手动始终深色），不按日出日落。
+    private var isNight: Bool {
+        appearanceMode.isNight(systemScheme: systemScheme)
+    }
 
     private var isSettled: Bool {
         switch viewModel.state {
@@ -45,12 +59,9 @@ struct ContentView: View {
             usAQI: bundle.airQuality?.usAQI)
     }
 
-    private var currentIsDay: Bool {
-        if case .loaded(let bundle) = viewModel.state {
-            return (bundle.main.current?.isDay ?? 1) == 1
-        }
-        return viewModel.cachedSnapshot?.isDay ?? true
-    }
+    /// 外观昼夜：夜晚模式（系统深色/始终深色）为 false，
+    /// 背景切夜空、头部图标切月亮；与当地实际日出日落无关。
+    private var currentIsDay: Bool { !isNight }
 
     var body: some View {
         NavigationStack {
@@ -87,18 +98,20 @@ struct ContentView: View {
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showCitySearch) {
                 CityListView(viewModel: viewModel)
-                    .environment(\.colorScheme, .dark)
+                    .environment(\.colorScheme, isNight ? .dark : .light)
+                    .environment(\.isNightAppearance, isNight)
             }
             .sheet(isPresented: $showSettings, onDismiss: {
                 // 设置里改了 Key / Host 后自动刷新对比数据
                 Task { await viewModel.refresh() }
             }) {
                 SettingsView(cardStore: cardStore)
-                    .environment(\.colorScheme, .dark)
+                    .environment(\.colorScheme, isNight ? .dark : .light)
+                    .environment(\.isNightAppearance, isNight)
             }
             .overlay {
                 if showSplash {
-                    LaunchWeatherView(snapshot: viewModel.cachedSnapshot)
+                    LaunchWeatherView(snapshot: viewModel.cachedSnapshot, isNight: isNight)
                         .transition(.opacity)
                         .zIndex(1)
                 }
@@ -119,6 +132,9 @@ struct ContentView: View {
             }
             .onChange(of: isSettled) { _, _ in dismissSplashIfReady() }
         }
+        .environment(\.colorScheme, isNight ? .dark : .light)
+        .environment(\.isNightAppearance, isNight)
+        .animation(.easeInOut(duration: 0.4), value: isNight)
     }
 
     private func dismissSplashIfReady() {
@@ -215,8 +231,9 @@ struct ContentView: View {
                                       mode: .precipitationOnly)
                 .allowsHitTesting(false)
         }
-        // 透明玻璃版：全屏场景背景 + 透明卡片，统一白字（次级文字白 72%）。
-        .environment(\.colorScheme, .dark)
+        // 透明玻璃版：全屏场景背景 + 透明卡片，统一白字；
+        // 夜晚模式（系统深色）背景切夜空、玻璃加深，colorScheme 跟随解析结果。
+        .environment(\.colorScheme, isNight ? .dark : .light)
         .foregroundStyle(AppTheme.ink)
         .onAppear {
             appeared = true
@@ -438,7 +455,7 @@ struct ContentView: View {
     private func currentCard(_ bundle: WeatherBundle) -> some View {
         let current = bundle.main.current
         let today = bundle.main.daily
-        let isDay = (current?.isDay ?? 1) == 1
+        let isDay = currentIsDay // 夜晚模式头部图标切月亮
         let low = today?.temperatureMin?[safe: 0] ?? nil
         let high = today?.temperatureMax?[safe: 0] ?? nil
         let condition = WeatherCodeInfo.text(current?.weatherCode)
@@ -595,12 +612,14 @@ struct ContentView: View {
 /// 无缓存时显示天空背景 + 应用名 + 加载状态。
 struct LaunchWeatherView: View {
     var snapshot: CachedWeatherSnapshot?
+    /// 夜晚模式（系统深色/始终深色）：启动页同样切夜空背景与月亮图标。
+    var isNight: Bool = false
     @State private var appeared = false
 
     var body: some View {
         ZStack {
             AnimatedWeatherBackground(weatherCode: snapshot?.weatherCode,
-                                      isDay: snapshot?.isDay ?? true)
+                                      isDay: !isNight)
             VStack(spacing: 10) {
                 Spacer()
                 if let snapshot {
@@ -621,7 +640,7 @@ struct LaunchWeatherView: View {
 
                     HStack(spacing: 8) {
                         WeatherIcon(code: snapshot.weatherCode,
-                                    isDay: snapshot.isDay, size: 24)
+                                    isDay: !isNight, size: 24)
                         Text(WeatherCodeInfo.text(snapshot.weatherCode))
                             .font(.title2.weight(.semibold))
                             .foregroundStyle(AppTheme.ink)
@@ -636,7 +655,7 @@ struct LaunchWeatherView: View {
                         .foregroundStyle(AppTheme.tertiaryInk)
                         .padding(.top, 6)
                 } else {
-                    WeatherIcon(code: 2, isDay: true, size: 54)
+                    WeatherIcon(code: 2, isDay: !isNight, size: 54)
                     Text("巴州天气")
                         .font(.title.weight(.semibold))
                         .foregroundStyle(AppTheme.ink)
@@ -654,7 +673,8 @@ struct LaunchWeatherView: View {
             .offset(y: appeared ? 0 : 16)
         }
         .ignoresSafeArea()
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, isNight ? .dark : .light)
+        .environment(\.isNightAppearance, isNight)
         .onAppear {
             withAnimation(.easeOut(duration: 0.5)) { appeared = true }
         }
