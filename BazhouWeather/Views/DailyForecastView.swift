@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 未来 7 天预报（基准预报）：天气图标、降水概率、温度区间条。
+/// 未来 7 天预报（智能预报合成结果）：天气图标、降水概率、温度区间条。
 struct DailyForecastView: View {
     var bundle: WeatherBundle
 
@@ -64,10 +64,10 @@ struct DailyForecastView: View {
             let end = ((high ?? weekHigh) - weekLow) / span
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color(uiColor: .tertiarySystemFill))
+                    .fill(Color(red: 0.88, green: 0.92, blue: 0.96))
                     .frame(height: 5)
                 Capsule()
-                    .fill(LinearGradient(colors: [.blue, .orange],
+                    .fill(LinearGradient(colors: [Color.cyan, Color.orange],
                                          startPoint: .leading, endPoint: .trailing))
                     .frame(width: max(geometry.size.width * (end - start), 6), height: 5)
                     .offset(x: geometry.size.width * start)
@@ -247,7 +247,7 @@ struct WindCardView: View {
                             .font(.headline)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
-                            .background(Color.cyan.opacity(0.35), in: Capsule())
+                            .background(AppTheme.paleBlue, in: Capsule())
                     }
                     Text("\(Format.windDirection(current?.windDirection)) · 阵风 \(current?.windGusts.map { "\(Int($0.rounded())) km/h（\(Format.beaufortText(kmh: $0))）" } ?? "—")")
                         .font(.subheadline)
@@ -284,7 +284,7 @@ struct WindCardView: View {
     private func compass(direction: Double?) -> some View {
         ZStack {
             Circle()
-                .strokeBorder(Color.white.opacity(0.35), lineWidth: 1.5)
+                .strokeBorder(AppTheme.hairline, lineWidth: 1.5)
                 .frame(width: 86, height: 86)
             Text("北").font(.caption2.weight(.bold)).offset(y: -32)
             Text("南").font(.caption2).foregroundStyle(.secondary).offset(y: 32)
@@ -408,7 +408,7 @@ struct SunCardView: View {
                     path.move(to: CGPoint(x: 8, y: center.y))
                     path.addLine(to: CGPoint(x: width - 8, y: center.y))
                 }
-                .stroke(Color.white.opacity(0.35), lineWidth: 1)
+                .stroke(AppTheme.hairline, lineWidth: 1)
                 Image(systemName: isDaytime ? "sun.max.fill" : "moon.stars.fill")
                     .font(.title3)
                     .foregroundStyle(isDaytime ? .orange : .secondary)

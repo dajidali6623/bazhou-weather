@@ -16,8 +16,8 @@ struct WeatherWidgetEntry: TimelineEntry {
     var hourly: [HourlyItem]
     /// 未来 12 小时逐小时降水（降水量 mm + 降水概率 %），中尺寸有雨时画柱状图。
     var rainHourly: [RainItem]
-    /// 三模型今日最高温的最大差（度），中尺寸温差提示用；取不到为 nil。
-    var modelHighSpread: Double?
+    /// 多数据源今日高低温的最大分歧（度），只用于一致性提示；取不到为 nil。
+    var consensusSpread: Double?
     /// US AQI（Open-Meteo 空气质量模型估算）；取不到为 nil，中尺寸不显示该行。
     var usAQI: Double?
 
@@ -78,7 +78,7 @@ struct WeatherWidgetEntry: TimelineEntry {
             rainHourly: (0..<12).map { offset in
                 RainItem(label: "\(12 + offset)时", precipitation: 0, probability: 10)
             },
-            modelHighSpread: 1.6,
+            consensusSpread: 1.6,
             usAQI: 68
         )
     }
@@ -111,7 +111,8 @@ struct WeatherWidgetProvider: TimelineProvider {
     }
 }
 
-/// 小组件内直接请求 Open-Meteo：基准预报 + 三模型今日最高温（算温差）。
+/// 小组件内直接请求 Open-Meteo 多个模型，内部取中位数合成最终预报，
+/// 界面不列数据源；基准预报只作分类字段与失败兜底。
 /// 城市从 App Group 共享区读主 App 当前城市，读不到回退默认巴州区。
 enum WidgetWeatherFetcher {
     private static let models = ["ecmwf_ifs025", "gfs_seamless", "icon_seamless"]
@@ -119,10 +120,11 @@ enum WidgetWeatherFetcher {
     static func fetchEntry() async -> WeatherWidgetEntry {
         let place = SharedPlaceStore.load()
         async let mainTask = fetchMain(place: place)
-        async let spreadTask = fetchModelHighSpread(place: place)
+        async let modelsTask = fetchModelForecasts(place: place)
         async let aqiTask = fetchUSAQI(place: place)
         let main = await mainTask
-        let spread = await spreadTask
+        let models = await modelsTask
+        let spread = consensusSpread(models: models)
         let usAQI = await aqiTask
 
         guard let main else {
@@ -131,7 +133,7 @@ enum WidgetWeatherFetcher {
                 date: Date(), placeName: place.name,
                 temperature: nil, weatherCode: nil, isDay: true,
                 high: nil, low: nil, precipitationProbability: nil,
-                hourly: [], rainHourly: [], modelHighSpread: spread, usAQI: usAQI
+                hourly: [], rainHourly: [], consensusSpread: spread, usAQI: usAQI
             )
         }
 
@@ -139,21 +141,27 @@ enum WidgetWeatherFetcher {
         return WeatherWidgetEntry(
             date: Date(),
             placeName: place.name,
-            temperature: main.current?.temperature,
+            temperature: median(models.compactMap { $0.current?.temperature })
+                ?? main.current?.temperature,
             weatherCode: main.current?.weatherCode,
             isDay: (main.current?.isDay ?? 1) == 1,
-            high: main.daily?.temperatureMax?.first ?? nil,
-            low: main.daily?.temperatureMin?.first ?? nil,
-            precipitationProbability: main.daily?.precipitationProbabilityMax?.first ?? nil,
-            hourly: hourlyItems(from: main, timeZone: timeZone),
-            rainHourly: rainItems(from: main, timeZone: timeZone),
-            modelHighSpread: spread,
+            high: median(models.compactMap { $0.daily?.temperatureMax?.first ?? nil })
+                ?? (main.daily?.temperatureMax?.first ?? nil),
+            low: median(models.compactMap { $0.daily?.temperatureMin?.first ?? nil })
+                ?? (main.daily?.temperatureMin?.first ?? nil),
+            precipitationProbability: median(models.compactMap {
+                $0.daily?.precipitationProbabilityMax?.first ?? nil
+            }) ?? (main.daily?.precipitationProbabilityMax?.first ?? nil),
+            hourly: hourlyItems(from: main, models: models, timeZone: timeZone),
+            rainHourly: rainItems(from: main, models: models, timeZone: timeZone),
+            consensusSpread: spread,
             usAQI: usAQI
         )
     }
 
     /// 从当前小时起取 5 个时间点，第一个标「现在」。
     private static func hourlyItems(from response: WidgetForecastResponse,
+                                    models: [WidgetForecastResponse],
                                     timeZone: TimeZone) -> [WeatherWidgetEntry.HourlyItem] {
         guard let hourly = response.hourly,
               let currentTime = response.current?.time else { return [] }
@@ -164,7 +172,9 @@ enum WidgetWeatherFetcher {
                   let date = APIDate.parse(timeKey, timeZone: timeZone) else { return nil }
             return WeatherWidgetEntry.HourlyItem(
                 label: offset == 0 ? "现在" : APIDate.hourLabel(date, timeZone: timeZone),
-                temperature: hourly.temperature?[safe: index] ?? nil,
+                temperature: median(models.compactMap { model in
+                    model.hourly?.temperature?[safe: index] ?? nil
+                }) ?? (hourly.temperature?[safe: index] ?? nil),
                 weatherCode: hourly.weatherCode?[safe: index] ?? nil,
                 isDay: (hourly.isDay?[safe: index] ?? 1) == 1
             )
@@ -173,6 +183,7 @@ enum WidgetWeatherFetcher {
 
     /// 从当前小时起取 12 个时间点的降水量/降水概率，第一个标「现在」。
     private static func rainItems(from response: WidgetForecastResponse,
+                                  models: [WidgetForecastResponse],
                                   timeZone: TimeZone) -> [WeatherWidgetEntry.RainItem] {
         guard let hourly = response.hourly,
               let currentTime = response.current?.time else { return [] }
@@ -183,8 +194,12 @@ enum WidgetWeatherFetcher {
                   let date = APIDate.parse(timeKey, timeZone: timeZone) else { return nil }
             return WeatherWidgetEntry.RainItem(
                 label: offset == 0 ? "现在" : APIDate.hourLabel(date, timeZone: timeZone),
-                precipitation: hourly.precipitation?[safe: index] ?? nil,
-                probability: hourly.precipitationProbability?[safe: index] ?? nil
+                precipitation: median(models.compactMap { model in
+                    model.hourly?.precipitation?[safe: index] ?? nil
+                }) ?? (hourly.precipitation?[safe: index] ?? nil),
+                probability: median(models.compactMap { model in
+                    model.hourly?.precipitationProbability?[safe: index] ?? nil
+                }) ?? (hourly.precipitationProbability?[safe: index] ?? nil)
             )
         }
     }
@@ -206,35 +221,55 @@ enum WidgetWeatherFetcher {
         return try? await get(url)
     }
 
-    /// 三个模型今日最高温的最大差；任一模型失败就用剩下的算，少于两个返回 nil。
-    private static func fetchModelHighSpread(place: Place) async -> Double? {
-        let highs = await withTaskGroup(of: Double?.self) { group in
+    /// 并发抓取多个模型；单个失败忽略，剩余的继续参与共识合成。
+    private static func fetchModelForecasts(place: Place) async -> [WidgetForecastResponse] {
+        await withTaskGroup(of: WidgetForecastResponse?.self) { group in
             for model in models {
-                group.addTask { await fetchModelHigh(place: place, model: model) }
+                group.addTask { await fetchModelForecast(place: place, model: model) }
             }
-            var values: [Double] = []
-            for await value in group {
-                if let value { values.append(value) }
+            var responses: [WidgetForecastResponse] = []
+            for await response in group {
+                if let response { responses.append(response) }
             }
-            return values
+            return responses
         }
-        guard highs.count >= 2, let max = highs.max(), let min = highs.min() else { return nil }
-        return max - min
     }
 
-    private static func fetchModelHigh(place: Place, model: String) async -> Double? {
+    private static func fetchModelForecast(place: Place,
+                                           model: String) async -> WidgetForecastResponse? {
         var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
         components?.queryItems = [
             URLQueryItem(name: "latitude", value: String(place.latitude)),
             URLQueryItem(name: "longitude", value: String(place.longitude)),
             URLQueryItem(name: "timezone", value: "auto"),
-            URLQueryItem(name: "forecast_days", value: "1"),
-            URLQueryItem(name: "daily", value: "temperature_2m_max"),
+            URLQueryItem(name: "forecast_days", value: "2"),
+            URLQueryItem(name: "current", value: "temperature_2m,is_day,weather_code"),
+            URLQueryItem(name: "hourly",
+                         value: "temperature_2m,weather_code,is_day,precipitation,precipitation_probability"),
+            URLQueryItem(name: "daily",
+                         value: "temperature_2m_max,temperature_2m_min,precipitation_probability_max"),
             URLQueryItem(name: "models", value: model)
         ]
-        guard let url = components?.url,
-              let response = try? await get(url) else { return nil }
-        return response.daily?.temperatureMax?.first ?? nil
+        guard let url = components?.url else { return nil }
+        return try? await get(url)
+    }
+
+    /// 共识中位数；这是接近共识的合成值，不是历史准确率排名。
+    private static func median(_ values: [Double]) -> Double? {
+        guard !values.isEmpty else { return nil }
+        let sorted = values.sorted()
+        let mid = sorted.count / 2
+        if sorted.count % 2 == 1 { return sorted[mid] }
+        return (sorted[mid - 1] + sorted[mid]) / 2
+    }
+
+    private static func consensusSpread(models: [WidgetForecastResponse]) -> Double? {
+        let highs = models.compactMap { $0.daily?.temperatureMax?.first ?? nil }
+        let lows = models.compactMap { $0.daily?.temperatureMin?.first ?? nil }
+        guard highs.count > 1, lows.count > 1,
+              let hMax = highs.max(), let hMin = highs.min(),
+              let lMax = lows.max(), let lMin = lows.min() else { return nil }
+        return max(hMax - hMin, lMax - lMin)
     }
 
     /// US AQI：Open-Meteo Air Quality API（模型估算），失败返回 nil 不影响天气。

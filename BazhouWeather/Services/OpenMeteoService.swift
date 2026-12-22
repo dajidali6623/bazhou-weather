@@ -25,8 +25,9 @@ struct ForecastService {
 
     // MARK: 完整抓取
 
-    /// 并发抓取：基准预报 + 三个模型 + 各模型降水概率 + 国内数据源。
-    /// 单个模型或国内数据源失败不会拖垮整体，只在对比表里标注。
+    /// 并发抓取：基准预报（兜底）+ 多个模型 + 各模型降水概率 + 国内数据源。
+    /// 抓完在内部做共识合成，界面只显示最终预报，不逐个列数据源；
+    /// 单个模型或国内数据源失败不会拖垮整体。
     func fetchBundle(for place: Place) async throws -> WeatherBundle {
         async let mainTask = fetchForecast(place: place, model: nil, kind: .main)
 
@@ -36,7 +37,11 @@ struct ForecastService {
         await withTaskGroup(of: (WeatherModel, ForecastResponse?, ForecastResponse?).self) { group in
             for model in WeatherModel.allCases {
                 group.addTask {
-                    let forecast = try? await fetchForecast(place: place, model: model, kind: .modelTemperature)
+                    // 优先抓完整字段参与合成；个别模型不支持某些变量时退回温度字段。
+                    var forecast = try? await fetchForecast(place: place, model: model, kind: .modelFull)
+                    if forecast == nil {
+                        forecast = try? await fetchForecast(place: place, model: model, kind: .modelTemperature)
+                    }
                     // 降水概率单独请求：个别模型不支持该变量时不影响温度数据。
                     let precip = try? await fetchForecast(place: place, model: model, kind: .modelPrecipitation)
                     return (model, forecast, precip)
@@ -57,10 +62,17 @@ struct ForecastService {
         let airQuality = await airQualityTask
         let timeZone = main.timezone.flatMap { TimeZone(identifier: $0) } ?? .current
 
+        let synthesized = synthesizeConsensus(
+            fallback: main,
+            modelForecasts: modelForecasts,
+            modelPrecipitation: modelPrecipitation,
+            domesticToday: domestic
+        )
         return WeatherBundle(
             place: place,
             timeZone: timeZone,
-            main: main,
+            main: synthesized.forecast,
+            consensus: synthesized.info,
             modelForecasts: modelForecasts,
             modelPrecipitation: modelPrecipitation,
             domesticToday: domestic,
@@ -69,11 +81,243 @@ struct ForecastService {
         )
     }
 
+
+    // MARK: 共识合成（内部选源，界面不列明细）
+
+    /// 共识算法说明（重要口径）：
+    /// 1. 先算各数据源的共识：每个数值字段取中位数（今日高低温把可选的
+    ///    国内数据源也纳入中位数，抵消单个数据源的极端偏差）。
+    /// 2. 再给每个完整模型打分：它与共识的距离（未来 7 天高低温、未来
+    ///    24 小时温度、降水概率的平均绝对偏差，降水按 20%≈1° 折算）。
+    ///    距离最小者视为「最接近共识的数据源」。
+    /// 3. 最终预报的数值字段直接用中位数合成（通常比单选一家更稳），
+    ///    天气代码、日出日落、风向等分类/方向字段取最接近共识的模型。
+    /// 这是「共识接近度」选择，不是拿历史实况回测出的准确率排名，
+    /// 因此界面只说「已自动选择最接近共识的数据源」，不宣称某家最准。
+    private func synthesizeConsensus(
+        fallback: ForecastResponse,
+        modelForecasts: [WeatherModel: ForecastResponse],
+        modelPrecipitation: [WeatherModel: ForecastResponse],
+        domesticToday: [ComparisonEntry]
+    ) -> (forecast: ForecastResponse, info: ConsensusInfo) {
+        let candidates = WeatherModel.allCases.compactMap { model -> (WeatherModel, ForecastResponse)? in
+            guard let forecast = modelForecasts[model] else { return nil }
+            return (model, forecast)
+        }
+        let domestic = domesticToday.filter(\.isAvailable)
+        guard !candidates.isEmpty else {
+            return (fallback, ConsensusInfo(spread: nil, sourceCount: 1))
+        }
+
+        func median(_ values: [Double]) -> Double? { ConsensusMath.median(values) }
+        func dailyValues(_ keyPath: KeyPath<DailyWeather, [Double?]?>,
+                         index: Int, includeDomestic: Bool = false) -> [Double] {
+            var values = candidates.compactMap { $0.1.daily?[keyPath: keyPath]?[safe: index] ?? nil }
+            if includeDomestic && index == 0 {
+                if keyPath == \DailyWeather.temperatureMax {
+                    values += domestic.compactMap(\.high)
+                } else if keyPath == \DailyWeather.temperatureMin {
+                    values += domestic.compactMap(\.low)
+                }
+            }
+            return values
+        }
+        func hourlyMap(_ forecast: ForecastResponse,
+                       _ keyPath: KeyPath<HourlyWeather, [Double?]?>) -> [String: Double] {
+            guard let hourly = forecast.hourly else { return [:] }
+            let values = hourly[keyPath: keyPath] ?? []
+            return Dictionary(zip(hourly.time, values).compactMap { pair in
+                pair.1.map { (pair.0, $0) }
+            }, uniquingKeysWith: { first, _ in first })
+        }
+
+        // 未来 24 小时时间轴（以兜底预报的当前小时为起点）
+        let currentHourKey = fallback.current.map { String($0.time.prefix(13)) }
+        let hourKeys: [String] = {
+            guard let hourly = fallback.hourly else { return [] }
+            let start = currentHourKey.flatMap { key in
+                hourly.time.firstIndex { $0 >= key }
+            } ?? 0
+            return Array(hourly.time[start...].prefix(24))
+        }()
+
+        // 给每个模型算与共识的距离，选最小者承接分类字段。
+        let selected = candidates.min { lhs, rhs in
+            consensusDistance(lhs, candidates: candidates,
+                              modelPrecipitation: modelPrecipitation,
+                              domestic: domestic, hourKeys: hourKeys)
+                < consensusDistance(rhs, candidates: candidates,
+                                    modelPrecipitation: modelPrecipitation,
+                                    domestic: domestic, hourKeys: hourKeys)
+        }!.1
+
+        var result = selected
+        result.timezone = fallback.timezone ?? selected.timezone
+
+        // 当前天气：数值取中位数，天气代码/昼夜取最接近共识的模型。
+        if var current = result.current ?? fallback.current {
+            current.temperature = median(candidates.compactMap { $0.1.current?.temperature })
+                ?? current.temperature
+            current.apparentTemperature = median(candidates.compactMap { $0.1.current?.apparentTemperature })
+                ?? current.apparentTemperature
+            current.humidity = median(candidates.compactMap { $0.1.current?.humidity })
+                ?? current.humidity
+            current.precipitation = median(candidates.compactMap { $0.1.current?.precipitation })
+                ?? current.precipitation
+            current.windSpeed = median(candidates.compactMap { $0.1.current?.windSpeed })
+                ?? current.windSpeed
+            current.windGusts = median(candidates.compactMap { $0.1.current?.windGusts })
+                ?? current.windGusts
+            current.surfacePressure = median(candidates.compactMap { $0.1.current?.surfacePressure })
+                ?? current.surfacePressure
+            current.pressureMSL = median(candidates.compactMap { $0.1.current?.pressureMSL })
+                ?? current.pressureMSL
+            result.current = current
+        }
+
+        // 逐小时：按时刻对齐后逐字段取中位数；降水概率来自单独的概率请求。
+        if var hourly = result.hourly ?? fallback.hourly {
+            let temperatureMaps = candidates.map { hourlyMap($0.1, \.temperature) }
+            let precipitationMaps = candidates.map { hourlyMap($0.1, \.precipitation) }
+            let probabilityMaps = candidates.map { candidate in
+                modelPrecipitation[candidate.0].map { hourlyMap($0, \.precipitationProbability) } ?? [:]
+            }
+            let uvMaps = candidates.map { hourlyMap($0.1, \.uvIndex) }
+            let dewMaps = candidates.map { hourlyMap($0.1, \.dewPoint) }
+            let visibilityMaps = candidates.map { hourlyMap($0.1, \.visibility) }
+            let pressureMaps = candidates.map { hourlyMap($0.1, \.surfacePressure) }
+            let windMaps = candidates.map { hourlyMap($0.1, \.windSpeed) }
+            let gustMaps = candidates.map { hourlyMap($0.1, \.windGusts) }
+
+            func medianSeries(_ maps: [[String: Double]],
+                              fallback values: [Double?]?) -> [Double?]? {
+                guard maps.contains(where: { !$0.isEmpty }) else { return values }
+                return hourly.time.enumerated().map { index, key in
+                    median(maps.compactMap { $0[key] }) ?? (values?[safe: index] ?? nil)
+                }
+            }
+            hourly.temperature = medianSeries(temperatureMaps, fallback: hourly.temperature)
+            hourly.precipitation = medianSeries(precipitationMaps, fallback: hourly.precipitation)
+            hourly.precipitationProbability = medianSeries(probabilityMaps,
+                                                           fallback: fallback.hourly?.precipitationProbability)
+            hourly.uvIndex = medianSeries(uvMaps, fallback: hourly.uvIndex)
+            hourly.dewPoint = medianSeries(dewMaps, fallback: hourly.dewPoint)
+            hourly.visibility = medianSeries(visibilityMaps, fallback: hourly.visibility)
+            hourly.surfacePressure = medianSeries(pressureMaps, fallback: hourly.surfacePressure)
+            hourly.windSpeed = medianSeries(windMaps, fallback: hourly.windSpeed)
+            hourly.windGusts = medianSeries(gustMaps, fallback: hourly.windGusts)
+            result.hourly = hourly
+        }
+
+        // 每日：高低温/降水概率/UV/风速取中位数，代码与日出日落取选定模型。
+        if var daily = result.daily ?? fallback.daily {
+            func medianDaily(_ keyPath: KeyPath<DailyWeather, [Double?]?>,
+                             includeDomestic: Bool = false,
+                             fallback values: [Double?]?) -> [Double?]? {
+                daily.time.indices.map { index in
+                    median(dailyValues(keyPath, index: index,
+                                       includeDomestic: includeDomestic))
+                        ?? (values?[safe: index] ?? nil)
+                }
+            }
+            daily.temperatureMax = medianDaily(\.temperatureMax, includeDomestic: true,
+                                               fallback: daily.temperatureMax)
+            daily.temperatureMin = medianDaily(\.temperatureMin, includeDomestic: true,
+                                               fallback: daily.temperatureMin)
+            daily.uvIndexMax = medianDaily(\.uvIndexMax, fallback: daily.uvIndexMax)
+            daily.windSpeedMax = medianDaily(\.windSpeedMax, fallback: daily.windSpeedMax)
+            daily.precipitationProbabilityMax = daily.time.indices.map { index in
+                let values = candidates.compactMap {
+                    modelPrecipitation[$0.0]?.daily?.precipitationProbabilityMax?[safe: index] ?? nil
+                } + (index == 0 ? domestic.compactMap(\.precipitationProbability) : [])
+                return median(values)
+                    ?? (fallback.daily?.precipitationProbabilityMax?[safe: index] ?? nil)
+            }
+            result.daily = daily
+        }
+
+        // 今日分歧：各数据源高/低温极差的较大者，只用于一句可信度提示。
+        let highs = dailyValues(\.temperatureMax, index: 0, includeDomestic: true)
+        let lows = dailyValues(\.temperatureMin, index: 0, includeDomestic: true)
+        let spread: Double? = {
+            guard highs.count > 1, lows.count > 1,
+                  let hMax = highs.max(), let hMin = highs.min(),
+                  let lMax = lows.max(), let lMin = lows.min() else { return nil }
+            return max(hMax - hMin, lMax - lMin)
+        }()
+        return (result, ConsensusInfo(spread: spread,
+                                      sourceCount: candidates.count + domestic.count))
+    }
+
+    /// 单个模型与共识（中位数）的平均距离，越小越接近共识。
+    private func consensusDistance(
+        _ candidate: (WeatherModel, ForecastResponse),
+        candidates: [(WeatherModel, ForecastResponse)],
+        modelPrecipitation: [WeatherModel: ForecastResponse],
+        domestic: [ComparisonEntry],
+        hourKeys: [String]
+    ) -> Double {
+        func median(_ values: [Double]) -> Double? { ConsensusMath.median(values) }
+        var weightedError = 0.0
+        var weight = 0.0
+
+        // 未来 7 天高低温（权重 2；今日中位数含国内数据源）
+        for index in 0..<7 {
+            for isHigh in [true, false] {
+                var values = candidates.compactMap { item -> Double? in
+                    let daily = item.1.daily
+                    return (isHigh ? daily?.temperatureMax : daily?.temperatureMin)?[safe: index] ?? nil
+                }
+                if index == 0 {
+                    values += domestic.compactMap { isHigh ? $0.high : $0.low }
+                }
+                let ownDaily = candidate.1.daily
+                guard let consensus = median(values),
+                      let own = (isHigh ? ownDaily?.temperatureMax : ownDaily?.temperatureMin)?[safe: index] ?? nil
+                else { continue }
+                weightedError += abs(own - consensus) * 2
+                weight += 2
+            }
+        }
+
+        // 未来 24 小时温度（权重 1）与降水概率（20% 折算 1°，权重 0.5）
+        func tempMap(_ forecast: ForecastResponse) -> [String: Double] {
+            guard let hourly = forecast.hourly else { return [:] }
+            return Dictionary(zip(hourly.time, hourly.temperature ?? []).compactMap { pair in
+                pair.1.map { (pair.0, $0) }
+            }, uniquingKeysWith: { first, _ in first })
+        }
+        func probabilityMap(_ model: WeatherModel) -> [String: Double] {
+            guard let hourly = modelPrecipitation[model]?.hourly else { return [:] }
+            return Dictionary(zip(hourly.time, hourly.precipitationProbability ?? []).compactMap { pair in
+                pair.1.map { (pair.0, $0) }
+            }, uniquingKeysWith: { first, _ in first })
+        }
+        let tempMaps = candidates.map { tempMap($0.1) }
+        let ownTemp = tempMap(candidate.1)
+        let probabilityMaps = candidates.map { probabilityMap($0.0) }
+        let ownProbability = probabilityMap(candidate.0)
+        for key in hourKeys {
+            if let consensus = median(tempMaps.compactMap { $0[key] }),
+               let own = ownTemp[key] {
+                weightedError += abs(own - consensus)
+                weight += 1
+            }
+            if let consensus = median(probabilityMaps.compactMap { $0[key] }),
+               let own = ownProbability[key] {
+                weightedError += abs(own - consensus) / 20 * 0.5
+                weight += 0.5
+            }
+        }
+        return weight > 0 ? weightedError / weight : .greatestFiniteMagnitude
+    }
+
     // MARK: Open-Meteo
 
     private enum ForecastKind {
         case main               // 当前 + 逐小时 + 7 天（best_match）
-        case modelTemperature   // 单模型逐小时温度 + 每日最高/最低
+        case modelFull          // 单模型完整字段（与基准同口径，不含降水概率）
+        case modelTemperature   // 单模型逐小时温度 + 每日最高/最低（完整字段失败时兜底）
         case modelPrecipitation // 单模型降水概率（可选，失败可忽略）
     }
 
@@ -93,6 +337,13 @@ struct ForecastService {
                 value: "temperature_2m,precipitation_probability,precipitation,weather_code,is_day,uv_index,dew_point_2m,visibility,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m"))
             query.append(URLQueryItem(name: "daily",
                 value: "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max,wind_speed_10m_max,wind_direction_10m_dominant"))
+        case .modelFull:
+            query.append(URLQueryItem(name: "current",
+                value: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure,pressure_msl"))
+            query.append(URLQueryItem(name: "hourly",
+                value: "temperature_2m,precipitation,weather_code,is_day,uv_index,dew_point_2m,visibility,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m"))
+            query.append(URLQueryItem(name: "daily",
+                value: "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,wind_speed_10m_max,wind_direction_10m_dominant"))
         case .modelTemperature:
             query.append(URLQueryItem(name: "hourly", value: "temperature_2m"))
             query.append(URLQueryItem(name: "daily", value: "temperature_2m_max,temperature_2m_min"))
@@ -136,7 +387,7 @@ struct ForecastService {
         return (response.results ?? []).map(\.place)
     }
 
-    // MARK: 国内数据源（用户自填 Key，未填显示「未配置」）
+    // MARK: 国内数据源（用户自填 Key，只参与内部共识）
 
     private func fetchDomesticToday(place: Place) async -> [ComparisonEntry] {
         async let qweather = fetchQWeatherToday(place: place)

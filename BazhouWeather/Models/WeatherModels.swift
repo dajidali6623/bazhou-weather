@@ -3,38 +3,13 @@ import SwiftUI
 
 // MARK: - 气象模型定义
 
-/// 参与多方对比的数据源。以后新增数据源只需在这里加一项并实现抓取。
+/// 内部参与共识计算的数值模型。界面不逐个列出，只呈现最终合成预报。
 enum WeatherModel: String, CaseIterable, Identifiable {
     case ecmwf = "ecmwf_ifs025"
     case gfs = "gfs_seamless"
     case icon = "icon_seamless"
 
     var id: String { rawValue }
-
-    /// 展示名（机构 + 模型）。
-    var displayName: String {
-        switch self {
-        case .ecmwf: return "ECMWF"
-        case .gfs: return "GFS"
-        case .icon: return "ICON"
-        }
-    }
-
-    var origin: String {
-        switch self {
-        case .ecmwf: return "欧洲中期天气预报中心"
-        case .gfs: return "美国 NOAA"
-        case .icon: return "德国气象局 DWD"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .ecmwf: return .blue
-        case .gfs: return .orange
-        case .icon: return .green
-        }
-    }
 }
 
 // MARK: - Open-Meteo 响应结构
@@ -168,9 +143,9 @@ struct GeocodingResult: Decodable, Identifiable {
     }
 }
 
-// MARK: - 对比数据（统一抽象）
+// MARK: - 内部共识数据
 
-/// 对比列表中的一行：可以是数值模型，也可以是国内数据源。
+/// 国内数据源今日预报（可选 Key）：只参与内部共识，不在界面逐个列出。
 struct ComparisonEntry: Identifiable {
     enum Status {
         case available          // 有数据
@@ -196,44 +171,8 @@ struct ComparisonEntry: Identifiable {
     }
 }
 
-/// 某一天的多方对比汇总。
-struct DayComparison: Identifiable {
-    var id: String { dateKey }
-    var dateKey: String          // yyyy-MM-dd
-    var date: Date
-    var entries: [ComparisonEntry]
-
-    private var available: [ComparisonEntry] { entries.filter(\.isAvailable) }
-
-    /// 综合参考：各家最高温的中位数（不是官方预报，只是参考）。
-    var medianHigh: Double? { Self.median(available.compactMap(\.high)) }
-    var medianLow: Double? { Self.median(available.compactMap(\.low)) }
-    var medianPrecipitation: Double? {
-        Self.median(available.compactMap(\.precipitationProbability))
-    }
-
-    /// 模型间最大温差：最高温的极差与最低温的极差取较大者。
-    var maxSpread: Double? {
-        let highs = available.compactMap(\.high)
-        let lows = available.compactMap(\.low)
-        guard highs.count > 1, lows.count > 1,
-              let hMax = highs.max(), let hMin = highs.min(),
-              let lMax = lows.max(), let lMin = lows.min() else { return nil }
-        return max(hMax - hMin, lMax - lMin)
-    }
-
-    var highSpread: Double? {
-        let highs = available.compactMap(\.high)
-        guard let a = highs.max(), let b = highs.min(), highs.count > 1 else { return nil }
-        return a - b
-    }
-
-    var lowSpread: Double? {
-        let lows = available.compactMap(\.low)
-        guard let a = lows.max(), let b = lows.min(), lows.count > 1 else { return nil }
-        return a - b
-    }
-
+/// 共识合成用的中位数工具：抵消单个数据源的极端偏差。
+enum ConsensusMath {
     static func median(_ values: [Double]) -> Double? {
         guard !values.isEmpty else { return nil }
         let sorted = values.sorted()
@@ -252,14 +191,25 @@ struct HourlyPoint: Identifiable {
     var temperature: Double
 }
 
+/// 共识选择结果说明：只用于生成一句可信度提示，不在界面列数据源明细。
+/// spread 是各数据源今日高/低温的最大分歧；它表示本次预报的一致程度，
+/// 不是基于历史实况统计出的准确率。
+struct ConsensusInfo {
+    var spread: Double?
+    var sourceCount: Int
+}
+
 /// 一次完整抓取的结果包。
 struct WeatherBundle {
     var place: Place
     var timeZone: TimeZone
-    var main: ForecastResponse                 // 基准预报（Open-Meteo best_match）
+    /// 最终采用的合成预报：数值取多数据源中位数，天气代码等分类字段取
+    /// 与共识最接近的模型。头部、逐小时、7 天和详情统一读这里，口径一致。
+    var main: ForecastResponse
+    var consensus: ConsensusInfo
     var modelForecasts: [WeatherModel: ForecastResponse]
     var modelPrecipitation: [WeatherModel: ForecastResponse]
-    /// 国内数据源（和风 / 彩云）今日对比行；未配置时 status 为 notConfigured。
+    /// 国内数据源今日高低温（可选 Key）；只参与内部共识计算，不在界面逐个列出。
     var domesticToday: [ComparisonEntry]
     /// 空气质量（Open-Meteo Air Quality 模型估算）；接口失败时 nil，卡片显示暂无数据。
     var airQuality: AirQualityCurrent?

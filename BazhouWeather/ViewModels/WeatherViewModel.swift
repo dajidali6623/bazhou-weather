@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import WidgetKit
 
 @MainActor
@@ -127,75 +128,25 @@ final class WeatherViewModel: ObservableObject {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    // MARK: 对比数据组装
+    // MARK: 最终预报数据组装（内部共识合成，界面不列数据源）
 
-    /// 未来 7 天多方对比；今天这一行额外并入国内数据源（和风 / 彩云）。
-    func dayComparisons(for bundle: WeatherBundle) -> [DayComparison] {
-        guard let daily = bundle.main.daily else { return [] }
-        return daily.time.enumerated().compactMap { index, dateKey in
-            guard let date = APIDate.parse(dateKey, timeZone: bundle.timeZone) else { return nil }
-            var entries: [ComparisonEntry] = WeatherModel.allCases.map { model in
-                let forecast = bundle.modelForecasts[model]?.daily
-                let precip = bundle.modelPrecipitation[model]?.daily
-                let high = forecast?.temperatureMax?[safe: index] ?? nil
-                let low = forecast?.temperatureMin?[safe: index] ?? nil
-                let probability = precip?.precipitationProbabilityMax?[safe: index] ?? nil
-                return ComparisonEntry(
-                    id: model.rawValue,
-                    name: model.displayName,
-                    origin: model.origin,
-                    color: model.color,
-                    high: high,
-                    low: low,
-                    precipitationProbability: probability,
-                    conditionText: nil,
-                    status: (high == nil || low == nil) ? .failed("该模型暂无数据") : .available
-                )
-            }
-            if index == 0 {
-                entries.append(contentsOf: bundle.domesticToday)
-            }
-            return DayComparison(dateKey: dateKey, date: date, entries: entries)
-        }
-    }
-
-    /// 未来 24 小时逐小时点：三模型叠加，或只看基准预报。
-    func hourlyPoints(for bundle: WeatherBundle, showAllModels: Bool) -> [HourlyPoint] {
+    /// 未来 24 小时逐小时温度：只画最终采用的一条智能预报曲线。
+    func hourlyPoints(for bundle: WeatherBundle) -> [HourlyPoint] {
         guard let hourly = bundle.main.hourly,
               let currentTime = bundle.main.current?.time else { return [] }
-        // 从当前小时开始取 24 个时间点
         let startIndex = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
-        let slice = Array(hourly.time[startIndex...].prefix(24))
-
-        if !showAllModels {
-            return slice.enumerated().compactMap { offset, timeKey in
-                guard let date = APIDate.parse(timeKey, timeZone: bundle.timeZone),
-                      let temp = hourly.temperature?[safe: startIndex + offset] ?? nil
-                else { return nil }
-                return HourlyPoint(series: "综合基准", color: .blue, date: date, temperature: temp)
-            }
+        return (0..<24).compactMap { offset in
+            let index = startIndex + offset
+            guard let timeKey = hourly.time[safe: index],
+                  let date = APIDate.parse(timeKey, timeZone: bundle.timeZone),
+                  let temp = hourly.temperature?[safe: index] ?? nil
+            else { return nil }
+            return HourlyPoint(series: "智能预报", color: AppTheme.accent,
+                               date: date, temperature: temp)
         }
-
-        var points: [HourlyPoint] = []
-        for model in WeatherModel.allCases {
-            guard let modelHourly = bundle.modelForecasts[model]?.hourly else { continue }
-            let byTime = Dictionary(
-                zip(modelHourly.time, modelHourly.temperature ?? []),
-                uniquingKeysWith: { first, _ in first }
-            )
-            for timeKey in slice {
-                guard let date = APIDate.parse(timeKey, timeZone: bundle.timeZone),
-                      let temp = byTime[timeKey] ?? nil else { continue }
-                points.append(HourlyPoint(
-                    series: model.displayName, color: model.color,
-                    date: date, temperature: temp
-                ))
-            }
-        }
-        return points
     }
 
-    /// 未来 24 小时降水概率（基准预报），用于柱状图。
+    /// 未来 24 小时降水概率（智能预报合成结果），用于柱状图。
     func hourlyPrecipitation(for bundle: WeatherBundle) -> [(date: Date, probability: Double)] {
         guard let hourly = bundle.main.hourly,
               let currentTime = bundle.main.current?.time else { return [] }

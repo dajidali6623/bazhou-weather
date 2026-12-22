@@ -78,6 +78,12 @@ enum Format {
         return "\(Int(value.rounded()))°"
     }
 
+    /// 带一位小数的温度，如 4.8°（头部大温度用）。
+    static func tempDecimal(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return String(format: "%.1f°", value)
+    }
+
     /// 带一位小数的温度差，如 2.5°。
     static func spread(_ value: Double?) -> String {
         guard let value else { return "—" }

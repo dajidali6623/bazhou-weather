@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 主界面：当前天气 → 多模型对比 → 降雨提示 → 逐小时 → 7 天 → 详情。
+/// 主界面：当前天气 → 智能预报 → 逐小时降水 → 逐小时 → 7 天 → 详情。
 struct ContentView: View {
     @StateObject private var viewModel = WeatherViewModel()
     @StateObject private var cardStore = HomeCardStore()
@@ -27,7 +27,7 @@ struct ContentView: View {
             Group {
                 switch viewModel.state {
                 case .loading:
-                    VStack(spacing: 12) {
+                    VStack(spacing: 14) {
                         ProgressView()
                         Text("正在获取天气…").foregroundStyle(.secondary)
                     }
@@ -66,7 +66,7 @@ struct ContentView: View {
 
     private func loadedView(_ bundle: WeatherBundle) -> some View {
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(spacing: 14) {
                 headerBar
                 if let notice = viewModel.notice {
                     noticeBanner(notice)
@@ -95,26 +95,23 @@ struct ContentView: View {
                 }
                 footer(bundle)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 16)
+            .padding(.horizontal, 18)
+            .padding(.top, 10)
+            .padding(.bottom, 22)
         }
         .refreshable { await viewModel.refresh() }
-        // 渐变背景上统一白色文字（苹果天气风格）；设置/搜索页仍跟随系统深浅色。
-        .environment(\.colorScheme, .dark)
+        // 浅色清爽版：写实天空向下淡出到浅蓝白底，统一深色文字与白卡。
+        .environment(\.colorScheme, .light)
+        .foregroundStyle(AppTheme.ink)
         .onAppear { appeared = true }
     }
 
-    /// 按卡片种类渲染对应卡片。降雨提示无明显降雨时不占位。
+    /// 按卡片种类渲染对应卡片。逐小时降水无明显降雨时不占位。
     @ViewBuilder
     private func cardView(_ card: HomeCard, bundle: WeatherBundle) -> some View {
         switch card {
         case .modelComparison:
-            ModelComparisonView(
-                comparisons: viewModel.dayComparisons(for: bundle),
-                timeZone: bundle.timeZone,
-                onOpenSettings: { showSettings = true }
-            )
+            SmartForecastView(bundle: bundle)
         case .minuteRain:
             if let outlook = viewModel.rainOutlook(for: bundle), outlook.expectsRain {
                 MinuteRainView(outlook: outlook, timeZone: bundle.timeZone)
@@ -137,7 +134,7 @@ struct ContentView: View {
     private func noticeBanner(_ notice: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "info.circle.fill").foregroundStyle(.orange)
-            Text(notice).font(.footnote)
+            Text(notice).font(.footnote).foregroundStyle(AppTheme.ink)
             Spacer()
             Button {
                 viewModel.notice = nil
@@ -147,11 +144,12 @@ struct ContentView: View {
             .accessibilityLabel("关闭提示")
         }
         .padding(12)
-        .background(Color.orange.opacity(0.12),
-                    in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.white.opacity(0.92),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 10, y: 4)
     }
 
-    /// 顶部小按钮行：半透明小圆按钮，不要大胶囊。
+    /// 顶部小按钮行：白色小圆按钮，浮在写实天空图上。
     private var headerBar: some View {
         HStack(spacing: 10) {
             headerButton(viewModel.place.isCurrentLocation ? "location.fill" : "location",
@@ -173,57 +171,183 @@ struct ContentView: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .background(Color.white.opacity(0.16), in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5))
+                .foregroundStyle(AppTheme.ink)
+                .frame(width: 38, height: 38)
+                .background(Color.white.opacity(0.88), in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.65), lineWidth: 0.7))
+                .shadow(color: Color(red: 0.25, green: 0.42, blue: 0.58).opacity(0.14),
+                        radius: 10, y: 4)
         }
         .accessibilityLabel(label)
     }
 
-    /// 当前天气：无卡片背景，直接浮在动态背景上（苹果天气风格）。
+    /// 当前天气头部：城市·状况小字、一位小数大温度、体感与一句话描述，
+    /// 下方一条弧形刻度显示当前温度在今日区间中的位置。
     private func currentCard(_ bundle: WeatherBundle) -> some View {
         let current = bundle.main.current
         let today = bundle.main.daily
         let isDay = (current?.isDay ?? 1) == 1
-        return VStack(spacing: 2) {
-            Text(bundle.place.name)
-                .font(.title2.weight(.medium))
+        let low = today?.temperatureMin?[safe: 0] ?? nil
+        let high = today?.temperatureMax?[safe: 0] ?? nil
+        let condition = WeatherCodeInfo.text(current?.weatherCode)
+
+        return VStack(spacing: 7) {
+            HStack(spacing: 6) {
+                Image(systemName: WeatherCodeInfo.symbol(current?.weatherCode, isDay: isDay))
+                    .font(.subheadline)
+                    .symbolRenderingMode(.multicolor)
+                Text("\(bundle.place.name) · \(condition)")
+                    .font(.headline.weight(.medium))
+                    .foregroundStyle(AppTheme.secondaryInk)
+            }
             if !bundle.place.subtitle.isEmpty {
                 Text(bundle.place.subtitle)
                     .font(.caption)
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(AppTheme.tertiaryInk)
             }
-            HStack(alignment: .center, spacing: 8) {
-                Image(systemName: WeatherCodeInfo.symbol(current?.weatherCode, isDay: isDay))
-                    .font(.system(size: 44))
-                    .symbolRenderingMode(.multicolor)
-                Text(Format.temp(current?.temperature))
-                    .font(.system(size: 96, weight: .thin))
-                    .contentTransition(.numericText())
-                    .animation(.spring(response: 0.6, dampingFraction: 0.85),
-                               value: current?.temperature)
-            }
-            .padding(.vertical, -6)
-            Text(WeatherCodeInfo.text(current?.weatherCode))
-                .font(.title3.weight(.medium))
-            Text("最高 \(Format.temp(today?.temperatureMax?[safe: 0] ?? nil)) · 最低 \(Format.temp(today?.temperatureMin?[safe: 0] ?? nil)) · 体感 \(Format.temp(current?.apparentTemperature))")
+
+            Text(Format.tempDecimal(current?.temperature))
+                .font(.system(size: 92, weight: .light, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(AppTheme.ink)
+                .contentTransition(.numericText())
+                .animation(.spring(response: 0.6, dampingFraction: 0.85),
+                           value: current?.temperature)
+                .padding(.vertical, -8)
+
+            Text("体感 \(Format.tempDecimal(current?.apparentTemperature)) · \(feelDescriptor(bundle))")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(AppTheme.accent)
+
+            Text(summarySentence(bundle))
                 .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(AppTheme.secondaryInk)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+
+            temperatureArc(current: current?.temperature, low: low, high: high)
+                .padding(.top, 2)
+
+            Text("最高 \(Format.temp(high)) · 最低 \(Format.temp(low))")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(AppTheme.secondaryInk)
         }
         .frame(maxWidth: .infinity)
-        .foregroundStyle(.white)
-        .shadow(color: Color.black.opacity(0.18), radius: 8, y: 2)
-        .padding(.vertical, 10)
+        .padding(.top, 18)
+        .padding(.bottom, 8)
+    }
+
+    /// 体感短描述：结合天气状况与体感温度生成，如「多云微凉」「阴雨湿冷」。
+    private func feelDescriptor(_ bundle: WeatherBundle) -> String {
+        let code = bundle.main.current?.weatherCode
+        let feels = bundle.main.current?.apparentTemperature ?? bundle.main.current?.temperature ?? 15
+        let temperatureWord: String
+        switch feels {
+        case ..<0: temperatureWord = "严寒"
+        case ..<6: temperatureWord = "寒冷"
+        case ..<12: temperatureWord = "微凉"
+        case ..<18: temperatureWord = "凉爽"
+        case ..<24: temperatureWord = "舒适"
+        case ..<30: temperatureWord = "温暖"
+        default: temperatureWord = "炎热"
+        }
+        switch code {
+        case 51...57, 61...67, 80...82, 95...99:
+            return feels < 12 ? "阴雨湿冷" : "降雨清凉"
+        case 71...77, 85, 86:
+            return "降雪寒冷"
+        case 45, 48:
+            return "雾气朦胧"
+        case 3:
+            return "阴天\(temperatureWord)"
+        case 2:
+            return "多云\(temperatureWord)"
+        case 0, 1:
+            return "晴朗\(temperatureWord)"
+        default:
+            return temperatureWord
+        }
+    }
+
+    /// 一句话总结：状况、体感、空气质量与降水提示，全部基于现有数据。
+    private func summarySentence(_ bundle: WeatherBundle) -> String {
+        let current = bundle.main.current
+        let condition = WeatherCodeInfo.text(current?.weatherCode)
+        var parts = ["当前\(condition)，体感 \(Format.tempDecimal(current?.apparentTemperature))"]
+        if let aqi = bundle.airQuality?.usAQI {
+            parts.append("空气\(Format.aqiLevel(aqi))")
+        }
+        if let rain = viewModel.rainOutlook(for: bundle), rain.expectsRain {
+            parts.append("未来 12 小时留意降雨")
+        } else if let probability = bundle.main.daily?.precipitationProbabilityMax?[safe: 0] ?? nil,
+                  probability < 20 {
+            parts.append("今天基本不下雨")
+        }
+        return parts.joined(separator: "，") + "。"
+    }
+
+    /// 弧形刻度仪表：浅灰弧线 + 刻度点，圆点标当前温度在今日低~高中的位置。
+    private func temperatureArc(current: Double?, low: Double?, high: Double?) -> some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let height = geometry.size.height
+            let radius = width * 0.78
+            let center = CGPoint(x: width / 2, y: radius + 6)
+            let fraction: Double = {
+                guard let current, let low, let high, high > low else { return 0.5 }
+                return min(max((current - low) / (high - low), 0), 1)
+            }()
+            // 弧线只取顶部约 70°，像参考图的浅弧仪表。
+            let startAngle = 235.0
+            let sweep = 70.0
+            let angle = (startAngle + sweep * fraction) * Double.pi / 180
+            let dot = CGPoint(x: center.x + radius * CGFloat(cos(angle)),
+                              y: center.y + radius * CGFloat(sin(angle)))
+            ZStack {
+                Path { path in
+                    path.addArc(center: center, radius: radius,
+                                startAngle: .degrees(startAngle),
+                                endAngle: .degrees(startAngle + sweep),
+                                clockwise: false)
+                }
+                .stroke(Color(red: 0.62, green: 0.72, blue: 0.82).opacity(0.45),
+                        style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                ForEach(0..<25, id: \.self) { tick in
+                    let tickAngle = (startAngle + sweep * Double(tick) / 24) * Double.pi / 180
+                    let inner = radius - 9
+                    let outer = radius - (tick % 6 == 0 ? 16 : 13)
+                    Path { path in
+                        path.move(to: CGPoint(x: center.x + inner * CGFloat(cos(tickAngle)),
+                                              y: center.y + inner * CGFloat(sin(tickAngle))))
+                        path.addLine(to: CGPoint(x: center.x + outer * CGFloat(cos(tickAngle)),
+                                                 y: center.y + outer * CGFloat(sin(tickAngle))))
+                    }
+                    .stroke(AppTheme.tertiaryInk.opacity(0.55), lineWidth: 1)
+                }
+                Circle()
+                    .fill(AppTheme.accent)
+                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 3))
+                    .frame(width: 17, height: 17)
+                    .shadow(color: AppTheme.accent.opacity(0.35), radius: 6, y: 2)
+                    .position(dot)
+                Text(Format.tempDecimal(current))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppTheme.accent)
+                    .position(x: min(max(dot.x, 28), width - 28), y: max(dot.y - 17, 9))
+            }
+        }
+        .frame(height: 58)
+        .accessibilityLabel("当前温度在今日温度区间中的位置")
     }
 
     private func footer(_ bundle: WeatherBundle) -> some View {
         VStack(spacing: 4) {
-            Text("更新于 \(bundle.fetchedAt.formatted(date: .omitted, time: .shortened)) · 数据：Open-Meteo（ECMWF / GFS / ICON / 空气质量模型）")
-            Text("综合参考为各数据源中位数，不是官方预报；重要出行请以当地气象部门发布为准。")
+            Text("更新于 \(bundle.fetchedAt.formatted(date: .omitted, time: .shortened)) · 已自动选择最接近共识的数据源")
+            Text("智能预报由多数据源共识合成，不是官方预报；重要出行请以当地气象部门发布为准。")
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(AppTheme.tertiaryInk)
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
     }

@@ -1,91 +1,111 @@
 import SwiftUI
 
-/// 动态天气背景：渐变底 + Canvas 粒子动画，随天气代码与昼夜自动切换。
-/// - 晴天：阳光光晕缓慢呼吸 + 云朵飘移
-/// - 多云：蓝天底 + 分散云朵；阴天：整片灰白云层缓慢流动、无阳光
-/// - 雾/雾霾：多层雾带横向漂移，灰黄朦胧、远景被雾吞没
-/// - 雨：远近两层斜雨丝，按天气代码分小雨/中雨/大雨强度；雷雨再加闪电
-/// - 雪：雪花飘落摇摆
-/// - 夜晚（晴/少云）：星星闪烁 + 月亮
+/// 动态天气背景：顶部写实天空图向下淡出到浅蓝白页面，Canvas 只叠加克制的雨/雪/雾。
+/// - 晴/多云/阴/夜：使用对应写实天空图，缓慢横移
+/// - 雾/雾霾：多云图加灰黄罩 + 多层雾带横向漂移
+/// - 雨：雨图 + 远近两层斜雨丝，按天气代码分强度；雷雨再加闪电
+/// - 雪：多云图加冷白罩 + 雪花飘落摇摆
 ///
-/// 性能：单个 Canvas、30fps、粒子数量封顶（雨 90 / 雪 70 / 星 90）。
+/// 性能：图片层 20fps 微移、粒子 Canvas 30fps 且数量封顶。
 /// 系统开启「减弱动态效果」时降级为静态画面（固定时刻的一帧，不跑动画）。
 struct AnimatedWeatherBackground: View {
     var weatherCode: Int?
     var isDay: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
 
     private var scene: Scene {
         Scene(weatherCode: weatherCode, isDay: isDay)
     }
 
     var body: some View {
-        ZStack {
-            LinearGradient(colors: scene.gradientColors,
-                           startPoint: .top, endPoint: .bottom)
-            if reduceMotion {
-                // 静态一帧：保留太阳/月亮/云等形状，但不动。
-                canvas(time: 12)
-            } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-                    canvas(time: timeline.date.timeIntervalSinceReferenceDate)
+        GeometryReader { geometry in
+            ZStack {
+                // 页面下半部是参考图的浅蓝白底，写实天空只占顶部并向下淡出。
+                LinearGradient(
+                    colors: [Color(red: 0.86, green: 0.93, blue: 0.98),
+                             AppTheme.pageBottom],
+                    startPoint: .top, endPoint: .bottom)
+
+                skyImage(size: geometry.size)
+
+                // 轻微动态层：只保留雨、雪、雾和雷电，不再画卡通云/太阳/月亮。
+                if reduceMotion {
+                    canvas(time: 12)
+                } else {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                        canvas(time: timeline.date.timeIntervalSinceReferenceDate)
+                    }
                 }
-            }
-            // 夜晚的雨/雪/阴场景压暗；系统深色模式下白天场景也略压暗，避免刺眼。
-            if !isDay && scene != .night {
-                Color.black.opacity(0.16)
-            } else if colorScheme == .dark && isDay {
-                Color.black.opacity(0.06)
             }
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
     }
 
+    /// 顶部写实天空图：缓慢横移制造呼吸感，向下用渐变遮罩融入浅色页面。
+    /// 雪天给多云图加冷白罩，雾天加灰黄罩；夜晚图也向浅底淡出，
+    /// 因此头部和卡片可以统一使用深色文字。
+    private func skyImage(size: CGSize) -> some View {
+        let imageHeight = size.height * 0.62
+        return TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { timeline in
+            let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
+            let drift = CGFloat(sin(time * 0.035)) * 7
+            ZStack(alignment: .top) {
+                Image(scene.imageName)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size.width + 18, height: imageHeight)
+                    .offset(x: drift)
+                    .clipped()
+
+                // 色调罩：压住图片对比度，并让雪/雾借用多云图时更贴合天气。
+                Rectangle()
+                    .fill(scene.tint)
+                    .frame(width: size.width, height: imageHeight)
+
+                // 头部可读性罩 + 向页面底色淡出。
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.white.opacity(scene.topVeil), location: 0),
+                        .init(color: Color.white.opacity(0.28), location: 0.42),
+                        .init(color: AppTheme.pageBottom.opacity(0.92), location: 0.82),
+                        .init(color: AppTheme.pageBottom, location: 1)
+                    ],
+                    startPoint: .top, endPoint: .bottom)
+                    .frame(width: size.width, height: imageHeight)
+            }
+            .frame(width: size.width, height: imageHeight, alignment: .top)
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .black, location: 0),
+                        .init(color: .black, location: 0.72),
+                        .init(color: .clear, location: 1)
+                    ],
+                    startPoint: .top, endPoint: .bottom)
+            )
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
     private func canvas(time: TimeInterval) -> some View {
         Canvas { context, size in
             switch scene {
-            case .clearDay:
-                drawSun(context: &context, size: size, time: time)
-                drawClouds(context: &context, size: size, time: time,
-                           count: 3, opacity: 0.5, speed: 5)
-            case .cloudy:
-                drawClouds(context: &context, size: size, time: time,
-                           count: 6, opacity: isDay ? 0.55 : 0.3, speed: 7)
-                if !isDay {
-                    drawMoon(context: &context, size: size)
-                }
-            case .overcast:
-                drawOvercast(context: &context, size: size, time: time)
+            case .clearDay, .cloudy, .overcast, .night:
+                // 写实图片本身承担云层与光感，动态层保持克制、干净。
+                break
             case .fog:
                 drawFog(context: &context, size: size, time: time)
             case .rain(let intensity):
-                // 厚重灰蓝云层压顶
-                drawClouds(context: &context, size: size, time: time,
-                           count: 6, opacity: 0.62, speed: 11,
-                           body: Color(red: 0.62, green: 0.68, blue: 0.78),
-                           shadow: Color(red: 0.28, green: 0.36, blue: 0.50))
                 drawRain(context: &context, size: size, time: time,
                          intensity: intensity)
             case .thunder:
-                drawClouds(context: &context, size: size, time: time,
-                           count: 6, opacity: 0.66, speed: 13,
-                           body: Color(red: 0.55, green: 0.62, blue: 0.74),
-                           shadow: Color(red: 0.22, green: 0.30, blue: 0.44))
                 drawRain(context: &context, size: size, time: time,
                          intensity: 1.15)
                 drawLightning(context: &context, size: size, time: time)
             case .snow:
-                drawClouds(context: &context, size: size, time: time,
-                           count: 3, opacity: 0.4, speed: 6)
                 drawSnow(context: &context, size: size, time: time)
-            case .night:
-                drawStars(context: &context, size: size, time: time)
-                drawMoon(context: &context, size: size)
-                drawClouds(context: &context, size: size, time: time,
-                           count: 2, opacity: 0.2, speed: 4)
             }
         }
     }
@@ -122,82 +142,54 @@ struct AnimatedWeatherBackground: View {
             }
         }
 
-        var gradientColors: [Color] {
+
+        var imageName: String {
             switch self {
             case .clearDay:
-                return [Color(red: 0.18, green: 0.45, blue: 0.85),
-                        Color(red: 0.45, green: 0.75, blue: 0.95)]
-            case .cloudy:
-                return [Color(red: 0.35, green: 0.48, blue: 0.65),
-                        Color(red: 0.62, green: 0.72, blue: 0.82)]
-            case .overcast:
-                // 灰白均匀、无蓝天
-                return [Color(red: 0.52, green: 0.57, blue: 0.64),
-                        Color(red: 0.72, green: 0.76, blue: 0.81)]
-            case .fog:
-                // 灰黄朦胧
-                return [Color(red: 0.62, green: 0.62, blue: 0.58),
-                        Color(red: 0.80, green: 0.79, blue: 0.73)]
+                return "bg-sunny"
+            case .cloudy, .overcast, .fog, .snow:
+                return "bg-cloudy"
             case .rain, .thunder:
-                return [Color(red: 0.16, green: 0.25, blue: 0.42),
-                        Color(red: 0.33, green: 0.44, blue: 0.62)]
-            case .snow:
-                return [Color(red: 0.50, green: 0.63, blue: 0.82),
-                        Color(red: 0.78, green: 0.86, blue: 0.95)]
+                return "bg-rain"
             case .night:
-                return [Color(red: 0.03, green: 0.06, blue: 0.18),
-                        Color(red: 0.10, green: 0.18, blue: 0.38)]
+                return "bg-night"
             }
         }
+
+        /// 图片色调罩：雪偏冷白、雾偏灰黄、阴天略灰，晴天几乎不加。
+        var tint: Color {
+            switch self {
+            case .clearDay:
+                return Color.white.opacity(0.03)
+            case .cloudy:
+                return Color(red: 0.82, green: 0.90, blue: 0.97).opacity(0.10)
+            case .overcast:
+                return Color(red: 0.72, green: 0.78, blue: 0.84).opacity(0.18)
+            case .fog:
+                return Color(red: 0.88, green: 0.86, blue: 0.76).opacity(0.34)
+            case .rain, .thunder:
+                return Color(red: 0.72, green: 0.82, blue: 0.92).opacity(0.16)
+            case .snow:
+                return Color(red: 0.90, green: 0.96, blue: 1.0).opacity(0.30)
+            case .night:
+                return Color(red: 0.72, green: 0.82, blue: 0.96).opacity(0.22)
+            }
+        }
+
+        /// 顶部白色罩强度：夜图/雨图更暗，需要更强罩层保证深色头部文字可读。
+        var topVeil: Double {
+            switch self {
+            case .night: return 0.42
+            case .rain, .thunder: return 0.34
+            case .overcast, .fog: return 0.26
+            case .cloudy, .snow: return 0.20
+            case .clearDay: return 0.12
+            }
+        }
+
     }
 
     // MARK: 各元素绘制
-
-    /// 太阳：右上光晕，半径与透明度缓慢呼吸。
-    private func drawSun(context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
-        let center = CGPoint(x: size.width * 0.82, y: size.height * 0.14)
-        let breath = 1 + 0.06 * sin(time * 0.5)
-        let glowRadius = min(size.width, size.height) * 0.42 * breath
-        let glowRect = CGRect(x: center.x - glowRadius, y: center.y - glowRadius,
-                              width: glowRadius * 2, height: glowRadius * 2)
-        context.fill(
-            Path(ellipseIn: glowRect),
-            with: .radialGradient(
-                Gradient(colors: [Color.yellow.opacity(0.55), Color.yellow.opacity(0)]),
-                center: center, startRadius: 0, endRadius: glowRadius
-            )
-        )
-        let coreRadius = 34 * breath
-        let coreRect = CGRect(x: center.x - coreRadius, y: center.y - coreRadius,
-                              width: coreRadius * 2, height: coreRadius * 2)
-        context.fill(Path(ellipseIn: coreRect),
-                     with: .color(Color(red: 1.0, green: 0.85, blue: 0.35).opacity(0.95)))
-    }
-
-    /// 月亮：右上弯月（两圆 even-odd 挖空）。
-    private func drawMoon(context: inout GraphicsContext, size: CGSize) {
-        let center = CGPoint(x: size.width * 0.82, y: size.height * 0.13)
-        let radius: CGFloat = 30
-        var path = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius,
-                                          width: radius * 2, height: radius * 2))
-        let cutCenter = CGPoint(x: center.x + radius * 0.55, y: center.y - radius * 0.35)
-        let cutRadius = radius * 0.88
-        path.addPath(Path(ellipseIn: CGRect(x: cutCenter.x - cutRadius,
-                                            y: cutCenter.y - cutRadius,
-                                            width: cutRadius * 2, height: cutRadius * 2)))
-        // 光晕
-        let glowRadius = radius * 2.6
-        context.fill(
-            Path(ellipseIn: CGRect(x: center.x - glowRadius, y: center.y - glowRadius,
-                                   width: glowRadius * 2, height: glowRadius * 2)),
-            with: .radialGradient(
-                Gradient(colors: [Color.white.opacity(0.28), Color.white.opacity(0)]),
-                center: center, startRadius: 0, endRadius: glowRadius
-            )
-        )
-        context.fill(path, with: .color(Color(red: 0.96, green: 0.94, blue: 0.85)),
-                     style: FillStyle(eoFill: true))
-    }
 
     /// 云层：两层视差——远层小而淡、飘得慢；近层大而稍实、飘得快一点。
     /// 每朵云由多个大小不一的云团叠加，径向渐变羽化边缘，不再是硬边椭圆。
@@ -279,34 +271,6 @@ struct AnimatedWeatherBackground: View {
         }
     }
 
-    /// 阴天：整片灰白云层铺满上部、缓慢流动，光线均匀、无阳光光晕。
-    private func drawOvercast(context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
-        // 大面积柔和云幕：多层宽椭圆径向渐变，横向慢移、互相叠压
-        for index in 0..<7 {
-            let seed = Particles.unit(index, salt: 71)
-            let w = size.width * (1.1 + seed * 0.7)
-            let h = size.height * (0.34 + Particles.unit(index, salt: 72) * 0.22)
-            let travel = size.width + w
-            let dir: Double = index % 2 == 0 ? 1 : -1
-            let x = wrap(seed * travel + dir * time * (4 + seed * 4), modulus: travel) - w / 2
-            let y = size.height * (0.02 + Double(index) * 0.085)
-            let center = CGPoint(x: x, y: y)
-            let tone = 0.78 + Particles.unit(index, salt: 73) * 0.16
-            let color = Color(red: tone * 0.96, green: tone * 0.99, blue: tone * 1.04)
-            context.fill(
-                Path(ellipseIn: CGRect(x: center.x - w / 2, y: center.y - h / 2,
-                                       width: w, height: h)),
-                with: .radialGradient(
-                    Gradient(colors: [color.opacity(0.50), color.opacity(0.28), color.opacity(0)]),
-                    center: center, startRadius: 0, endRadius: w / 2))
-        }
-        // 云团细节（灰白、低对比），比多云更密更慢
-        drawClouds(context: &context, size: size, time: time,
-                   count: 8, opacity: 0.5, speed: 4.5,
-                   body: Color(red: 0.88, green: 0.90, blue: 0.93),
-                   shadow: Color(red: 0.55, green: 0.60, blue: 0.68))
-    }
-
     /// 雾/雾霾：多层雾带横向漂移 + 底部浓雾，灰黄朦胧、远景被吞没。
     private func drawFog(context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
         // 远处 faint 云影，几乎被雾吞掉
@@ -377,7 +341,7 @@ struct AnimatedWeatherBackground: View {
                 path.addLine(to: CGPoint(x: x - length * 0.22, y: y + length))
             }
             context.stroke(path,
-                           with: .color(Color(red: 0.85, green: 0.92, blue: 1.0)
+                           with: .color(Color(red: 0.35, green: 0.55, blue: 0.75)
                                .opacity(layer.alpha)),
                            lineWidth: layer.width)
         }
@@ -398,23 +362,7 @@ struct AnimatedWeatherBackground: View {
             let rect = CGRect(x: x - radius, y: y - radius,
                               width: radius * 2, height: radius * 2)
             context.fill(Path(ellipseIn: rect),
-                         with: .color(Color.white.opacity(0.85)))
-        }
-    }
-
-    /// 星星：固定位置，透明度按各自相位闪烁。
-    private func drawStars(context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
-        let count = 90
-        for index in 0..<count {
-            let x = Particles.unit(index, salt: 41) * size.width
-            let y = Particles.unit(index, salt: 42) * size.height * 0.75
-            let radius = 0.8 + Particles.unit(index, salt: 43) * 1.4
-            let phase = Particles.unit(index, salt: 44) * 6.28
-            let twinkle = 0.35 + 0.65 * (0.5 + 0.5 * sin(time * 1.6 + phase))
-            let rect = CGRect(x: x - radius, y: y - radius,
-                              width: radius * 2, height: radius * 2)
-            context.fill(Path(ellipseIn: rect),
-                         with: .color(Color.white.opacity(twinkle)))
+                         with: .color(Color(red: 0.75, green: 0.86, blue: 0.97).opacity(0.95)))
         }
     }
 

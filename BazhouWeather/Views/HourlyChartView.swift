@@ -7,21 +7,14 @@ private struct PrecipitationPoint: Identifiable {
     var probability: Double
 }
 
-/// 逐小时温度曲线：可切换「三模型叠加 / 单线」，下方附降水概率柱状图。
+/// 逐小时温度曲线：只画最终采用的智能预报单线，下方附降水概率柱状图。
 struct HourlyChartView: View {
     var bundle: WeatherBundle
     @ObservedObject var viewModel: WeatherViewModel
-    @State private var showAllModels = true
 
     var body: some View {
         Card(title: "未来 24 小时", systemImage: "chart.xyaxis.line") {
-            Picker("显示方式", selection: $showAllModels) {
-                Text("三模型叠加").tag(true)
-                Text("单线").tag(false)
-            }
-            .pickerStyle(.segmented)
-
-            let points = viewModel.hourlyPoints(for: bundle, showAllModels: showAllModels)
+            let points = viewModel.hourlyPoints(for: bundle)
             if points.isEmpty {
                 Text("暂无逐小时数据").foregroundStyle(.secondary)
             } else {
@@ -30,14 +23,10 @@ struct HourlyChartView: View {
                         x: .value("时间", point.date),
                         y: .value("温度", point.temperature)
                     )
-                    .foregroundStyle(by: .value("数据源", point.series))
+                    .foregroundStyle(AppTheme.accent)
                     .interpolationMethod(.catmullRom)
-                    .lineStyle(StrokeStyle(lineWidth: 2))
+                    .lineStyle(StrokeStyle(lineWidth: 2.5))
                 }
-                .chartForegroundStyleScale(
-                    domain: legendDomain,
-                    range: legendColors
-                )
                 .chartXAxis {
                     AxisMarks(values: .stride(by: .hour, count: 3)) { _ in
                         AxisGridLine()
@@ -56,16 +45,6 @@ struct HourlyChartView: View {
                 }
                 .frame(height: 190)
 
-                // 图例
-                HStack(spacing: 14) {
-                    ForEach(Array(legendDomain.enumerated()), id: \.offset) { index, name in
-                        HStack(spacing: 4) {
-                            SourceDot(color: legendColors[index])
-                            Text(name).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                }
             }
 
             let precipitation = viewModel.hourlyPrecipitation(for: bundle)
@@ -78,8 +57,8 @@ struct HourlyChartView: View {
                         x: .value("时间", item.date),
                         y: .value("降水概率", item.probability)
                     )
-                    .foregroundStyle(Color.blue.opacity(0.65))
-                    .cornerRadius(2)
+                    .foregroundStyle(LinearGradient(colors: [Color(red: 0.35, green: 0.75, blue: 0.74), Color(red: 0.20, green: 0.52, blue: 0.82)], startPoint: .bottom, endPoint: .top))
+                    .cornerRadius(5)
                 }
                 .chartYScale(domain: 0...100)
                 .chartXAxis {
@@ -102,11 +81,4 @@ struct HourlyChartView: View {
         }
     }
 
-    private var legendDomain: [String] {
-        showAllModels ? WeatherModel.allCases.map(\.displayName) : ["综合基准"]
-    }
-
-    private var legendColors: [Color] {
-        showAllModels ? WeatherModel.allCases.map(\.color) : [.blue]
-    }
 }

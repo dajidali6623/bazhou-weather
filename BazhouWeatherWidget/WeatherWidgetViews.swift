@@ -101,7 +101,7 @@ struct SmallWidgetView: View {
     }
 }
 
-// MARK: - 桌面中尺寸：当前温度 + 多模型温差 + 未来几小时
+// MARK: - 桌面中尺寸：当前温度 + 预报一致性 + 未来几小时
 
 struct MediumWidgetView: View {
     var entry: WeatherWidgetEntry
@@ -124,10 +124,10 @@ struct MediumWidgetView: View {
                     Image(systemName: WeatherCodeInfo.symbol(entry.weatherCode, isDay: entry.isDay))
                         .font(.title2)
                         .symbolRenderingMode(.multicolor)
-                    if let spread = entry.modelHighSpread {
-                        // 多模型温差：差得越大，预报越不确定。
-                        Label("三模型温差 \(Format.spread(spread))",
-                              systemImage: "arrow.left.and.right")
+                    if let spread = entry.consensusSpread {
+                        // 只提示一致程度，不列数据源明细。
+                        Label(spread < 2 ? "预报意见接近" : (spread <= 4 ? "预报略有分歧" : "预报分歧较大"),
+                              systemImage: "sparkles")
                             .font(.caption2)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
@@ -180,15 +180,15 @@ struct MediumWidgetView: View {
 
 // MARK: - 逐小时降雨柱状图（未来 12 小时）
 
-/// 柱高按降水概率（%）缩放，柱顶标最大概率；标题标出降雨时段。
-/// 概率缺失时退而用降水量估算柱高（1mm ≈ 满格的 1/5，上限 100%）。
+/// 圆角渐变柱：柱高综合降水概率与降水量，青绿→蓝色按强度变色，
+/// 底部时间刻度 + 强度图例。数据是逐小时预报，不是分钟级雷达实况。
 struct RainChartView: View {
     var items: [WeatherWidgetEntry.RainItem]
 
-    private let maxBarHeight: CGFloat = 30
+    private let maxBarHeight: CGFloat = 28
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 Image(systemName: "cloud.rain.fill")
                     .font(.caption)
@@ -202,12 +202,14 @@ struct RainChartView: View {
                         .opacity(0.85)
                 }
             }
-            HStack(alignment: .bottom, spacing: 3) {
+            HStack(alignment: .bottom, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     VStack(spacing: 2) {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(item.isRainy ? Color.cyan : Color.white.opacity(0.30))
-                            .frame(height: barHeight(for: item))
+                        Capsule(style: .continuous)
+                            .fill(LinearGradient(
+                                colors: barColors(for: item),
+                                startPoint: .bottom, endPoint: .top))
+                            .frame(width: 10, height: barHeight(for: item))
                         // 每 3 小时标一个时刻，避免挤。
                         Text(index % 3 == 0 ? item.label : " ")
                             .font(.system(size: 9))
@@ -218,28 +220,58 @@ struct RainChartView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: maxBarHeight + 14, alignment: .bottom)
+            .frame(height: maxBarHeight + 13, alignment: .bottom)
+            HStack(spacing: 9) {
+                legendDot(color: Color(red: 0.55, green: 0.86, blue: 0.80), text: "微雨")
+                legendDot(color: Color(red: 0.40, green: 0.78, blue: 0.88), text: "小雨")
+                legendDot(color: Color(red: 0.45, green: 0.70, blue: 1.0), text: "中到大雨")
+                Spacer(minLength: 0)
+                Text("逐小时降水")
+                    .font(.system(size: 8))
+                    .opacity(0.75)
+            }
         }
     }
 
     private func barHeight(for item: WeatherWidgetEntry.RainItem) -> CGFloat {
-        let fraction: Double
-        if let probability = item.probability {
-            fraction = min(max(probability / 100, 0), 1)
-        } else if let precipitation = item.precipitation {
-            fraction = min(precipitation / 5, 1)
-        } else {
-            fraction = 0
+        let probabilityFraction = min(max((item.probability ?? 0) / 100, 0), 1)
+        let amountFraction = min(max((item.precipitation ?? 0) / 5, 0), 1)
+        let fraction = max(probabilityFraction, amountFraction)
+        // 最小 4pt，保证无雨小时也有个圆角底座。
+        return max(4, maxBarHeight * CGFloat(fraction))
+    }
+
+    /// 按强度变色，与主 App 降水卡一致：微雨青绿、小雨青蓝、中到大雨深蓝。
+    private func barColors(for item: WeatherWidgetEntry.RainItem) -> [Color] {
+        let amount = item.precipitation ?? 0
+        let probability = item.probability ?? 0
+        if amount >= 2.5 || probability >= 85 {
+            return [Color(red: 0.25, green: 0.55, blue: 0.98),
+                    Color(red: 0.50, green: 0.78, blue: 1.0)]
         }
-        // 最小 3pt，保证无雨小时也有个底座。
-        return max(3, maxBarHeight * CGFloat(fraction))
+        if amount >= 0.5 || probability >= 55 {
+            return [Color(red: 0.30, green: 0.72, blue: 0.90),
+                    Color(red: 0.55, green: 0.88, blue: 0.94)]
+        }
+        if item.isRainy {
+            return [Color(red: 0.40, green: 0.84, blue: 0.78),
+                    Color(red: 0.68, green: 0.94, blue: 0.86)]
+        }
+        return [Color.white.opacity(0.28), Color.white.opacity(0.42)]
+    }
+
+    private func legendDot(color: Color, text: String) -> some View {
+        HStack(spacing: 3) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(text).font(.system(size: 8)).opacity(0.85)
+        }
     }
 
     /// 降雨时段：第一个到最后一个明显降雨小时，如「14时–17时有雨」。
     private var rainPeriodText: String {
         let rainy = items.filter { $0.isRainy }
         guard let first = rainy.first, let last = rainy.last else {
-            return "未来 12 小时降雨"
+            return "未来 12 小时逐小时降水"
         }
         if first.label == last.label {
             return "\(first.label)有雨"

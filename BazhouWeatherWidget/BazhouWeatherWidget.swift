@@ -13,7 +13,7 @@ struct BazhouWeatherWidget: Widget {
             WeatherWidgetView(entry: entry)
         }
         .configurationDisplayName("巴州天气")
-        .description("当前温度、今日高低温、多模型温差与降雨概率。")
+        .description("当前温度、今日高低温、智能预报与降雨概率。")
         .supportedFamilies([
             .systemSmall,
             .systemMedium,

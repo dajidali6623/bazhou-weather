@@ -25,7 +25,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Text("国内官方/商业气象没有免 Key 的公开接口，所以这里预留输入框：填上你自己申请的 Key 后，多模型对比里会多出对应数据源参与对比。不填也不影响其他模型。Key 只存在本机钥匙串里，不会上传。")
+                    Text("国内官方/商业气象没有免 Key 的公开接口，所以这里预留输入框：填上你自己申请的 Key 后，该数据源会参与内部共识计算，帮助自动选择最终预报；界面不会逐个列出数据源。不填也不影响使用。Key 只存在本机钥匙串里，不会上传。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -68,7 +68,7 @@ struct SettingsView: View {
                 }
 
                 Section("关于") {
-                    LabeledContent("数据源", value: "Open-Meteo（ECMWF / GFS / ICON）")
+                    LabeledContent("预报方式", value: "多数据源共识合成")
                     LabeledContent("版本", value: "1.0")
                     Text("开源项目，MIT 协议。预报仅供参考，重要出行请以当地气象部门发布为准。")
                         .font(.footnote)
@@ -92,6 +92,6 @@ struct SettingsView: View {
     private func save() {
         KeychainStore.save(qweatherKey, for: .qweather)
         KeychainStore.save(caiyunKey, for: .caiyun)
-        savedMessage = "已保存，返回后会自动刷新对比数据。清空输入框再保存即可删除 Key。"
+        savedMessage = "已保存，返回后会自动刷新智能预报。清空输入框再保存即可删除 Key。"
     }
 }
