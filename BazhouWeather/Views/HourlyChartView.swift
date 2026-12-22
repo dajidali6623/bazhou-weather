@@ -44,51 +44,90 @@ struct HourlyChartView: View {
             if precipitation.contains(where: { $0.probability >= 10 }) {
                 Text("逐小时降水概率")
                     .font(.subheadline.weight(.semibold))
-                Chart {
+                precipitationChart(precipitation)
+            }
+        }
+    }
+
+    /// 逐小时降水概率柱：自绘等分列（不用 Chart annotation，避免数字与柱子错位）。
+    /// 每列数字与柱子同列居中，数字严格对齐对应柱顶；图高加大、柱子更醒目。
+    private func precipitationChart(_ precipitation: [PrecipitationPoint]) -> some View {
+        let barMaxHeight: CGFloat = 118
+        let plotHeight: CGFloat = 136 // 柱高 118 + 数字标注区 18
+        return HStack(alignment: .top, spacing: 4) {
+            VStack(spacing: 2) {
+                ZStack(alignment: .bottomLeading) {
+                    // 0 / 50 / 100% 网格线，与柱高同一刻度。
+                    ForEach([0.0, 50.0, 100.0], id: \.self) { value in
+                        Rectangle()
+                            .fill(AppTheme.secondaryInk.opacity(0.18))
+                            .frame(height: 1)
+                            .offset(y: -CGFloat(value) / 100 * barMaxHeight)
+                    }
+                    HStack(alignment: .bottom, spacing: 0) {
+                        ForEach(Array(precipitation.enumerated()), id: \.offset) { index, item in
+                            let barHeight = max(4, CGFloat(min(item.probability, 100)) / 100 * barMaxHeight)
+                            ZStack(alignment: .bottom) {
+                                // 淡色轨道衬底，柱子更醒目、列宽更清楚。
+                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                    .fill(AppTheme.accent.opacity(0.08))
+                                    .frame(width: 9, height: barMaxHeight)
+                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                    .fill(LinearGradient(
+                                        colors: [Color(red: 0.35, green: 0.75, blue: 0.74),
+                                                 Color(red: 0.20, green: 0.52, blue: 0.82)],
+                                        startPoint: .bottom, endPoint: .top))
+                                    .frame(width: 9, height: barHeight)
+                                // 每 3 小时标百分比：与柱子同列居中，紧贴柱顶上方。
+                                if index % 3 == 0 {
+                                    Text(Format.percent(item.probability))
+                                        .font(.system(size: 11, weight: .semibold)
+                                            .monospacedDigit())
+                                        .foregroundStyle(AppTheme.secondaryInk)
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                        .offset(y: -(barHeight + 3))
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: plotHeight)
+                        }
+                    }
+                }
+                .frame(height: plotHeight)
+                // 时间轴：与柱子同一等分列，每 6 小时标一个时刻居中对齐。
+                HStack(spacing: 0) {
                     ForEach(Array(precipitation.enumerated()), id: \.offset) { index, item in
-                        BarMark(
-                            x: .value("时间", item.date),
-                            y: .value("降水概率", item.probability)
-                        )
-                        .foregroundStyle(LinearGradient(
-                            colors: [Color(red: 0.35, green: 0.75, blue: 0.74),
-                                     Color(red: 0.20, green: 0.52, blue: 0.82)],
-                            startPoint: .bottom, endPoint: .top))
-                        .cornerRadius(5)
-                        // 每 3 小时在柱顶标百分比数字，24 根柱全标会挤。
-                        .annotation(position: .top,
-                                    alignment: index == 0 ? .leading : .center,
-                                    spacing: 2) {
-                            if index % 3 == 0 {
-                                Text(Format.percent(item.probability))
-                                    .font(.system(size: 10, weight: .medium)
-                                        .monospacedDigit())
+                        Group {
+                            if index % 6 == 0 {
+                                Text(APIDate.hourLabel(item.date,
+                                                       timeZone: bundle.timeZone))
+                                    .font(.caption2.weight(.medium))
                                     .foregroundStyle(AppTheme.secondaryInk)
+                                    .monospacedDigit()
                                     .lineLimit(1)
                                     .fixedSize()
+                                    .offset(x: index == 0 ? 8
+                                            : (index == precipitation.count - 1 ? -8 : 0))
+                            } else {
+                                Color.clear
                             }
                         }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 16)
                     }
                 }
-                // 域顶留到 118，给 100% 柱顶的数字标注留位置不被裁。
-                .chartYScale(domain: 0...118)
-                .chartXAxis {
-                    AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
-                        AxisValueLabel(format: .dateTime.hour())
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks(values: [0, 50, 100]) { value in
-                        AxisGridLine()
-                        AxisValueLabel {
-                            if let v = value.as(Double.self) {
-                                Text("\(Int(v))%")
-                            }
-                        }
-                    }
-                }
-                .frame(height: 92)
             }
+            // Y 轴刻度：与网格线同高对齐。
+            ZStack(alignment: .topTrailing) {
+                Text("100%").offset(y: 11)
+                Text("50%").offset(y: 70)
+                Text("0%").offset(y: 129)
+            }
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(AppTheme.secondaryInk)
+            .monospacedDigit()
+            .frame(width: 36, height: plotHeight, alignment: .topTrailing)
         }
     }
 
