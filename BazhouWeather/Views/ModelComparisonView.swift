@@ -6,7 +6,7 @@ struct SmartForecastView: View {
     var bundle: WeatherBundle
 
     var body: some View {
-        Card(title: "智能预报", systemImage: "sparkles") {
+        Card(title: "智能预报", systemImage: "sparkles", tint: .purple) {
             let daily = bundle.main.daily
             let low = daily?.temperatureMin?[safe: 0] ?? nil
             let high = daily?.temperatureMax?[safe: 0] ?? nil

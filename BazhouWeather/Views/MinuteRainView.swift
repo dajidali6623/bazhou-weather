@@ -9,7 +9,7 @@ struct MinuteRainView: View {
     private let maxBarHeight: CGFloat = 86
 
     var body: some View {
-        Card(title: "逐小时降水", systemImage: outlook.isSnow ? "cloud.snow.fill" : "cloud.rain.fill") {
+        Card(title: "逐小时降水", systemImage: outlook.isSnow ? "cloud.snow.fill" : "cloud.rain.fill", tint: .blue) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(outlook.summary)
                     .font(.subheadline.weight(.medium))

@@ -23,7 +23,7 @@ struct HourlyChartView: View {
         let precipitation = viewModel.hourlyPrecipitation(for: bundle)
             .map { PrecipitationPoint(date: $0.date, probability: $0.probability) }
         Card(title: "24 小时预报", systemImage: "clock",
-             trailing: summaryText(points, precipitation: precipitation)) {
+             trailing: summaryText(points, precipitation: precipitation), tint: .indigo) {
             if points.isEmpty {
                 Text("暂无逐小时数据").foregroundStyle(.secondary)
             } else {

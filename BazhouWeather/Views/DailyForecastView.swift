@@ -6,7 +6,7 @@ struct DailyForecastView: View {
     var bundle: WeatherBundle
 
     var body: some View {
-        Card(title: "7 日预报", systemImage: "calendar") {
+        Card(title: "7 日预报", systemImage: "calendar", tint: .indigo) {
             if let daily = bundle.main.daily {
                 let weekLow = (daily.temperatureMin ?? []).compactMap { $0 }.min() ?? 0
                 let weekHigh = (daily.temperatureMax ?? []).compactMap { $0 }.max() ?? 1
@@ -117,30 +117,35 @@ struct WeatherDetailsView: View {
             ?? viewModel.currentHourlyValue(hourly?.surfacePressure, for: bundle)
         let precipProbability = daily?.precipitationProbabilityMax?[safe: 0] ?? nil
 
-        Card(title: "今日详情", systemImage: "list.bullet.rectangle") {
+        Card(title: "今日详情", systemImage: "list.bullet.rectangle", tint: .teal) {
             LazyVGrid(columns: [GridItem(.flexible(), alignment: .top),
                                 GridItem(.flexible(), alignment: .top)],
                       alignment: .leading, spacing: 10) {
                 DetailCell(systemImage: "thermometer.medium", label: "体感",
                            value: Format.temp(current?.apparentTemperature),
-                           subValue: "实际 \(Format.temp(current?.temperature))")
+                           subValue: "实际 \(Format.temp(current?.temperature))",
+                           tint: .orange)
                 DetailCell(systemImage: "humidity.fill", label: "湿度",
-                           value: Format.percent(current?.humidity))
+                           value: Format.percent(current?.humidity), tint: .blue)
                 DetailCell(systemImage: "wind", label: "风速",
                            value: current?.windSpeed.map { "\(Int($0.rounded())) km/h" } ?? "—",
-                           subValue: "\(Format.windDirection(current?.windDirection)) \(Format.beaufortText(kmh: current?.windSpeed))")
+                           subValue: "\(Format.windDirection(current?.windDirection)) \(Format.beaufortText(kmh: current?.windSpeed))",
+                           tint: .teal)
                 DetailCell(systemImage: "cloud.rain.fill", label: "今日降水",
                            value: Format.percent(precipProbability),
-                           subValue: "降水概率")
+                           subValue: "降水概率", tint: .blue)
                 DetailCell(systemImage: "gauge.medium", label: "气压",
-                           value: pressure.map { "\(Int($0.rounded())) hPa" } ?? "—")
+                           value: pressure.map { "\(Int($0.rounded())) hPa" } ?? "—",
+                           tint: .purple)
                 DetailCell(systemImage: "eye.fill", label: "能见度",
-                           value: visibility.map { "\(Int(($0 / 1000).rounded())) km" } ?? "—")
+                           value: visibility.map { "\(Int(($0 / 1000).rounded())) km" } ?? "—",
+                           tint: .green)
                 DetailCell(systemImage: "cloud.fill", label: "云量",
-                           value: Format.percent(cloudCover))
+                           value: Format.percent(cloudCover), tint: .grayBlue)
                 DetailCell(systemImage: "sun.max.fill", label: "紫外线",
                            value: uv.map { "\(Int($0.rounded())) · \(Format.uvLevel($0))" } ?? "—",
-                           subValue: "今日最高 \(uvMax.map { "\(Int($0.rounded()))" } ?? "—")")
+                           subValue: "今日最高 \(uvMax.map { "\(Int($0.rounded()))" } ?? "—")",
+                           tint: .yellow)
             }
         }
     }
@@ -157,7 +162,7 @@ struct AirQualityView: View {
     var compact: Bool = false
 
     var body: some View {
-        Card(title: "空气质量", systemImage: "leaf.fill", fillsHeight: compact) {
+        Card(title: "空气质量", systemImage: "leaf.fill", fillsHeight: compact, tint: .green) {
             if let air = bundle.airQuality, air.usAQI != nil {
                 if compact {
                     compactContent(air)
@@ -305,7 +310,7 @@ struct WindCardView: View {
 
     var body: some View {
         let current = bundle.main.current
-        Card(title: "风", systemImage: "wind", fillsHeight: compact) {
+        Card(title: "风", systemImage: "wind", fillsHeight: compact, tint: .teal) {
             if compact {
                 compactContent(current: current)
             } else {
@@ -329,7 +334,7 @@ struct WindCardView: View {
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
-                    .glassCapsule()
+                    .glassCapsule(tint: .teal)
                     .lineLimit(1)
             }
             HStack(spacing: 4) {
@@ -384,7 +389,7 @@ struct WindCardView: View {
                             .font(.headline)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
-                            .glassCapsule()
+                            .glassCapsule(tint: .teal)
                     }
                     Text("\(Format.windDirection(current?.windDirection)) · 阵风 \(current?.windGusts.map { "\(Int($0.rounded())) km/h（\(Format.beaufortText(kmh: $0))）" } ?? "—")")
                         .font(.subheadline)
@@ -495,7 +500,7 @@ struct SunCardView: View {
         let isDaytime = sunrise != nil && sunset != nil && now >= sunrise! && now <= sunset!
 
         Card(title: "日出日落", systemImage: isDaytime ? "sunset.fill" : "sunrise.fill",
-             fillsHeight: compact) {
+             fillsHeight: compact, tint: .orange) {
             if let sunrise, let sunset, sunset > sunrise {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -545,7 +550,7 @@ struct LifeIndexView: View {
     var compact: Bool = false
 
     var body: some View {
-        Card(title: "生活指数", systemImage: "heart", fillsHeight: compact) {
+        Card(title: "生活指数", systemImage: "heart", fillsHeight: compact, tint: .pink) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(comfortWord)
                     .font(.system(size: 38, weight: .semibold, design: .rounded))
