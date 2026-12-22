@@ -1,0 +1,173 @@
+import SwiftUI
+
+/// 首页可自定义的卡片种类。当前天气头部不算卡片，不在此列、不可删。
+enum HomeCard: String, CaseIterable, Codable, Identifiable {
+    case modelComparison
+    case minuteRain
+    case hourly
+    case daily
+    case airQuality
+    case wind
+    case sun
+    case details
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .modelComparison: return "多模型对比"
+        case .minuteRain: return "分钟降雨"
+        case .hourly: return "逐小时预报"
+        case .daily: return "7 天预报"
+        case .airQuality: return "空气质量"
+        case .wind: return "风"
+        case .sun: return "日出日落"
+        case .details: return "天气详情"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .modelComparison: return "ECMWF / GFS / ICON 等各家预报对照"
+        case .minuteRain: return "下一小时降雨（有数据时才显示）"
+        case .hourly: return "逐小时温度曲线与降水概率"
+        case .daily: return "未来 7 天温度区间"
+        case .airQuality: return "AQI 与 PM2.5 等污染物"
+        case .wind: return "风速、风向与阵风"
+        case .sun: return "日出、日落与白昼时长"
+        case .details: return "体感、湿度、气压、能见度、UV 等"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .modelComparison: return "arrow.triangle.branch"
+        case .minuteRain: return "cloud.rain"
+        case .hourly: return "chart.xyaxis.line"
+        case .daily: return "calendar"
+        case .airQuality: return "aqi.medium"
+        case .wind: return "wind"
+        case .sun: return "sunrise"
+        case .details: return "square.grid.2x2"
+        }
+    }
+}
+
+/// 单张卡片的配置：种类 + 是否显示。数组顺序即首页顺序。
+struct HomeCardConfig: Codable, Identifiable, Equatable {
+    var card: HomeCard
+    var isVisible: Bool
+
+    var id: String { card.id }
+}
+
+/// 首页卡片配置存储：顺序与可见性持久化到 UserDefaults。
+final class HomeCardStore: ObservableObject {
+    @Published private(set) var configs: [HomeCardConfig]
+
+    private static let defaultsKey = "homeCards.v1"
+
+    static var defaultConfigs: [HomeCardConfig] {
+        HomeCard.allCases.map { HomeCardConfig(card: $0, isVisible: true) }
+    }
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
+           let saved = try? JSONDecoder().decode([HomeCardConfig].self, from: data),
+           !saved.isEmpty {
+            // 合并：已保存的按原顺序保留，新增卡片种类自动补到末尾并默认显示，
+            // 这样以后加新卡片老用户也能看到。
+            var merged = saved
+            for card in HomeCard.allCases where !merged.contains(where: { $0.card == card }) {
+                merged.append(HomeCardConfig(card: card, isVisible: true))
+            }
+            configs = merged
+        } else {
+            configs = Self.defaultConfigs
+        }
+    }
+
+    /// 首页实际渲染的卡片（按顺序、只含显示的）。
+    var visibleCards: [HomeCard] {
+        configs.filter(\.isVisible).map(\.card)
+    }
+
+    func setVisible(_ visible: Bool, for card: HomeCard) {
+        guard let index = configs.firstIndex(where: { $0.card == card }) else { return }
+        configs[index].isVisible = visible
+        save()
+    }
+
+    func move(fromOffsets: IndexSet, toOffset: Int) {
+        configs.move(fromOffsets: fromOffsets, toOffset: toOffset)
+        save()
+    }
+
+    func resetToDefault() {
+        configs = Self.defaultConfigs
+        save()
+    }
+
+    private func save() {
+        if let data = try? JSONEncoder().encode(configs) {
+            UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+        }
+    }
+}
+
+/// 首页卡片自定义页：开关显示/隐藏 + 拖动排序 + 恢复默认。
+struct HomeCardSettingsView: View {
+    @ObservedObject var store: HomeCardStore
+    @State private var showResetConfirm = false
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(store.configs) { config in
+                    HStack(spacing: 12) {
+                        Image(systemName: config.card.systemImage)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(config.card.title)
+                            Text(config.card.subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { config.isVisible },
+                            set: { store.setVisible($0, for: config.card) }
+                        ))
+                        .labelsHidden()
+                    }
+                    .opacity(config.isVisible ? 1 : 0.45)
+                }
+                .onMove { store.move(fromOffsets: $0, toOffset: $1) }
+            } header: {
+                Text("首页卡片")
+            } footer: {
+                Text("打开开关显示、关掉隐藏；点右上角「编辑」后拖动右侧把手可调整顺序。当前天气头部固定显示，不可删除。分钟降雨卡片只在有降雨数据时出现。也可以在首页长按任意卡片直接隐藏。")
+            }
+
+            Section {
+                Button("恢复默认", role: .destructive) {
+                    showResetConfirm = true
+                }
+            }
+        }
+        .navigationTitle("自定义首页卡片")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                EditButton()
+            }
+        }
+        .confirmationDialog("恢复默认卡片顺序与显示？",
+                            isPresented: $showResetConfirm,
+                            titleVisibility: .visible) {
+            Button("恢复默认", role: .destructive) { store.resetToDefault() }
+            Button("取消", role: .cancel) {}
+        }
+    }
+}

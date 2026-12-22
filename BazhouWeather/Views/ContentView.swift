@@ -3,6 +3,7 @@ import SwiftUI
 /// 主界面：当前天气 → 多模型对比 → 分钟降雨 → 逐小时 → 7 天 → 详情。
 struct ContentView: View {
     @StateObject private var viewModel = WeatherViewModel()
+    @StateObject private var cardStore = HomeCardStore()
     @State private var showCitySearch = false
     @State private var showSettings = false
     @State private var appeared = false
@@ -57,7 +58,7 @@ struct ContentView: View {
                 // 设置里改了 Key / Host 后自动刷新对比数据
                 Task { await viewModel.refresh() }
             }) {
-                SettingsView()
+                SettingsView(cardStore: cardStore)
             }
             .task { await viewModel.start() }
         }
@@ -72,28 +73,26 @@ struct ContentView: View {
                 }
                 currentCard(bundle)
                     .cardEntrance(0, appeared: appeared)
-                ModelComparisonView(
-                    comparisons: viewModel.dayComparisons(for: bundle),
-                    timeZone: bundle.timeZone,
-                    onOpenSettings: { showSettings = true }
-                )
-                .cardEntrance(1, appeared: appeared)
-                if let minuteRain = bundle.minuteRain {
-                    MinuteRainView(summary: minuteRain, timeZone: bundle.timeZone)
-                        .cardEntrance(2, appeared: appeared)
+                // 首页卡片按用户自定义配置（顺序 + 显示/隐藏）渲染；
+                // 长按任意卡片可直接隐藏或打开自定义设置。
+                ForEach(Array(cardStore.visibleCards
+                    .filter { $0 != .minuteRain || bundle.minuteRain != nil }
+                    .enumerated()), id: \.element) { index, card in
+                    cardView(card, bundle: bundle)
+                        .cardEntrance(index + 1, appeared: appeared)
+                        .contextMenu {
+                            Button {
+                                withAnimation { cardStore.setVisible(false, for: card) }
+                            } label: {
+                                Label("隐藏「\(card.title)」", systemImage: "eye.slash")
+                            }
+                            Button {
+                                showSettings = true
+                            } label: {
+                                Label("自定义首页卡片", systemImage: "slider.horizontal.3")
+                            }
+                        }
                 }
-                HourlyChartView(bundle: bundle, viewModel: viewModel)
-                    .cardEntrance(3, appeared: appeared)
-                DailyForecastView(bundle: bundle)
-                    .cardEntrance(4, appeared: appeared)
-                AirQualityView(bundle: bundle)
-                    .cardEntrance(5, appeared: appeared)
-                WindCardView(bundle: bundle)
-                    .cardEntrance(6, appeared: appeared)
-                SunCardView(bundle: bundle)
-                    .cardEntrance(7, appeared: appeared)
-                WeatherDetailsView(bundle: bundle, viewModel: viewModel)
-                    .cardEntrance(8, appeared: appeared)
                 footer(bundle)
             }
             .padding(.horizontal, 16)
@@ -104,6 +103,35 @@ struct ContentView: View {
         // 渐变背景上统一白色文字（苹果天气风格）；设置/搜索页仍跟随系统深浅色。
         .environment(\.colorScheme, .dark)
         .onAppear { appeared = true }
+    }
+
+    /// 按卡片种类渲染对应卡片。分钟降雨无数据时不占位。
+    @ViewBuilder
+    private func cardView(_ card: HomeCard, bundle: WeatherBundle) -> some View {
+        switch card {
+        case .modelComparison:
+            ModelComparisonView(
+                comparisons: viewModel.dayComparisons(for: bundle),
+                timeZone: bundle.timeZone,
+                onOpenSettings: { showSettings = true }
+            )
+        case .minuteRain:
+            if let minuteRain = bundle.minuteRain {
+                MinuteRainView(summary: minuteRain, timeZone: bundle.timeZone)
+            }
+        case .hourly:
+            HourlyChartView(bundle: bundle, viewModel: viewModel)
+        case .daily:
+            DailyForecastView(bundle: bundle)
+        case .airQuality:
+            AirQualityView(bundle: bundle)
+        case .wind:
+            WindCardView(bundle: bundle)
+        case .sun:
+            SunCardView(bundle: bundle)
+        case .details:
+            WeatherDetailsView(bundle: bundle, viewModel: viewModel)
+        }
     }
 
     private func noticeBanner(_ notice: String) -> some View {

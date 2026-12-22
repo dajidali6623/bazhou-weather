@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// 设置页：国内数据源 API Key（用户自填，存 Keychain，代码不内置任何 Key）。
+/// 设置页：首页卡片自定义 + 国内数据源 API Key（用户自填，存 Keychain，代码不内置任何 Key）。
 struct SettingsView: View {
+    @ObservedObject var cardStore: HomeCardStore
     @Environment(\.dismiss) private var dismiss
 
     @State private var qweatherKey = ""
@@ -12,6 +13,17 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("首页卡片") {
+                    NavigationLink {
+                        HomeCardSettingsView(store: cardStore)
+                    } label: {
+                        Label("自定义首页卡片", systemImage: "slider.horizontal.3")
+                    }
+                    Text("自由添加、删除（显示/隐藏）首页卡片，并拖动排序。也可以在首页长按卡片直接隐藏。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section {
                     Text("国内官方/商业气象没有免 Key 的公开接口，所以这里预留输入框：填上你自己申请的 Key 后，多模型对比里会多出对应数据源参与对比。不填也不影响其他模型。Key 只存在本机钥匙串里，不会上传。")
                         .font(.footnote)
