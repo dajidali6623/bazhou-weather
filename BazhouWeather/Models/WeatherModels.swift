@@ -260,7 +260,7 @@ struct AirQualityCurrent: Decodable {
     }
 }
 
-/// 未来 12 小时降水提示（Open-Meteo 逐小时降水概率/降水量）。
+/// 未来 24 小时降雨/降雪预报（Open-Meteo 逐小时降水概率/降水量）。
 struct RainOutlook {
     struct Hour: Identifiable {
         var id: Date { date }
@@ -301,6 +301,16 @@ struct RainOutlook {
     }
     /// 「降雨」或「降雪」，供各处文案统一使用。
     var kindText: String { isSnow ? "降雪" : "降雨" }
+    /// 未来 24 小时累计降水量（mm），天迹式卡片标题右侧「累计 X mm」。
+    var totalAmount: Double { hours.map(\.amount).reduce(0, +) }
+    /// 有降水迹象的小时（量>0、降水代码或概率≥30%），
+    /// 毛毛雨量不足 0.1mm 也算，不能当没下。
+    var wetHours: [Hour] {
+        hours.filter {
+            $0.amount > 0 || $0.probability >= 30
+                || WeatherSceneResolver.isPrecipitation($0.weatherCode)
+        }
+    }
 }
 
 /// 彩云分钟级降水（未来 2 小时）：每 5 分钟一档的降水强度（mm/h），

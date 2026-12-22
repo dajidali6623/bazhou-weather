@@ -131,10 +131,16 @@ struct ContentView: View {
                 // 首页卡片按用户自定义配置（顺序 + 显示/隐藏）渲染；
                 // 长按任意卡片可直接隐藏或打开自定义设置。
                 // 配对组（日出日落+生活指数、空气质量+风）相邻时并排半宽双卡；其余逐张渲染。
-                let visible = cardStore.visibleCards
+                // 降水预报卡只在有雨/雪时出现；出现时置顶到最上面
+                // （智能预报之前），无降水不显示也不置顶。
+                // 用户在自定义里隐藏了它则不出现、不置顶。
+                let filtered = cardStore.visibleCards
                     .filter { $0 != .minuteRain
                         || bundle.minutePrecipitation?.hasPrecipitation == true
                         || viewModel.rainOutlook(for: bundle)?.expectsRain == true }
+                let visible = filtered.contains(.minuteRain)
+                    ? [.minuteRain] + filtered.filter { $0 != .minuteRain }
+                    : filtered
                 ForEach(Array(visible.enumerated()), id: \.element) { index, card in
                     if isPairSecond(card, in: visible, at: index) {
                         EmptyView()
@@ -200,8 +206,8 @@ struct ContentView: View {
             // 静态卡栅格化成纹理：滚动时整卡平移，不逐层重绘阴影/渐变。
             SmartForecastView(bundle: bundle).drawingGroup()
         case .minuteRain:
-            // 彩云分钟级有降水，或逐小时提示有雨时显示；
-            // 有 minutely 数据时卡内升级为分钟级降水图。
+            // 彩云分钟级有降水，或逐小时预报有雨时显示；
+            // 卡内为天迹式降雨/降雪预报，彩云分钟图附在下半部分。
             if bundle.minutePrecipitation?.hasPrecipitation == true
                 || viewModel.rainOutlook(for: bundle)?.expectsRain == true {
                 MinuteRainView(outlook: viewModel.rainOutlook(for: bundle),
@@ -446,7 +452,7 @@ struct ContentView: View {
                 if rain.isCurrentlyPrecipitating {
                     return "未来 24 小时以\(currentCategory)为主"
                 }
-                return "未来 12 小时留意\(rain.kindText)，其余时间\(currentCategory)"
+                return "未来 24 小时留意\(rain.kindText)，其余时间\(currentCategory)"
             }
             return "未来 24 小时以\(currentCategory)为主，基本无雨雪"
         }
@@ -489,7 +495,7 @@ struct ContentView: View {
         if let rain = viewModel.rainOutlook(for: bundle), rain.expectsRain {
             parts.append(rain.isCurrentlyPrecipitating
                          ? "当前有\(rain.kindText)"
-                         : "未来 12 小时留意\(rain.kindText)")
+                         : "未来 24 小时留意\(rain.kindText)")
         } else if let probability = bundle.main.daily?.precipitationProbabilityMax?[safe: 0] ?? nil,
                   probability < 20 {
             parts.append("今天基本不下雨")

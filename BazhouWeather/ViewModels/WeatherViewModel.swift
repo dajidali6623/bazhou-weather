@@ -251,7 +251,7 @@ final class WeatherViewModel: ObservableObject {
     }
 
 
-    /// 未来 12 小时降雨提示（Open-Meteo 逐小时降水）；无明显降雨时界面隐藏卡片。
+    /// 未来 24 小时降雨/降雪预报（Open-Meteo 逐小时降水）；无明显降雨时界面隐藏卡片。
     func rainOutlook(for bundle: WeatherBundle) -> RainOutlook? {
         _ = derivedCacheValid(for: bundle)
         return rainOutlookComputed ? cachedRainOutlook : nil
@@ -261,7 +261,7 @@ final class WeatherViewModel: ObservableObject {
         guard let hourly = bundle.main.hourly,
               let currentTime = bundle.main.current?.time else { return nil }
         let startIndex = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
-        let hours: [RainOutlook.Hour] = (0..<12).compactMap { offset -> RainOutlook.Hour? in
+        let hours: [RainOutlook.Hour] = (0..<24).compactMap { offset -> RainOutlook.Hour? in
             let index = startIndex + offset
             guard let timeKey = hourly.time[safe: index],
                   let date = APIDate.parse(timeKey, timeZone: bundle.timeZone)
@@ -297,7 +297,7 @@ final class WeatherViewModel: ObservableObject {
         let summary: String
         if currentlyWet {
             let maxProbability = hours.map(\.probability).max() ?? 0
-            summary = "当前有\(kind)，未来 12 小时最高概率 \(Format.percent(maxProbability))。"
+            summary = "当前有\(kind)，未来 24 小时最高概率 \(Format.percent(maxProbability))。"
         } else if let first = wet.first {
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "zh_CN")
@@ -306,7 +306,7 @@ final class WeatherViewModel: ObservableObject {
             let maxProbability = hours.map(\.probability).max() ?? 0
             summary = "预计 \(formatter.string(from: first.date))前后开始\(kind)，最高概率 \(Format.percent(maxProbability))。"
         } else {
-            summary = "未来 12 小时预计无明显降雨。"
+            summary = "未来 24 小时预计无明显降雨。"
         }
         return RainOutlook(hours: hours, summary: summary,
                            currentWeatherCode: currentCode,

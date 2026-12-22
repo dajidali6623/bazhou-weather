@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// 降水卡片：配了彩云 Token 且拿到 minutely 数据时升级为分钟级降水卡
-/// （每 5 分钟一根圆头柱、峰值胶囊、持续/开始分钟文案、强度图例）；
-/// 未配置彩云时保持逐小时一句话提示，逐小时降水概率柱统一在
-/// 24 小时预报卡里，避免同一页两张口径不同的降水图。
+/// 降雨/降雪预报卡（参考天迹）：标题「降雪预报」+ 右侧「累计 6.7 mm」，
+/// 一句话「19时起有雪 · 2时最强 · 10时前停」，下方逐小时降水量柱。
+/// 逐小时降水量柱只画这一处，24 小时预报卡只留温度曲线，避免重复。
+/// 配了彩云 Token 且拿到 minutely 数据时，分钟级降水图附在卡内下半部分。
 struct MinuteRainView: View {
     var outlook: RainOutlook?
     var minutely: MinutePrecipitation?
@@ -11,82 +11,264 @@ struct MinuteRainView: View {
 
     private var isSnow: Bool { outlook?.isSnow ?? false }
     private var kind: String { isSnow ? "降雪" : "降雨" }
+    /// 「雪」/「雨」单字，拼「19时起有雪」用。
+    private var noun: String { isSnow ? "雪" : "雨" }
+
+    /// 彩云分钟图是否值得附上：有降水才附；
+    /// 正在下毛毛雨但分钟量低于门槛时分钟图会说「无明显降雨」，
+    /// 与当前状况矛盾，这时只显示逐小时预报部分。
+    private var showsMinutely: Bool {
+        guard let minutely, minutely.hasPrecipitation else { return false }
+        return !(outlook?.isCurrentlyPrecipitating == true
+                 && !minutely.hasPrecipitation)
+    }
 
     var body: some View {
-        // 正在下毛毛雨但彩云分钟量低于门槛时，分钟卡会说「无明显降雨」，
-        // 与当前状况矛盾；这时改显示逐小时提示（当前有降雨）。
-        if let minutely,
-           !(outlook?.isCurrentlyPrecipitating == true && !minutely.hasPrecipitation) {
-            minuteCard(minutely)
-        } else if let outlook {
-            hourlyCard(outlook)
+        if let outlook {
+            forecastCard(outlook)
+        } else if let minutely, showsMinutely {
+            // 无逐小时数据时退回纯分钟级卡。
+            Card(title: "分钟级降水",
+                 systemImage: isSnow ? "cloud.snow.fill" : "cloud.rain.fill",
+                 tint: .blue) {
+                minuteSection(minutely)
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 
-    // MARK: 分钟级降水（彩云）
+    // MARK: 降雨/降雪预报（天迹式）
 
-    private func minuteCard(_ data: MinutePrecipitation) -> some View {
-        Card(title: "分钟级降水",
-             systemImage: isSnow ? "cloud.snow.fill" : "cloud.rain.fill",
+    private func forecastCard(_ outlook: RainOutlook) -> some View {
+        Card(title: "\(kind)预报",
+             systemImage: isSnow ? "snowflake" : "cloud.rain.fill",
+             trailing: cumulativeText(outlook),
              tint: .blue) {
-            // 持续/开始分钟文案（蓝色副标题，参考图样式）
-            Text(data.headline(kind: kind))
+            Text(headline(outlook))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppTheme.accent)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("每 5 分钟雷达预报")
-                    .font(.caption)
-                    .foregroundStyle(AppTheme.secondaryInk)
-                Spacer(minLength: 0)
-                if data.peak > 0 {
-                    Text("峰值 \(peakText(data.peak)) mm/h")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.accent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .glassCapsule()
-                        .fixedSize()
-                }
-            }
+            hourlyBars(outlook)
 
-            bars(data)
-
-            // 时间轴：现在 / +30 / +60 / +90 / +120 分，与 24 档柱对齐
-            HStack(spacing: 0) {
-                axisLabel("现在", alignment: .leading)
-                axisLabel("+30 分")
-                axisLabel("+60 分")
-                axisLabel("+90 分")
-                axisLabel("+120 分", alignment: .trailing)
-            }
-
-            HStack(spacing: 14) {
-                legend(color: Self.lightColor, text: isSnow ? "微雪" : "微雨")
-                legend(color: Self.midColor, text: isSnow ? "小雪" : "小雨")
-                legend(color: Self.heavyColor, text: isSnow ? "中到大雪" : "中到大雨")
-                Spacer(minLength: 0)
-                if let percent = data.maxProbabilityPercent {
-                    Text("最高概率 \(Format.percent(percent))")
-                        .font(.caption2)
-                        .foregroundStyle(AppTheme.tertiaryInk)
-                }
-            }
-
-            if let description = data.description {
-                Text(description)
-                    .font(.caption2)
-                    .foregroundStyle(AppTheme.tertiaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let minutely, showsMinutely {
+                Divider().overlay(AppTheme.hairline)
+                minuteSection(minutely)
             }
         }
         .accessibilityElement(children: .combine)
     }
 
+    /// 标题右侧累计量，如「累计 6.7 mm」；微量不写成 0mm。
+    private func cumulativeText(_ outlook: RainOutlook) -> String {
+        let total = outlook.totalAmount
+        if total <= 0 { return "累计微量" }
+        if total < 0.1 { return "累计 <0.1 mm" }
+        return "累计 \(String(format: "%.1f", total)) mm"
+    }
+
+    /// 一句话：开始 · 最强 · 停止，如「19时起有雪 · 2时最强 · 10时前停」。
+    private func headline(_ outlook: RainOutlook) -> String {
+        let wet = outlook.wetHours
+        guard let first = wet.first, let last = wet.last else {
+            return "未来 24 小时预计无明显\(kind)"
+        }
+        var parts: [String] = []
+        if outlook.isCurrentlyPrecipitating {
+            parts.append("正在\(kind)")
+        } else {
+            parts.append("\(hourText(first.date))起有\(noun)")
+        }
+        // 最强小时：降水量最大者；量全为微量时看概率。
+        let strongest = wet.max {
+            ($0.amount, $0.probability) < ($1.amount, $1.probability)
+        }
+        if let strongest, strongest.date != first.date || wet.count > 1 {
+            parts.append("\(hourText(strongest.date))最强")
+        }
+        if let lastIndex = outlook.hours.firstIndex(where: { $0.date == last.date }),
+           lastIndex + 1 < outlook.hours.count {
+            parts.append("\(hourText(outlook.hours[lastIndex + 1].date))前停")
+        } else {
+            parts.append("24 小时后仍有\(noun)")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func hourText(_ date: Date) -> String {
+        var calendar = Calendar.current
+        calendar.timeZone = timeZone
+        return "\(calendar.component(.hour, from: date))时"
+    }
+
+    /// 逐小时降水量柱：自绘等分列（不用 Chart annotation，避免数字与柱子错位）。
+    /// 柱高=降水量 mm（按峰值取整档刻度），每 3 小时柱顶标 mm，
+    /// 时间轴每 6 小时一个时刻（现在/22时/4时/10时），与柱子同一等分列。
+    private func hourlyBars(_ outlook: RainOutlook) -> some View {
+        let hours = outlook.hours
+        let ceiling = Format.precipitationCeiling(
+            maxAmount: hours.map(\.amount).max() ?? 0)
+        let barMaxHeight: CGFloat = 104
+        let plotHeight: CGFloat = 122 // 柱高 104 + 数字标注区 18
+        return HStack(alignment: .top, spacing: 4) {
+            VStack(spacing: 2) {
+                ZStack(alignment: .bottomLeading) {
+                    // 0 / 半档 / 满档 mm 网格线，与柱高同一刻度。
+                    ForEach([0.0, ceiling / 2, ceiling], id: \.self) { value in
+                        Rectangle()
+                            .fill(AppTheme.secondaryInk.opacity(0.18))
+                            .frame(height: 1)
+                            .offset(y: -CGFloat(value / ceiling) * barMaxHeight)
+                    }
+                    HStack(alignment: .bottom, spacing: 0) {
+                        ForEach(Array(hours.enumerated()), id: \.offset) { index, hour in
+                            let wet = isWet(hour, index: index, outlook: outlook)
+                            let barHeight = wet
+                                ? max(8, CGFloat(hour.amount / ceiling) * barMaxHeight)
+                                : 2
+                            ZStack(alignment: .bottom) {
+                                // 淡色轨道衬底，柱子更醒目、列宽更清楚。
+                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                    .fill(AppTheme.accent.opacity(0.08))
+                                    .frame(width: 9, height: barMaxHeight)
+                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                    .fill(LinearGradient(
+                                        colors: [Color(red: 0.45, green: 0.78, blue: 0.86),
+                                                 Color(red: 0.20, green: 0.52, blue: 0.82)],
+                                        startPoint: .bottom, endPoint: .top))
+                                    .frame(width: 9, height: barHeight)
+                                // 每 3 小时标降水量 mm：与柱子同列居中，紧贴柱顶上方。
+                                if index % 3 == 0, wet {
+                                    Text(amountLabel(hour))
+                                        .font(.system(size: 11, weight: .semibold)
+                                            .monospacedDigit())
+                                        .foregroundStyle(AppTheme.secondaryInk)
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                        .offset(y: -(barHeight + 3))
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: plotHeight)
+                        }
+                    }
+                }
+                .frame(height: plotHeight)
+                // 时间轴：与柱子同一等分列，每 6 小时标一个时刻居中对齐。
+                HStack(spacing: 0) {
+                    ForEach(Array(hours.enumerated()), id: \.offset) { index, hour in
+                        Group {
+                            if index % 6 == 0 {
+                                Text(index == 0 ? "现在" : hourText(hour.date))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(AppTheme.secondaryInk)
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                    .offset(x: index == 0 ? 8
+                                            : (index == hours.count - 1 ? -8 : 0))
+                            } else {
+                                Color.clear
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 16)
+                    }
+                }
+            }
+            // Y 轴刻度：与网格线同高对齐（满档/半档/0）。
+            ZStack(alignment: .topTrailing) {
+                Text(axisText(ceiling)).offset(y: 11)
+                Text(axisText(ceiling / 2)).offset(y: 63)
+                Text("0").offset(y: 115)
+            }
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(AppTheme.secondaryInk)
+            .monospacedDigit()
+            .frame(width: 34, height: plotHeight, alignment: .topTrailing)
+        }
+    }
+
+    private func isWet(_ hour: RainOutlook.Hour, index: Int,
+                       outlook: RainOutlook) -> Bool {
+        hour.amount > 0 || hour.probability >= 30
+            || WeatherSceneResolver.isPrecipitation(hour.weatherCode)
+            || (index == 0 && outlook.isCurrentlyPrecipitating)
+    }
+
+    /// 柱顶数字：微量也标清（0.03mm），
+    /// 降水代码但量为 0 时标「<0.1mm」，不写成 0mm 误导。
+    private func amountLabel(_ hour: RainOutlook.Hour) -> String {
+        if hour.amount <= 0 { return "<0.1mm" }
+        return Format.mm(hour.amount)
+    }
+
+    /// Y 轴刻度数字（单位 mm 在标题累计里已标明，轴上只留数字更干净）。
+    private func axisText(_ value: Double) -> String {
+        value == value.rounded()
+            ? "\(Int(value))"
+            : String(format: "%.1f", value)
+    }
+
+    // MARK: 分钟级降水（彩云，附在卡内下半部分）
+
+    @ViewBuilder
+    private func minuteSection(_ data: MinutePrecipitation) -> some View {
+        Text("分钟级降水 · \(data.headline(kind: kind))")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(AppTheme.accent)
+            .fixedSize(horizontal: false, vertical: true)
+
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("每 5 分钟雷达预报")
+                .font(.caption)
+                .foregroundStyle(AppTheme.secondaryInk)
+            Spacer(minLength: 0)
+            if data.peak > 0 {
+                Text("峰值 \(peakText(data.peak)) mm/h")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppTheme.accent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .glassCapsule()
+                    .fixedSize()
+            }
+        }
+
+        minuteBars(data)
+
+        // 时间轴：现在 / +30 / +60 / +90 / +120 分，与 24 档柱对齐
+        HStack(spacing: 0) {
+            axisLabel("现在", alignment: .leading)
+            axisLabel("+30 分")
+            axisLabel("+60 分")
+            axisLabel("+90 分")
+            axisLabel("+120 分", alignment: .trailing)
+        }
+
+        HStack(spacing: 14) {
+            legend(color: Self.lightColor, text: isSnow ? "微雪" : "微雨")
+            legend(color: Self.midColor, text: isSnow ? "小雪" : "小雨")
+            legend(color: Self.heavyColor, text: isSnow ? "中到大雪" : "中到大雨")
+            Spacer(minLength: 0)
+            if let percent = data.maxProbabilityPercent {
+                Text("最高概率 \(Format.percent(percent))")
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.tertiaryInk)
+            }
+        }
+
+        if let description = data.description {
+            Text(description)
+                .font(.caption2)
+                .foregroundStyle(AppTheme.tertiaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     /// 24 根圆头柱：柱高按强度开方缩放（小雨也看得见），按强度染色；
     /// 无降水档留一根极淡的矮柱占位，时间轴不断。
-    private func bars(_ data: MinutePrecipitation) -> some View {
+    private func minuteBars(_ data: MinutePrecipitation) -> some View {
         let scale = max(data.peak, 2.5)
         return HStack(alignment: .bottom, spacing: 4) {
             ForEach(Array(data.buckets.enumerated()), id: \.offset) { _, value in
@@ -140,40 +322,5 @@ struct MinuteRainView: View {
                 .font(.caption2)
                 .foregroundStyle(AppTheme.secondaryInk)
         }
-    }
-
-    // MARK: 逐小时提示（未配置彩云时）
-
-    private func hourlyCard(_ outlook: RainOutlook) -> some View {
-        Card(title: "降水提示", systemImage: outlook.isSnow ? "cloud.snow.fill" : "cloud.rain.fill", tint: .blue) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(outlook.summary)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(AppTheme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                if let peak = outlook.hours.map(\.amount).max(), peak > 0 {
-                    Text("单小时峰值 \(Format.mm(peak))")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.accent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .glassCapsule()
-                        .fixedSize()
-                } else if outlook.expectsRain {
-                    Text("微量降水")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.accent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .glassCapsule()
-                        .fixedSize()
-                }
-            }
-            Text("逐小时降水量见 24 小时预报")
-                .font(.caption2)
-                .foregroundStyle(AppTheme.tertiaryInk)
-        }
-        .accessibilityElement(children: .combine)
     }
 }

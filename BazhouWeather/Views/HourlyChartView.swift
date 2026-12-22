@@ -1,26 +1,8 @@
 import Charts
 import SwiftUI
 
-private struct PrecipitationPoint: Identifiable {
-    var id: Date { date }
-    var date: Date
-    var probability: Double
-    /// 该小时降水量（mm），柱高与数字标注用这个。
-    var amount: Double
-    /// 该小时天气代码：毛毛雨等微量降水量可能为 0，仍要画矮柱。
-    var weatherCode: Int?
-    /// 当前正在降水（代码或降水量）时，首根柱也按微量降水画。
-    var isCurrentPrecipitation: Bool = false
-
-    var isWet: Bool {
-        amount > 0 || isCurrentPrecipitation
-            || WeatherSceneResolver.isPrecipitation(weatherCode)
-    }
-}
-
-/// 24 小时预报：单线温度曲线 + 当前点标注，标题右侧区间摘要；
-/// 下方保留逐小时降水量圆角柱（当前/未来为降水代码或降水量 >0 就显示，
-/// 哪怕不足 0.1mm 也画矮柱，柱高=降水量 mm）。
+/// 24 小时预报：单线温度曲线 + 当前点标注，标题右侧区间摘要。
+/// 逐小时降水量柱统一在降雨/降雪预报卡里画，这里不再重复。
 struct HourlyChartView: View {
     var bundle: WeatherBundle
     @ObservedObject var viewModel: WeatherViewModel
@@ -32,18 +14,8 @@ struct HourlyChartView: View {
 
     var body: some View {
         let points = viewModel.hourlyPoints(for: bundle)
-        let current = bundle.main.current
-        let currentWet = WeatherSceneResolver.isPrecipitation(current?.weatherCode)
-            || (current?.precipitation ?? 0) > 0
-        let precipitation = viewModel.hourlyPrecipitation(for: bundle)
-            .enumerated().map { index, item in
-                PrecipitationPoint(date: item.date, probability: item.probability,
-                                   amount: item.amount,
-                                   weatherCode: points[safe: index]?.weatherCode,
-                                   isCurrentPrecipitation: index == 0 && currentWet)
-            }
         Card(title: "24 小时预报", systemImage: "clock",
-             trailing: summaryText(points, precipitation: precipitation), tint: .indigo) {
+             trailing: summaryText(points), tint: .indigo) {
             if points.isEmpty {
                 Text("暂无逐小时数据").foregroundStyle(.secondary)
             } else {
@@ -60,116 +32,18 @@ struct HourlyChartView: View {
                     bubbleOpacity = 0
                     selectedIndex = nil
                 }
-
-            if precipitation.contains(where: \.isWet) {
-                Text("逐小时降水量")
-                    .font(.subheadline.weight(.semibold))
-                precipitationChart(precipitation)
-            }
         }
-    }
-
-    /// 逐小时降水量柱：自绘等分列（不用 Chart annotation，避免数字与柱子错位）。
-    /// 柱高=降水量 mm（按峰值取整档刻度），每列 mm 数字与柱子同列居中对齐柱顶。
-    private func precipitationChart(_ precipitation: [PrecipitationPoint]) -> some View {
-        let ceiling = Format.precipitationCeiling(
-            maxAmount: precipitation.map(\.amount).max() ?? 0)
-        let barMaxHeight: CGFloat = 118
-        let plotHeight: CGFloat = 136 // 柱高 118 + 数字标注区 18
-        return HStack(alignment: .top, spacing: 4) {
-            VStack(spacing: 2) {
-                ZStack(alignment: .bottomLeading) {
-                    // 0 / 半档 / 满档 mm 网格线，与柱高同一刻度。
-                    ForEach([0.0, ceiling / 2, ceiling], id: \.self) { value in
-                        Rectangle()
-                            .fill(AppTheme.secondaryInk.opacity(0.18))
-                            .frame(height: 1)
-                            .offset(y: -CGFloat(value / ceiling) * barMaxHeight)
-                    }
-                    HStack(alignment: .bottom, spacing: 0) {
-                        ForEach(Array(precipitation.enumerated()), id: \.offset) { index, item in
-                            let barHeight = item.isWet ? max(8, CGFloat(item.amount / ceiling) * barMaxHeight) : 2
-                            ZStack(alignment: .bottom) {
-                                // 淡色轨道衬底，柱子更醒目、列宽更清楚。
-                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                                    .fill(AppTheme.accent.opacity(0.08))
-                                    .frame(width: 9, height: barMaxHeight)
-                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                                    .fill(LinearGradient(
-                                        colors: [Color(red: 0.35, green: 0.75, blue: 0.74),
-                                                 Color(red: 0.20, green: 0.52, blue: 0.82)],
-                                        startPoint: .bottom, endPoint: .top))
-                                    .frame(width: 9, height: barHeight)
-                                // 每 3 小时标降水量 mm：与柱子同列居中，紧贴柱顶上方。
-                                if index % 3 == 0 {
-                                    Text(amountLabel(item))
-                                        .font(.system(size: 11, weight: .semibold)
-                                            .monospacedDigit())
-                                        .foregroundStyle(AppTheme.secondaryInk)
-                                        .lineLimit(1)
-                                        .fixedSize()
-                                        .offset(y: -(barHeight + 3))
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: plotHeight)
-                        }
-                    }
-                }
-                .frame(height: plotHeight)
-                // 时间轴：与柱子同一等分列，每 6 小时标一个时刻居中对齐。
-                HStack(spacing: 0) {
-                    ForEach(Array(precipitation.enumerated()), id: \.offset) { index, item in
-                        Group {
-                            if index % 6 == 0 {
-                                Text(APIDate.hourLabel(item.date,
-                                                       timeZone: bundle.timeZone))
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(AppTheme.secondaryInk)
-                                    .monospacedDigit()
-                                    .lineLimit(1)
-                                    .fixedSize()
-                                    .offset(x: index == 0 ? 8
-                                            : (index == precipitation.count - 1 ? -8 : 0))
-                            } else {
-                                Color.clear
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 16)
-                    }
-                }
-            }
-            // Y 轴刻度：与网格线同高对齐。
-            ZStack(alignment: .topTrailing) {
-                Text(Format.mm(ceiling)).offset(y: 11)
-                Text(Format.mm(ceiling / 2)).offset(y: 70)
-                Text("0mm").offset(y: 129)
-            }
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(AppTheme.secondaryInk)
-            .monospacedDigit()
-            .frame(width: 44, height: plotHeight, alignment: .topTrailing)
-        }
-    }
-
-    /// 柱顶数字：微量降水也标清（0.03mm），
-    /// 降水代码但量为 0 时标「<0.1mm」，不写成 0mm 误导。
-    private func amountLabel(_ item: PrecipitationPoint) -> String {
-        if item.amount <= 0, item.isWet { return "<0.1mm" }
-        return Format.mm(item.amount)
     }
 
     /// 标题右侧摘要，如「5°~11° · 无雨雪」「3°~9° · 有雨」。
-    private func summaryText(_ points: [HourlyPoint],
-                             precipitation: [PrecipitationPoint]) -> String? {
+    private func summaryText(_ points: [HourlyPoint]) -> String? {
         guard let low = points.map(\.temperature).min(),
               let high = points.map(\.temperature).max() else { return nil }
         let rainCodes: Set<Int> = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67,
                                    80, 81, 82, 95, 96, 99]
         let snowCodes: Set<Int> = [71, 73, 75, 77, 85, 86]
         let codes = points.compactMap(\.weatherCode)
-        let maxProbability = precipitation.map(\.probability).max() ?? 0
+        let maxProbability = points.compactMap(\.precipitationProbability).max() ?? 0
         let suffix: String
         if codes.contains(where: snowCodes.contains) {
             suffix = "有雪"
