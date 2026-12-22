@@ -19,8 +19,18 @@ enum ForecastServiceError: LocalizedError {
 struct ForecastService {
     private let session: URLSession
 
-    init(session: URLSession = .shared) {
-        self.session = session
+    init(session: URLSession? = nil) {
+        if let session {
+            self.session = session
+        } else {
+            // 一次刷新要并行发近十个请求（多模型+降水概率+国内源+空气质量），
+            // 提高同主机并发连接数，避免请求在连接池里排队串行化。
+            let config = URLSessionConfiguration.default
+            config.httpMaximumConnectionsPerHost = 10
+            config.timeoutIntervalForRequest = 12
+            config.waitsForConnectivity = false
+            self.session = URLSession(configuration: config)
+        }
     }
 
     // MARK: 完整抓取
@@ -29,7 +39,11 @@ struct ForecastService {
     /// 抓完在内部做共识合成，界面只显示最终预报，不逐个列数据源；
     /// 单个模型或国内数据源失败不会拖垮整体。
     func fetchBundle(for place: Place) async throws -> WeatherBundle {
+        // 全部请求一开始就并行发出：基准、多模型、国内源、空气质量互不等待。
+        // （此前国内源/空气质量等模型组跑完才开始，启动要多等一轮网络。）
         async let mainTask = fetchForecast(place: place, model: nil, kind: .main)
+        async let domesticTask = fetchDomesticToday(place: place)  // (entries, minutely)
+        async let airQualityTask = fetchAirQuality(place: place)
 
         var modelForecasts: [WeatherModel: ForecastResponse] = [:]
         var modelPrecipitation: [WeatherModel: ForecastResponse] = [:]
@@ -37,14 +51,15 @@ struct ForecastService {
         await withTaskGroup(of: (WeatherModel, ForecastResponse?, ForecastResponse?).self) { group in
             for model in WeatherModel.allCases {
                 group.addTask {
-                    // 优先抓完整字段参与合成；个别模型不支持某些变量时退回温度字段。
-                    var forecast = try? await fetchForecast(place: place, model: model, kind: .modelFull)
+                    // 完整字段与降水概率并行抓，不再一前一后。
+                    async let fullTask = try? fetchForecast(place: place, model: model, kind: .modelFull)
+                    async let precipTask = try? fetchForecast(place: place, model: model, kind: .modelPrecipitation)
+                    var forecast = await fullTask
                     if forecast == nil {
+                        // 个别模型不支持某些变量时退回温度字段。
                         forecast = try? await fetchForecast(place: place, model: model, kind: .modelTemperature)
                     }
-                    // 降水概率单独请求：个别模型不支持该变量时不影响温度数据。
-                    let precip = try? await fetchForecast(place: place, model: model, kind: .modelPrecipitation)
-                    return (model, forecast, precip)
+                    return (model, forecast, await precipTask)
                 }
             }
             for await (model, forecast, precip) in group {
@@ -52,10 +67,6 @@ struct ForecastService {
                 if let precip { modelPrecipitation[model] = precip }
             }
         }
-
-        async let domesticTask = fetchDomesticToday(place: place)  // (entries, minutely)
-        // 空气质量失败只让卡片显示暂无数据，不影响天气主体。
-        async let airQualityTask = fetchAirQuality(place: place)
 
         let main = try await mainTask
         let domestic = await domesticTask.entries
@@ -361,7 +372,13 @@ struct ForecastService {
         }
         components?.queryItems = query
         guard let url = components?.url else { throw ForecastServiceError.badURL }
-        return try await get(url, as: ForecastResponse.self)
+        // 基准预报是主体给足 12s；模型/降水概率是可选增益，超时就放弃不拖启动。
+        let timeout: TimeInterval = switch kind {
+        case .main: 12
+        case .modelFull, .modelTemperature: 8
+        case .modelPrecipitation: 6
+        }
+        return try await get(url, as: ForecastResponse.self, timeout: timeout)
     }
 
     /// 空气质量：Open-Meteo Air Quality API（CAMS 模型估算，非监测站实测），失败返回 nil。
@@ -375,7 +392,7 @@ struct ForecastService {
                          value: "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,us_aqi,european_aqi")
         ]
         guard let url = components?.url else { return nil }
-        return (try? await get(url, as: AirQualityResponse.self))?.current
+        return (try? await get(url, as: AirQualityResponse.self, timeout: 6))?.current
     }
 
     /// 城市列表批量摘要：Open-Meteo 支持经纬度逗号分隔多地点，
@@ -397,10 +414,10 @@ struct ForecastService {
         guard let url = components?.url else { return [:] }
         let responses: [ForecastResponse]
         if places.count == 1 {
-            guard let single = try? await get(url, as: ForecastResponse.self) else { return [:] }
+            guard let single = try? await get(url, as: ForecastResponse.self, timeout: 8) else { return [:] }
             responses = [single]
         } else {
-            guard let list = try? await get(url, as: [ForecastResponse].self) else { return [:] }
+            guard let list = try? await get(url, as: [ForecastResponse].self, timeout: 8) else { return [:] }
             responses = list
         }
         let now = Date()
@@ -421,7 +438,7 @@ struct ForecastService {
             URLQueryItem(name: "format", value: "json")
         ]
         guard let url = components?.url else { throw ForecastServiceError.badURL }
-        let response = try await get(url, as: GeocodingResponse.self)
+        let response = try await get(url, as: GeocodingResponse.self, timeout: 8)
         return (response.results ?? []).map(\.place)
     }
 
@@ -451,17 +468,27 @@ struct ForecastService {
         let apiHost = (host?.isEmpty == false) ? host! : "devapi.qweather.com"
 
         do {
-            var lookup = URLComponents(string: "https://\(apiHost)/v7/city/lookup")
-            lookup?.queryItems = [
-                URLQueryItem(name: "location", value: "\(place.longitude),\(place.latitude)"),
-                URLQueryItem(name: "key", value: key)
-            ]
-            guard let lookupURL = lookup?.url else { throw ForecastServiceError.badURL }
-            let lookupResponse = try await get(lookupURL, as: QWeatherLookupResponse.self)
-            guard lookupResponse.code == "200",
-                  let locationID = lookupResponse.location?.first?.id else {
-                entry.status = .failed("城市查询失败（code \(lookupResponse.code ?? "?")），请检查 Key / API Host")
-                return entry
+            // LocationID 按坐标缓存：同一城市只查一次，之后直接查预报，
+            // 和风从两次串行请求变成一次。
+            let idCacheKey = "qweather.locationID.\(place.favoriteKey)"
+            let locationID: String
+            if let cachedID = UserDefaults.standard.string(forKey: idCacheKey) {
+                locationID = cachedID
+            } else {
+                var lookup = URLComponents(string: "https://\(apiHost)/v7/city/lookup")
+                lookup?.queryItems = [
+                    URLQueryItem(name: "location", value: "\(place.longitude),\(place.latitude)"),
+                    URLQueryItem(name: "key", value: key)
+                ]
+                guard let lookupURL = lookup?.url else { throw ForecastServiceError.badURL }
+                let lookupResponse = try await get(lookupURL, as: QWeatherLookupResponse.self, timeout: 6)
+                guard lookupResponse.code == "200",
+                      let foundID = lookupResponse.location?.first?.id else {
+                    entry.status = .failed("城市查询失败（code \(lookupResponse.code ?? "?")），请检查 Key / API Host")
+                    return entry
+                }
+                locationID = foundID
+                UserDefaults.standard.set(foundID, forKey: idCacheKey)
             }
 
             var forecast = URLComponents(string: "https://\(apiHost)/v7/weather/3d")
@@ -470,7 +497,7 @@ struct ForecastService {
                 URLQueryItem(name: "key", value: key)
             ]
             guard let forecastURL = forecast?.url else { throw ForecastServiceError.badURL }
-            let response = try await get(forecastURL, as: QWeatherDailyResponse.self)
+            let response = try await get(forecastURL, as: QWeatherDailyResponse.self, timeout: 8)
             guard response.code == "200", let today = response.daily?.first else {
                 entry.status = .failed("预报查询失败（code \(response.code ?? "?")）")
                 return entry
@@ -511,7 +538,7 @@ struct ForecastService {
                 URLQueryItem(name: "lang", value: "zh_CN")
             ]
             guard let url = components?.url else { throw ForecastServiceError.badURL }
-            let response = try await get(url, as: CaiyunResponse.self)
+            let response = try await get(url, as: CaiyunResponse.self, timeout: 8)
             guard response.status == "ok" else {
                 entry.status = .failed("彩云返回异常（status \(response.status ?? "?")），请检查 Key")
                 return (entry, nil)
@@ -573,9 +600,10 @@ struct ForecastService {
 
     // MARK: 通用 GET
 
-    private func get<T: Decodable>(_ url: URL, as type: T.Type) async throws -> T {
+    private func get<T: Decodable>(_ url: URL, as type: T.Type,
+                                   timeout: TimeInterval = 10) async throws -> T {
         var request = URLRequest(url: url)
-        request.timeoutInterval = 20
+        request.timeoutInterval = timeout
         let (data, response) = try await session.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw ForecastServiceError.http(http.statusCode)

@@ -22,6 +22,9 @@ enum LocationError: LocalizedError {
 final class LocationManager: NSObject, ObservableObject {
     private let manager = CLLocationManager()
     private var continuation: CheckedContinuation<CLLocation, Error>?
+    /// 定位超时兜底：信号差时 requestLocation 可能久等不回调，
+    /// 8 秒没结果就失败回退，不让启动/刷新一直挂着。
+    private var timeoutWork: DispatchWorkItem?
 
     override init() {
         super.init()
@@ -61,22 +64,50 @@ final class LocationManager: NSObject, ObservableObject {
             return try await withCheckedThrowingContinuation { cont in
                 continuation = cont
                 manager.requestLocation()
+                scheduleTimeout()
             }
         }
     }
 
     private func reverseGeocodeName(for location: CLLocation) async -> String? {
         let geocoder = CLGeocoder()
-        let placemarks = try? await geocoder.reverseGeocodeLocation(
-            location,
-            preferredLocale: Locale(identifier: "zh_CN")
-        )
+        // 反解城市名最多等 4 秒，超时就用「当前位置」，不拖住天气显示。
+        let placemarks = await withTaskGroup(of: [CLPlacemark]?.self) { group in
+            group.addTask {
+                try? await geocoder.reverseGeocodeLocation(
+                    location,
+                    preferredLocale: Locale(identifier: "zh_CN")
+                )
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                geocoder.cancelGeocode()
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
         guard let mark = placemarks?.first else { return nil }
         // 优先区县，其次城市，再其次省。
         return mark.subLocality ?? mark.locality ?? mark.administrativeArea ?? mark.name
     }
 
+    private func scheduleTimeout() {
+        timeoutWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                self?.resume(with: .failure(
+                    LocationError.unavailable("定位超时")))
+            }
+        }
+        timeoutWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: work)
+    }
+
     private func resume(with result: Result<CLLocation, Error>) {
+        timeoutWork?.cancel()
+        timeoutWork = nil
         continuation?.resume(with: result)
         continuation = nil
     }
@@ -89,6 +120,7 @@ extension LocationManager: CLLocationManagerDelegate {
             switch manager.authorizationStatus {
             case .authorizedWhenInUse, .authorizedAlways:
                 manager.requestLocation()
+                scheduleTimeout()
             case .denied, .restricted:
                 resume(with: .failure(LocationError.denied))
             default:

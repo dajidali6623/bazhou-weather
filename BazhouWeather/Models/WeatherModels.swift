@@ -15,14 +15,14 @@ enum WeatherModel: String, CaseIterable, Identifiable {
 // MARK: - Open-Meteo 响应结构
 
 /// Open-Meteo Forecast API 响应（只声明用到的字段，其余忽略）。
-struct ForecastResponse: Decodable {
+struct ForecastResponse: Codable {
     var timezone: String?
     var current: CurrentWeather?
     var hourly: HourlyWeather?
     var daily: DailyWeather?
 }
 
-struct CurrentWeather: Decodable {
+struct CurrentWeather: Codable {
     var time: String
     var temperature: Double?
     var humidity: Double?
@@ -54,7 +54,7 @@ struct CurrentWeather: Decodable {
     }
 }
 
-struct HourlyWeather: Decodable {
+struct HourlyWeather: Codable {
     var time: [String]
     var temperature: [Double?]?
     var precipitationProbability: [Double?]?
@@ -88,7 +88,7 @@ struct HourlyWeather: Decodable {
     }
 }
 
-struct DailyWeather: Decodable {
+struct DailyWeather: Codable {
     var time: [String]
     var weatherCode: [Int?]?
     var temperatureMax: [Double?]?
@@ -232,11 +232,11 @@ struct WeatherBundle {
 
 /// 响应结构。注意：us_aqi 是美国 AQI 口径，与中国 AQI 的计算口径不同，
 /// 界面展示时必须标清，不能当作中国监测站发布的 AQI。
-struct AirQualityResponse: Decodable {
+struct AirQualityResponse: Codable {
     var current: AirQualityCurrent?
 }
 
-struct AirQualityCurrent: Decodable {
+struct AirQualityCurrent: Codable {
     var time: String?
     var pm10: Double?
     var pm25: Double?
@@ -315,7 +315,7 @@ struct RainOutlook {
 
 /// 彩云分钟级降水（未来 2 小时）：每 5 分钟一档的降水强度（mm/h），
 /// 共 24 档；probability 为逐半小时降水概率（0~1，共 4 个）。
-struct MinutePrecipitation {
+struct MinutePrecipitation: Codable {
     /// 24 档强度（mm/h），下标 0 = 现在起 5 分钟。
     var buckets: [Double]
     var probability: [Double]
@@ -411,5 +411,46 @@ struct CitySummary: Codable {
         high = bundle.main.daily?.temperatureMax?[safe: 0] ?? nil
         low = bundle.main.daily?.temperatureMin?[safe: 0] ?? nil
         fetchedAt = bundle.fetchedAt
+    }
+}
+
+/// 完整预报缓存：上次成功拉取的合成预报落盘，启动时直接进主页显示，
+/// 后台再刷新新数据（不再等网络才进首页）。只存界面需要的合成结果，
+/// 不存各模型原始响应；国内源明细界面不展示，恢复时为空。
+struct CachedWeatherBundle: Codable {
+    var place: Place
+    var timeZoneID: String
+    var main: ForecastResponse
+    var consensusSpread: Double?
+    var consensusSourceCount: Int
+    var airQuality: AirQualityCurrent?
+    var minutePrecipitation: MinutePrecipitation?
+    var fetchedAt: Date
+
+    init(bundle: WeatherBundle) {
+        place = bundle.place
+        timeZoneID = bundle.timeZone.identifier
+        main = bundle.main
+        consensusSpread = bundle.consensus.spread
+        consensusSourceCount = bundle.consensus.sourceCount
+        airQuality = bundle.airQuality
+        minutePrecipitation = bundle.minutePrecipitation
+        fetchedAt = bundle.fetchedAt
+    }
+
+    var bundle: WeatherBundle {
+        WeatherBundle(
+            place: place,
+            timeZone: TimeZone(identifier: timeZoneID) ?? .current,
+            main: main,
+            consensus: ConsensusInfo(spread: consensusSpread,
+                                     sourceCount: consensusSourceCount),
+            modelForecasts: [:],
+            modelPrecipitation: [:],
+            domesticToday: [],
+            airQuality: airQuality,
+            minutePrecipitation: minutePrecipitation,
+            fetchedAt: fetchedAt
+        )
     }
 }

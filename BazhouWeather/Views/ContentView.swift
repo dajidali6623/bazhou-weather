@@ -104,8 +104,14 @@ struct ContentView: View {
                 }
             }
             .task {
-                // 启动页最短展示约 0.6s 防闪烁；与数据拉取并行，不拖慢启动。
-                async let minimum: Void = Task.sleep(nanoseconds: 600_000_000)
+                // 有完整预报缓存：跳过启动页直接进主页显示缓存，后台刷新，
+                // 不再等更新。无缓存才显示启动页等首批数据（最短约 0.3s 防闪烁）。
+                if viewModel.hasCachedBundle {
+                    showSplash = false
+                    await viewModel.start()
+                    return
+                }
+                async let minimum: Void = Task.sleep(nanoseconds: 300_000_000)
                 await viewModel.start()
                 _ = try? await minimum
                 splashReady = true
@@ -183,6 +189,23 @@ struct ContentView: View {
             }
             .padding(.bottom, 10)
         }
+        // 后台刷新提示：显示缓存/旧数据时顶部小胶囊提示正在更新，不挡内容。
+        .overlay(alignment: .top) {
+            if viewModel.isRefreshing {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small).tint(.white)
+                    Text(viewModel.isShowingCache ? "正在更新…" : "刷新中…")
+                        .font(.caption.weight(.medium))
+                }
+                .foregroundStyle(AppTheme.ink)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .glassCapsule()
+                .padding(.top, 6)
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: viewModel.isRefreshing)
         // 前景降水层：雪花/雨丝全屏飘在卡片与按钮上方，不再被卡片挡住；
         // 不挡触摸、透明度克制，滚动时与背景粒子一并暂停保帧率。
         .overlay {

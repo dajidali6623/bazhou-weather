@@ -25,6 +25,11 @@ final class WeatherViewModel: ObservableObject {
     @Published var notice: String?
     /// 上次成功拉取的天气快照，启动页立即呈现；无缓存时为 nil。
     @Published private(set) var cachedSnapshot: CachedWeatherSnapshot?
+    /// 当前界面显示的是落盘缓存（启动先行显示、后台刷新中）时为 true，
+    /// 界面据此显示「正在更新」小提示；新数据到达后置 false。
+    @Published private(set) var isShowingCache = false
+    /// 启动时是否命中了完整预报缓存（命中则跳过启动页直接进主页）。
+    private(set) var hasCachedBundle = false
 
     private let service = ForecastService()
     let locationManager = LocationManager()
@@ -69,19 +74,56 @@ final class WeatherViewModel: ObservableObject {
             cachedSnapshot = try? JSONDecoder().decode(CachedWeatherSnapshot.self,
                                                        from: snapshotData)
         }
+        // 完整预报缓存：与上次选中地点一致就直接进主页显示，后台再刷新，
+        // 启动不再等网络。地点对不上（切了城市还没拉到就退出）则不用，
+        // 避免显示错城市。
+        if let cached = Self.loadCachedBundle(),
+           cached.place.favoriteKey == place.favoriteKey {
+            state = .loaded(cached.bundle)
+            hasCachedBundle = true
+            isShowingCache = true
+        }
+    }
+
+    // MARK: 完整预报落盘缓存
+
+    private static var bundleCacheURL: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory,
+                                 in: .userDomainMask).first?
+            .appendingPathComponent("weather-bundle-cache.json")
+    }
+
+    private static func loadCachedBundle() -> CachedWeatherBundle? {
+        guard let url = bundleCacheURL,
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(CachedWeatherBundle.self, from: data)
+    }
+
+    /// 后台落盘，不阻塞主线程刷新完成后的界面更新。
+    private func saveCachedBundle(_ bundle: WeatherBundle) {
+        let cached = CachedWeatherBundle(bundle: bundle)
+        Task.detached(priority: .utility) {
+            guard let url = Self.bundleCacheURL,
+                  let data = try? JSONEncoder().encode(cached) else { return }
+            try? FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     // MARK: 启动与刷新
 
     /// 首次启动尝试定位；之后用上次选的地点。定位失败回退默认巴州区并提示。
+    /// 定位不阻塞启动：先按已选/默认地点（或缓存）刷新，定位成功再切换过去；
+    /// 定位弹窗/等待期间界面已经有天气可看。
     func start() async {
         let firstLaunch = !UserDefaults.standard.bool(forKey: Self.launchedKey)
         UserDefaults.standard.set(true, forKey: Self.launchedKey)
         if firstLaunch {
-            await locate(fallbackNotice: true)
-        } else {
-            await refresh()
+            Task { await locate(fallbackNotice: true, refreshOnFailure: false) }
         }
+        await refresh()
     }
 
     /// 请求被取消不是失败：下拉刷新被打断、切城市、视图消失都会取消请求，
@@ -111,7 +153,9 @@ final class WeatherViewModel: ObservableObject {
             // 期间已切到新地点：旧结果丢弃，不覆盖新地点的界面。
             guard generation == refreshGeneration else { return }
             state = .loaded(bundle)
+            isShowingCache = false
             saveSnapshot(bundle)
+            saveCachedBundle(bundle)
             // 当前城市摘要顺手更新，城市列表里这张卡不用再等批量刷新。
             citySummaries[bundle.place.favoriteKey] = CitySummary(bundle: bundle)
             persistSummaries()
@@ -119,7 +163,10 @@ final class WeatherViewModel: ObservableObject {
             guard generation == refreshGeneration else { return }
             if Self.isCancellation(error) { return }
             if case .loaded = state {
-                notice = "刷新失败：\(error.localizedDescription)"
+                // 有缓存/旧数据在显示时刷新失败不打扰，只在无缓存时才提示。
+                if !isShowingCache {
+                    notice = "刷新失败：\(error.localizedDescription)"
+                }
             } else {
                 state = .failed(error.localizedDescription)
             }
@@ -143,7 +190,7 @@ final class WeatherViewModel: ObservableObject {
     }
 
     /// 点定位按钮：成功切到当前位置，失败保持/回退默认地点并提示。
-    func locate(fallbackNotice: Bool = true) async {
+    func locate(fallbackNotice: Bool = true, refreshOnFailure: Bool = true) async {
         do {
             let located = try await locationManager.currentPlace()
             locatedPlace = located
@@ -161,7 +208,10 @@ final class WeatherViewModel: ObservableObject {
                 place = .bazhou
                 persistPlace()
             }
-            await refresh()
+            // 启动时定位失败不用再刷：start() 已按默认地点在刷新。
+            if refreshOnFailure {
+                await refresh()
+            }
         }
     }
 
