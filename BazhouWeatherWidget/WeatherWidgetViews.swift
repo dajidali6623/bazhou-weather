@@ -377,7 +377,8 @@ struct RainChartView: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let maxAmount = items.compactMap(\.precipitation).max() {
-                    Text("最大 \(Format.mm(maxAmount))")
+                    // 只标峰值一个数；微量不标具体 mm，免得「<0.1mm」挤成一排。
+                    Text(maxAmount >= 0.1 ? "最大 \(Format.mm(maxAmount))" : "微量")
                         .font(.system(size: 11, weight: .medium))
                         .opacity(0.85)
                 }
@@ -385,14 +386,8 @@ struct RainChartView: View {
             HStack(alignment: .bottom, spacing: 3) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     VStack(spacing: 2) {
-                        // 每 3 小时在柱顶标降水量 mm，其余占位保底边对齐；
-                        // 峰值另在标题右侧「最大 Xmm」标出。
-                        Text(index % 3 == 0 ? amountLabel(item) : " ")
-                            .font(.system(size: 9, weight: .medium).monospacedDigit())
-                            .opacity(0.9)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .frame(height: 11)
+                        // 柱顶不标数字（峰值已在标题右侧），
+                        // 免得微量时一排「<0.1mm」拥挤重叠。
                         Capsule(style: .continuous)
                             .fill(LinearGradient(
                                 colors: barColors(for: item),
@@ -407,7 +402,7 @@ struct RainChartView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: maxBarHeight + 26, alignment: .bottom)
+            .frame(height: maxBarHeight + 15, alignment: .bottom)
         }
     }
 
@@ -418,12 +413,6 @@ struct RainChartView: View {
         // 降水代码但量为 0（毛毛雨）也画一根矮柱，不当没下。
         guard item.isRainy else { return 3 }
         return max(6, maxBarHeight * CGFloat(amount / ceiling))
-    }
-
-    /// 柱顶数字：微量标清（0.03mm），降水代码但量为 0 标「<0.1mm」。
-    private func amountLabel(_ item: WeatherWidgetEntry.RainItem) -> String {
-        if (item.precipitation ?? 0) <= 0, item.isRainy { return "<0.1mm" }
-        return Format.mm(item.precipitation)
     }
 
     private func barColors(for item: WeatherWidgetEntry.RainItem) -> [Color] {

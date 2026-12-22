@@ -122,12 +122,17 @@ struct MinuteRainView: View {
     }
 
     /// 逐小时降水量柱：自绘等分列（不用 Chart annotation，避免数字与柱子错位）。
-    /// 柱高=降水量 mm（按峰值取整档刻度），每 3 小时柱顶标 mm，
+    /// 柱高=降水量 mm（按峰值取整档刻度），只在峰值柱顶标一个 mm 数字；
+    /// 峰值不足 0.1mm（微量）时不标，累计量在标题右侧已说明，
+    /// 免得一排「<0.1mm」挤在一起重叠。
     /// 时间轴每 6 小时一个时刻（现在/22时/4时/10时），与柱子同一等分列。
     private func hourlyBars(_ outlook: RainOutlook) -> some View {
         let hours = outlook.hours
-        let ceiling = Format.precipitationCeiling(
-            maxAmount: hours.map(\.amount).max() ?? 0)
+        let peakAmount = hours.map(\.amount).max() ?? 0
+        let peakIndex: Int? = peakAmount >= 0.1
+            ? hours.indices.max { hours[$0].amount < hours[$1].amount }
+            : nil
+        let ceiling = Format.precipitationCeiling(maxAmount: peakAmount)
         let barMaxHeight: CGFloat = 104
         let plotHeight: CGFloat = 122 // 柱高 104 + 数字标注区 18
         return HStack(alignment: .top, spacing: 4) {
@@ -159,18 +164,21 @@ struct MinuteRainView: View {
                                                  Color(red: 0.40, green: 0.72, blue: 1.0)],
                                         startPoint: .bottom, endPoint: .top))
                                     .frame(width: 8, height: barHeight)
-                                // 每 3 小时标降水量 mm：overlay 贴柱顶上方，
-                                // 不参与列宽计算，免得把整卡撑出屏幕边。
-                                if index % 3 == 0, wet {
+                                // 只标峰值柱：overlay 贴柱顶上方，
+                                // 不参与列宽计算，免得把整卡撑出屏幕边；
+                                // 峰值在首尾列时往里挪，不贴边溢出。
+                                if index == peakIndex {
                                     Color.clear
                                         .overlay(alignment: .bottom) {
-                                            Text(amountLabel(hour))
+                                            Text(Format.mm(hour.amount))
                                                 .font(.system(size: 11, weight: .semibold)
                                                     .monospacedDigit())
                                                 .foregroundStyle(AppTheme.secondaryInk)
                                                 .lineLimit(1)
                                                 .fixedSize()
-                                                .offset(y: -(barHeight + 3))
+                                                .offset(x: index == 0 ? 14
+                                                        : (index == hours.count - 1 ? -14 : 0),
+                                                        y: -(barHeight + 3))
                                         }
                                 }
                             }
@@ -224,13 +232,6 @@ struct MinuteRainView: View {
         hour.amount > 0 || hour.probability >= 30
             || WeatherSceneResolver.isPrecipitation(hour.weatherCode)
             || (index == 0 && outlook.isCurrentlyPrecipitating)
-    }
-
-    /// 柱顶数字：微量也标清（0.03mm），
-    /// 降水代码但量为 0 时标「<0.1mm」，不写成 0mm 误导。
-    private func amountLabel(_ hour: RainOutlook.Hour) -> String {
-        if hour.amount <= 0 { return "<0.1mm" }
-        return Format.mm(hour.amount)
     }
 
     /// Y 轴刻度数字（单位 mm 在标题累计里已标明，轴上只留数字更干净）。
