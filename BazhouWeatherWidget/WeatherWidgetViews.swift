@@ -130,36 +130,6 @@ struct WidgetWeatherBackground: View {
     }
 }
 
-/// 线条单色天气图标（学天迹）：用描边版 SF Symbol，颜色随场景文字色。
-private struct LineWeatherIcon: View {
-    var code: Int?
-    var isDay: Bool = true
-    var size: CGFloat = 20
-    var color: Color
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: size, weight: .regular))
-            .foregroundStyle(color)
-            .accessibilityHidden(true)
-    }
-
-    private var symbol: String {
-        switch code {
-        case 0, 1: return isDay ? "sun.max" : "moon.stars"
-        case 2: return isDay ? "cloud.sun" : "cloud.moon"
-        case 3: return "cloud"
-        case 45, 48: return "cloud.fog"
-        case 51, 53, 55, 56, 57: return "cloud.drizzle"
-        case 61, 63, 66, 67, 80, 81: return "cloud.rain"
-        case 65, 82: return "cloud.heavyrain"
-        case 71, 73, 75, 77, 85, 86: return "cloud.snow"
-        case 95, 96, 99: return "cloud.bolt.rain"
-        default: return "cloud"
-        }
-    }
-}
-
 // MARK: - 桌面小尺寸：城市、大温度、状况高低温
 
 struct SmallWidgetView: View {
@@ -174,9 +144,8 @@ struct SmallWidgetView: View {
                 .lineLimit(1)
             HStack(alignment: .center, spacing: 6) {
                 Text(Format.temp(entry.temperature))
-                    .font(.system(size: 44, weight: .light))
-                LineWeatherIcon(code: entry.weatherCode, isDay: entry.isDay,
-                                size: 24, color: scene.foreground)
+                    .font(.system(size: 44, weight: .light).monospacedDigit())
+                WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 24)
             }
             Spacer(minLength: 0)
             if let hint = entry.nextRainHint {
@@ -189,7 +158,7 @@ struct SmallWidgetView: View {
                     .font(.system(size: 13, weight: .medium))
             }
             Text("\(Format.temp(entry.high)) / \(Format.temp(entry.low))")
-                .font(.system(size: 13))
+                .font(.system(size: 13).monospacedDigit())
                 .opacity(0.85)
                 .lineLimit(1)
             if let updated = entry.updatedText {
@@ -220,9 +189,8 @@ struct MediumWidgetView: View {
                     .lineLimit(1)
                 HStack(alignment: .center, spacing: 6) {
                     Text(Format.temp(entry.temperature))
-                        .font(.system(size: 42, weight: .light))
-                    LineWeatherIcon(code: entry.weatherCode, isDay: entry.isDay,
-                                    size: 24, color: scene.foreground)
+                        .font(.system(size: 42, weight: .light).monospacedDigit())
+                    WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 24)
                 }
                 Text("\(WeatherCodeInfo.text(entry.weatherCode)) · \(Format.temp(entry.high)) / \(Format.temp(entry.low))")
                     .font(.system(size: 13, weight: .medium))
@@ -249,7 +217,7 @@ struct MediumWidgetView: View {
                         .lineLimit(1)
                 }
             }
-            .frame(width: 118, alignment: .leading)
+            .frame(width: 112, alignment: .leading)
 
             // 竖分隔线。
             Rectangle()
@@ -263,17 +231,23 @@ struct MediumWidgetView: View {
                     RainChartView(items: entry.rainHourly, isSnow: entry.isSnow,
                                   foreground: scene.foreground)
                 } else if !entry.hourly.isEmpty {
+                    // 等宽网格：每列同宽，时刻/图标/温度三行定高居中，
+                    // 数字等宽，避免位数与图标宽窄不同造成参差。
                     HStack(spacing: 0) {
                         ForEach(Array(entry.hourly.enumerated()), id: \.offset) { index, item in
                             VStack(spacing: 4) {
                                 Text(item.label)
-                                    .font(.system(size: 12, weight: .medium))
+                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
                                     .foregroundStyle(index == 0 ? scene.accent
                                                                 : scene.foreground.opacity(0.85))
-                                LineWeatherIcon(code: item.weatherCode, isDay: item.isDay,
-                                                size: 19, color: scene.foreground)
+                                    .lineLimit(1)
+                                    .frame(height: 15)
+                                WeatherIcon(code: item.weatherCode, isDay: item.isDay, size: 19)
+                                    .frame(width: 26, height: 22)
                                 Text(Format.temp(item.temperature))
-                                    .font(.system(size: 15, weight: .medium))
+                                    .font(.system(size: 15, weight: .medium).monospacedDigit())
+                                    .lineLimit(1)
+                                    .frame(height: 18)
                             }
                             .frame(maxWidth: .infinity)
                         }
@@ -281,19 +255,30 @@ struct MediumWidgetView: View {
                 }
                 Spacer(minLength: 0)
                 Divider().overlay(scene.foreground.opacity(0.25))
-                HStack(spacing: 14) {
+                // 风速 + 日出日落一行完整显示：小字号、等宽数字、紧间距，
+                // 两端对齐占满右栏，不截断。
+                HStack(spacing: 8) {
                     if let wind = entry.windSpeed {
-                        Label("\(Int(wind.rounded())) km/h", systemImage: "wind")
-                            .font(.system(size: 12, weight: .medium))
-                            .lineLimit(1)
+                        HStack(spacing: 3) {
+                            Image(systemName: "wind")
+                                .font(.system(size: 11, weight: .medium))
+                            Text("\(Int(wind.rounded())) km/h")
+                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
                     }
+                    Spacer(minLength: 4)
                     if let sunrise = entry.sunrise, let sunset = entry.sunset {
-                        Label("\(sunrise)–\(sunset)", systemImage: "sunrise")
-                            .font(.system(size: 12, weight: .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
+                        HStack(spacing: 3) {
+                            Image(systemName: "sunrise")
+                                .font(.system(size: 11, weight: .medium))
+                            Text("\(sunrise)–\(sunset)")
+                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
                     }
-                    Spacer(minLength: 0)
                 }
                 .opacity(0.9)
             }
