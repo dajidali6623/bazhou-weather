@@ -7,10 +7,20 @@ private struct PrecipitationPoint: Identifiable {
     var probability: Double
     /// 该小时降水量（mm），柱高与数字标注用这个。
     var amount: Double
+    /// 该小时天气代码：毛毛雨等微量降水量可能为 0，仍要画矮柱。
+    var weatherCode: Int?
+    /// 当前正在降水（代码或降水量）时，首根柱也按微量降水画。
+    var isCurrentPrecipitation: Bool = false
+
+    var isWet: Bool {
+        amount > 0 || isCurrentPrecipitation
+            || WeatherSceneResolver.isPrecipitation(weatherCode)
+    }
 }
 
 /// 24 小时预报：单线温度曲线 + 当前点标注，标题右侧区间摘要；
-/// 下方保留逐小时降水量圆角柱（有降水量时才显示，柱高=降水量 mm）。
+/// 下方保留逐小时降水量圆角柱（当前/未来为降水代码或降水量 >0 就显示，
+/// 哪怕不足 0.1mm 也画矮柱，柱高=降水量 mm）。
 struct HourlyChartView: View {
     var bundle: WeatherBundle
     @ObservedObject var viewModel: WeatherViewModel
@@ -22,8 +32,16 @@ struct HourlyChartView: View {
 
     var body: some View {
         let points = viewModel.hourlyPoints(for: bundle)
+        let current = bundle.main.current
+        let currentWet = WeatherSceneResolver.isPrecipitation(current?.weatherCode)
+            || (current?.precipitation ?? 0) > 0
         let precipitation = viewModel.hourlyPrecipitation(for: bundle)
-            .map { PrecipitationPoint(date: $0.date, probability: $0.probability, amount: $0.amount) }
+            .enumerated().map { index, item in
+                PrecipitationPoint(date: item.date, probability: item.probability,
+                                   amount: item.amount,
+                                   weatherCode: points[safe: index]?.weatherCode,
+                                   isCurrentPrecipitation: index == 0 && currentWet)
+            }
         Card(title: "24 小时预报", systemImage: "clock",
              trailing: summaryText(points, precipitation: precipitation), tint: .indigo) {
             if points.isEmpty {
@@ -43,7 +61,7 @@ struct HourlyChartView: View {
                     selectedIndex = nil
                 }
 
-            if precipitation.contains(where: { $0.amount >= 0.1 }) {
+            if precipitation.contains(where: \.isWet) {
                 Text("逐小时降水量")
                     .font(.subheadline.weight(.semibold))
                 precipitationChart(precipitation)
@@ -70,7 +88,7 @@ struct HourlyChartView: View {
                     }
                     HStack(alignment: .bottom, spacing: 0) {
                         ForEach(Array(precipitation.enumerated()), id: \.offset) { index, item in
-                            let barHeight = item.amount > 0 ? max(4, CGFloat(item.amount / ceiling) * barMaxHeight) : 2
+                            let barHeight = item.isWet ? max(8, CGFloat(item.amount / ceiling) * barMaxHeight) : 2
                             ZStack(alignment: .bottom) {
                                 // 淡色轨道衬底，柱子更醒目、列宽更清楚。
                                 RoundedRectangle(cornerRadius: 4.5, style: .continuous)
@@ -84,7 +102,7 @@ struct HourlyChartView: View {
                                     .frame(width: 9, height: barHeight)
                                 // 每 3 小时标降水量 mm：与柱子同列居中，紧贴柱顶上方。
                                 if index % 3 == 0 {
-                                    Text(Format.mm(item.amount))
+                                    Text(amountLabel(item))
                                         .font(.system(size: 11, weight: .semibold)
                                             .monospacedDigit())
                                         .foregroundStyle(AppTheme.secondaryInk)
@@ -133,6 +151,13 @@ struct HourlyChartView: View {
             .monospacedDigit()
             .frame(width: 44, height: plotHeight, alignment: .topTrailing)
         }
+    }
+
+    /// 柱顶数字：微量降水也标清（0.03mm），
+    /// 降水代码但量为 0 时标「<0.1mm」，不写成 0mm 误导。
+    private func amountLabel(_ item: PrecipitationPoint) -> String {
+        if item.amount <= 0, item.isWet { return "<0.1mm" }
+        return Format.mm(item.amount)
     }
 
     /// 标题右侧摘要，如「5°~11° · 无雨雪」「3°~9° · 有雨」。

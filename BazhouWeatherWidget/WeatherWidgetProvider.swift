@@ -45,15 +45,18 @@ struct WeatherWidgetEntry: TimelineEntry {
         /// 该小时天气代码，区分降雨/降雪文案。
         var weatherCode: Int? = nil
 
-        /// 明显降水：概率 ≥30% 或降水量 >0。
+        /// 有降水：降水代码、概率 ≥30% 或降水量 >0（哪怕微量）。
+        /// 毛毛雨量可能不足 0.1mm，不能当没下。
         var isRainy: Bool {
             (probability ?? 0) >= 30 || (precipitation ?? 0) > 0
+                || WeatherSceneResolver.isPrecipitation(weatherCode)
         }
     }
 
     /// 未来 12 小时内是否有明显降水（决定中尺寸显示降雨柱状图还是温度走势）。
     var hasRainInNext12Hours: Bool {
-        rainHourly.contains { $0.isRainy }
+        WeatherSceneResolver.isPrecipitation(weatherCode)
+            || rainHourly.contains { $0.isRainy }
     }
 
     /// 明显降水以雪为主时按降雪表述。
@@ -80,6 +83,9 @@ struct WeatherWidgetEntry: TimelineEntry {
     /// 下一个明显降水时段的提示，如「14时起降雪 · 概率 70%」；无降水为 nil。
     var nextRainHint: String? {
         guard let first = rainHourly.first(where: { $0.isRainy }) else { return nil }
+        if first.label == "现在" {
+            return "正在\(precipitationKindText)"
+        }
         if let probability = first.probability {
             return "\(first.label)起\(precipitationKindText) · 概率 \(Format.percent(probability))"
         }
@@ -242,7 +248,10 @@ enum WidgetWeatherFetcher {
                 probability: median(models.compactMap { model in
                     model.hourly?.precipitationProbability?[safe: index] ?? nil
                 }) ?? (hourly.precipitationProbability?[safe: index] ?? nil),
-                weatherCode: hourly.weatherCode?[safe: index] ?? nil
+                weatherCode: offset == 0
+                    && WeatherSceneResolver.isPrecipitation(response.current?.weatherCode)
+                    ? response.current?.weatherCode
+                    : hourly.weatherCode?[safe: index] ?? nil
             )
         }
     }

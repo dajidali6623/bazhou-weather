@@ -275,13 +275,30 @@ final class WeatherViewModel: ObservableObject {
         }
         guard !hours.isEmpty else { return nil }
         // 文案区分降雨/降雪：明显降水以雪代码为主时说「开始降雪」。
-        let wet = hours.filter { $0.probability >= 30 || $0.amount > 0 }
+        // 降水代码也算有降水：毛毛雨量可能不足 0.1mm，不能当没下。
+        let wet = hours.filter {
+            $0.probability >= 30 || $0.amount > 0
+                || WeatherSceneResolver.isPrecipitation($0.weatherCode)
+        }
+        let currentCode = bundle.main.current?.weatherCode
+        let currentAmount = bundle.main.current?.precipitation ?? 0
+        let currentlyWet = WeatherSceneResolver.isPrecipitation(currentCode)
+            || currentAmount > 0
         let snowCount = wet.filter {
             WeatherSceneResolver.snowCodes.contains($0.weatherCode ?? -1)
         }.count
-        let kind = !wet.isEmpty && snowCount * 2 >= wet.count ? "降雪" : "降雨"
+        let kind: String
+        if !wet.isEmpty {
+            kind = snowCount * 2 >= wet.count ? "降雪" : "降雨"
+        } else {
+            kind = WeatherSceneResolver.snowCodes.contains(currentCode ?? -1)
+                ? "降雪" : "降雨"
+        }
         let summary: String
-        if let first = wet.first {
+        if currentlyWet {
+            let maxProbability = hours.map(\.probability).max() ?? 0
+            summary = "当前有\(kind)，未来 12 小时最高概率 \(Format.percent(maxProbability))。"
+        } else if let first = wet.first {
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "zh_CN")
             formatter.timeZone = bundle.timeZone
@@ -291,7 +308,9 @@ final class WeatherViewModel: ObservableObject {
         } else {
             summary = "未来 12 小时预计无明显降雨。"
         }
-        return RainOutlook(hours: hours, summary: summary)
+        return RainOutlook(hours: hours, summary: summary,
+                           currentWeatherCode: currentCode,
+                           currentAmount: currentAmount)
     }
 
     /// 当前小时的逐小时字段（UV、露点、能见度等 current 接口没有的量）。

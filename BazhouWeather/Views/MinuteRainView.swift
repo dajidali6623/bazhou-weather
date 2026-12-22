@@ -13,7 +13,10 @@ struct MinuteRainView: View {
     private var kind: String { isSnow ? "降雪" : "降雨" }
 
     var body: some View {
-        if let minutely {
+        // 正在下毛毛雨但彩云分钟量低于门槛时，分钟卡会说「无明显降雨」，
+        // 与当前状况矛盾；这时改显示逐小时提示（当前有降雨）。
+        if let minutely,
+           !(outlook?.isCurrentlyPrecipitating == true && !minutely.hasPrecipitation) {
             minuteCard(minutely)
         } else if let outlook {
             hourlyCard(outlook)
@@ -150,7 +153,15 @@ struct MinuteRainView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if let peak = outlook.hours.map(\.amount).max(), peak > 0 {
-                    Text("单小时峰值 \(String(format: "%.1f", peak)) mm")
+                    Text("单小时峰值 \(Format.mm(peak))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.accent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .glassCapsule()
+                        .fixedSize()
+                } else if outlook.expectsRain {
+                    Text("微量降水")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(AppTheme.accent)
                         .padding(.horizontal, 8)

@@ -323,7 +323,7 @@ struct RainChartView: View {
                     VStack(spacing: 2) {
                         // 每 3 小时在柱顶标降水量 mm，其余占位保底边对齐；
                         // 峰值另在标题右侧「最大 Xmm」标出。
-                        Text(index % 3 == 0 ? Format.mm(item.precipitation) : " ")
+                        Text(index % 3 == 0 ? amountLabel(item) : " ")
                             .font(.system(size: 9, weight: .medium).monospacedDigit())
                             .opacity(0.9)
                             .lineLimit(1)
@@ -351,8 +351,15 @@ struct RainChartView: View {
         let ceiling = Format.precipitationCeiling(
             maxAmount: items.compactMap(\.precipitation).max() ?? 0)
         let amount = item.precipitation ?? 0
-        guard amount > 0 else { return 3 }
-        return max(4, maxBarHeight * CGFloat(amount / ceiling))
+        // 降水代码但量为 0（毛毛雨）也画一根矮柱，不当没下。
+        guard item.isRainy else { return 3 }
+        return max(6, maxBarHeight * CGFloat(amount / ceiling))
+    }
+
+    /// 柱顶数字：微量标清（0.03mm），降水代码但量为 0 标「<0.1mm」。
+    private func amountLabel(_ item: WeatherWidgetEntry.RainItem) -> String {
+        if (item.precipitation ?? 0) <= 0, item.isRainy { return "<0.1mm" }
+        return Format.mm(item.precipitation)
     }
 
     private func barColors(for item: WeatherWidgetEntry.RainItem) -> [Color] {

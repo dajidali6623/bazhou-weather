@@ -271,13 +271,29 @@ struct RainOutlook {
     }
     var hours: [Hour]
     var summary: String
+    /// 当前天气代码/降水量：正在下毛毛雨也算有降水，
+    /// 不能因为逐小时量不足 0.1mm 就当没下。
+    var currentWeatherCode: Int? = nil
+    var currentAmount: Double = 0
+    var isCurrentlyPrecipitating: Bool {
+        WeatherSceneResolver.isPrecipitation(currentWeatherCode) || currentAmount > 0
+    }
     var expectsRain: Bool {
-        hours.contains { $0.probability >= 30 || $0.amount > 0 }
+        isCurrentlyPrecipitating
+            || hours.contains {
+                $0.probability >= 30 || $0.amount > 0
+                    || WeatherSceneResolver.isPrecipitation($0.weatherCode)
+            }
     }
     /// 明显降水小时以雪代码为主时按降雪表述（如乌鲁木齐下雪不说降雨）。
     var isSnow: Bool {
-        let wet = hours.filter { $0.probability >= 30 || $0.amount > 0 }
-        guard !wet.isEmpty else { return false }
+        let wet = hours.filter {
+            $0.probability >= 30 || $0.amount > 0
+                || WeatherSceneResolver.isPrecipitation($0.weatherCode)
+        }
+        guard !wet.isEmpty else {
+            return WeatherSceneResolver.snowCodes.contains(currentWeatherCode ?? -1)
+        }
         let snowCount = wet.filter {
             WeatherSceneResolver.snowCodes.contains($0.weatherCode ?? -1)
         }.count

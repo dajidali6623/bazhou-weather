@@ -194,10 +194,12 @@ enum Format {
         return "\(Int(value.rounded()))%"
     }
 
-    /// 降水量 mm，如 0.9mm；微量显示 0mm。
+    /// 降水量 mm，如 0.9mm；微量（<0.1mm）保留两位小数如 0.03mm，
+    /// 不写成 0mm，避免毛毛雨看着像没下。
     static func mm(_ value: Double?) -> String {
         guard let value else { return "—" }
-        if value < 0.05 { return "0mm" }
+        if value <= 0 { return "0mm" }
+        if value < 0.1 { return String(format: "%.2fmm", value) }
         return String(format: "%.1fmm", value)
     }
 

@@ -47,10 +47,38 @@ struct SmartForecastView: View {
         }
     }
 
+    /// 降水文案必须与当前/未来实际状况一致：正在下毛毛雨时，
+    /// 不能因为全天概率低就写「基本不下雨」。
     private func rainText(_ probability: Double?) -> String {
+        let current = bundle.main.current
+        if WeatherSceneResolver.isPrecipitation(current?.weatherCode)
+            || (current?.precipitation ?? 0) > 0 {
+            let condition = WeatherCodeInfo.text(current?.weatherCode)
+            return condition == "—" ? "当前有降水" : "当前\(condition)"
+        }
+        if let kind = upcomingPrecipitationKind {
+            guard let probability else { return "预计有\(kind)" }
+            return "预计有\(kind) · \(Format.percent(probability))"
+        }
         guard let probability else { return "降水概率 —" }
         if probability < 20 { return "基本不下雨 · \(Format.percent(probability))" }
         return "降水概率 \(Format.percent(probability))"
+    }
+
+    /// 未来 24 小时内首个降水（降水代码或降水量 >0，哪怕微量）的类型：
+    /// 「雨」或「雪」；无降水为 nil。
+    private var upcomingPrecipitationKind: String? {
+        guard let hourly = bundle.main.hourly,
+              let currentTime = bundle.main.current?.time else { return nil }
+        let start = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
+        for index in start..<min(start + 24, hourly.time.count) {
+            let code = hourly.weatherCode?[safe: index] ?? nil
+            let amount = hourly.precipitation?[safe: index] ?? nil
+            if WeatherSceneResolver.isPrecipitation(code) || (amount ?? 0) > 0 {
+                return WeatherSceneResolver.snowCodes.contains(code ?? -1) ? "雪" : "雨"
+            }
+        }
+        return nil
     }
 
     /// 只用一句人话表达本次预报的一致程度，不展示各数据源明细。

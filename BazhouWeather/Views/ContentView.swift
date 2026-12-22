@@ -443,6 +443,9 @@ struct ContentView: View {
         }
         guard let change else {
             if let rain = viewModel.rainOutlook(for: bundle), rain.expectsRain {
+                if rain.isCurrentlyPrecipitating {
+                    return "未来 24 小时以\(currentCategory)为主"
+                }
                 return "未来 12 小时留意\(rain.kindText)，其余时间\(currentCategory)"
             }
             return "未来 24 小时以\(currentCategory)为主，基本无雨雪"
@@ -484,7 +487,9 @@ struct ContentView: View {
             parts.append("空气\(Format.aqiLevel(aqi))")
         }
         if let rain = viewModel.rainOutlook(for: bundle), rain.expectsRain {
-            parts.append("未来 12 小时留意\(rain.kindText)")
+            parts.append(rain.isCurrentlyPrecipitating
+                         ? "当前有\(rain.kindText)"
+                         : "未来 12 小时留意\(rain.kindText)")
         } else if let probability = bundle.main.daily?.precipitationProbabilityMax?[safe: 0] ?? nil,
                   probability < 20 {
             parts.append("今天基本不下雨")
