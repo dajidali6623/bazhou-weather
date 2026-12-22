@@ -106,6 +106,9 @@ struct WeatherIcon: View {
     var code: Int?
     var isDay: Bool = true
     var size: CGFloat = 20
+    /// 浅底（小组件多云/阴/雪/雾霾）时云体加深，避免浅云贴浅底看不清；
+    /// 主 App 深色背景默认浅云，不受影响。
+    var onLightBackground: Bool = false
 
     var body: some View {
         Image(systemName: WeatherCodeInfo.symbol(code, isDay: isDay))
@@ -115,15 +118,21 @@ struct WeatherIcon: View {
             .accessibilityHidden(true)
     }
 
-    private var cloud: Color { Color(red: 0.82, green: 0.88, blue: 0.94) }
+    private var cloud: Color {
+        onLightBackground ? Color(red: 0.42, green: 0.53, blue: 0.66)
+                          : Color(red: 0.82, green: 0.88, blue: 0.94)
+    }
     private var sun: Color { Color(red: 1.0, green: 0.72, blue: 0.10) }
-    private var rain: Color { Color(red: 0.40, green: 0.72, blue: 1.0) }
+    private var rain: Color {
+        onLightBackground ? Color(red: 0.10, green: 0.42, blue: 0.85)
+                          : Color(red: 0.40, green: 0.72, blue: 1.0)
+    }
 
     /// palette 第一层：多数符号是云体，晴/夜是日/月本体。
     private var primary: Color {
         switch code {
         case 0, 1: return isDay ? sun : Color(red: 0.98, green: 0.85, blue: 0.45)
-        case 45, 48: return Color(red: 0.80, green: 0.83, blue: 0.86)
+        case 45, 48: return onLightBackground ? Color(red: 0.45, green: 0.50, blue: 0.55) : Color(red: 0.80, green: 0.83, blue: 0.86)
         default: return cloud
         }
     }
@@ -134,8 +143,8 @@ struct WeatherIcon: View {
         case 0, 1: return isDay ? Color(red: 1.0, green: 0.55, blue: 0.10)
                                  : Color(red: 0.85, green: 0.80, blue: 0.55)
         case 2: return isDay ? sun : Color(red: 0.98, green: 0.85, blue: 0.45)
-        case 45, 48: return Color(red: 0.78, green: 0.81, blue: 0.84)
-        case 71, 73, 75, 77, 85, 86: return Color(red: 0.55, green: 0.82, blue: 0.98)
+        case 45, 48: return onLightBackground ? Color(red: 0.38, green: 0.43, blue: 0.48) : Color(red: 0.78, green: 0.81, blue: 0.84)
+        case 71, 73, 75, 77, 85, 86: return onLightBackground ? Color(red: 0.15, green: 0.55, blue: 0.90) : Color(red: 0.55, green: 0.82, blue: 0.98)
         case 95, 96, 99: return Color(red: 1.0, green: 0.80, blue: 0.15)
         default: return rain
         }

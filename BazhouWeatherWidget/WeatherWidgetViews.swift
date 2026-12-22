@@ -6,15 +6,17 @@ import WidgetKit
 /// 多云灰蓝、阴天浅灰蓝、雪浅冷白蓝、雾霾浅灰黄（浅底深藏青字），
 /// 雨深灰蓝、夜深蓝（深底白字）；饱和度克制，不用艳蓝。
 /// 中尺寸布局学天迹左右分栏：左城市+大温度+状况高低温，
-/// 竖分隔线，右 5 小时 + 风速/日出日落一行。
+/// 竖分隔线，右 5 小时（垂直居中填满）+ 风速/日出日落一行。
+/// 系统深色模式时整组件切深底白字（保留场景色相压暗），不跟昼夜混。
 struct WeatherWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var colorScheme
     var entry: WeatherWidgetEntry
 
     var body: some View {
         content
             .containerBackground(for: .widget) {
-                WidgetWeatherBackground(entry: entry)
+                WidgetWeatherBackground(entry: entry, isSystemDark: colorScheme == .dark)
             }
     }
 
@@ -22,13 +24,13 @@ struct WeatherWidgetView: View {
     private var content: some View {
         switch family {
         case .systemMedium:
-            MediumWidgetView(entry: entry)
+            MediumWidgetView(entry: entry, isSystemDark: colorScheme == .dark)
         case .accessoryCircular:
             CircularWidgetView(entry: entry)
         case .accessoryRectangular:
             RectangularWidgetView(entry: entry)
         default:
-            SmallWidgetView(entry: entry)
+            SmallWidgetView(entry: entry, isSystemDark: colorScheme == .dark)
         }
     }
 }
@@ -72,6 +74,52 @@ private enum WidgetScene {
 
     init(entry: WeatherWidgetEntry) {
         self.init(code: entry.sceneCode ?? entry.weatherCode, isDay: entry.isDay)
+    }
+
+    /// 系统深色模式：保留场景色相整体压暗，深底白字；
+    /// 系统浅色：按场景本身深浅（晴/雨/夜深底，其余浅底深字）。
+    func isDarkBackground(isSystemDark: Bool) -> Bool {
+        isSystemDark || isDarkBackground
+    }
+
+    func gradient(isSystemDark: Bool) -> [Color] {
+        guard isSystemDark else { return gradient }
+        switch self {
+        case .sunny:
+            return [Color(red: 0.10, green: 0.22, blue: 0.38),
+                    Color(red: 0.18, green: 0.34, blue: 0.52)]
+        case .cloudy:
+            return [Color(red: 0.20, green: 0.28, blue: 0.36),
+                    Color(red: 0.30, green: 0.40, blue: 0.48)]
+        case .overcast:
+            return [Color(red: 0.23, green: 0.28, blue: 0.33),
+                    Color(red: 0.34, green: 0.40, blue: 0.46)]
+        case .rain:
+            return [Color(red: 0.13, green: 0.20, blue: 0.27),
+                    Color(red: 0.22, green: 0.31, blue: 0.39)]
+        case .thunder:
+            return [Color(red: 0.09, green: 0.13, blue: 0.22),
+                    Color(red: 0.18, green: 0.24, blue: 0.36)]
+        case .snow:
+            return [Color(red: 0.24, green: 0.33, blue: 0.43),
+                    Color(red: 0.36, green: 0.46, blue: 0.56)]
+        case .fog:
+            return [Color(red: 0.28, green: 0.27, blue: 0.20),
+                    Color(red: 0.39, green: 0.38, blue: 0.29)]
+        case .night:
+            return gradient
+        }
+    }
+
+    func foreground(isSystemDark: Bool) -> Color {
+        isDarkBackground(isSystemDark: isSystemDark)
+            ? .white : Color(red: 0.12, green: 0.20, blue: 0.28)
+    }
+
+    func accent(isSystemDark: Bool) -> Color {
+        isDarkBackground(isSystemDark: isSystemDark)
+            ? Color(red: 0.98, green: 0.72, blue: 0.42)
+            : Color(red: 0.72, green: 0.42, blue: 0.16)
     }
 
     /// 背景渐变（上→下），低饱和。
@@ -129,31 +177,36 @@ private enum WidgetScene {
 /// 纯色渐变背景，干净克制，不用写实图与手绘装饰。
 struct WidgetWeatherBackground: View {
     var entry: WeatherWidgetEntry
+    var isSystemDark: Bool = false
 
     var body: some View {
-        LinearGradient(colors: WidgetScene(entry: entry).gradient,
+        LinearGradient(colors: WidgetScene(entry: entry).gradient(isSystemDark: isSystemDark),
                        startPoint: .top, endPoint: .bottom)
     }
 }
 
-// MARK: - 桌面小尺寸：城市、大温度、状况高低温
+// MARK: - 桌面小尺寸：城市、大温度、状况高低温（上下均衡填满）
 
 struct SmallWidgetView: View {
     var entry: WeatherWidgetEntry
+    var isSystemDark: Bool = false
 
     private var scene: WidgetScene { WidgetScene(entry: entry) }
+    private var foreground: Color { scene.foreground(isSystemDark: isSystemDark) }
+    private var onLight: Bool { !scene.isDarkBackground(isSystemDark: isSystemDark) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(entry.placeName)
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 16, weight: .medium))
                 .lineLimit(1)
+            Spacer(minLength: 2)
             HStack(alignment: .center, spacing: 6) {
                 Text(Format.temp(entry.temperature))
-                    .font(.system(size: 44, weight: .light).monospacedDigit())
-                WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 24)
+                    .font(.system(size: 48, weight: .light).monospacedDigit())
+                WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 28,
+                            onLightBackground: onLight)
             }
-            Spacer(minLength: 0)
             if let hint = entry.nextRainHint {
                 Text(hint)
                     .font(.system(size: 13, weight: .medium))
@@ -163,106 +216,116 @@ struct SmallWidgetView: View {
                 Text(WeatherCodeInfo.text(entry.weatherCode))
                     .font(.system(size: 13, weight: .medium))
             }
+            Spacer(minLength: 2)
             Text("\(Format.temp(entry.high)) / \(Format.temp(entry.low))")
-                .font(.system(size: 13).monospacedDigit())
-                .opacity(0.85)
+                .font(.system(size: 14).monospacedDigit())
+                .opacity(0.9)
                 .lineLimit(1)
             if let updated = entry.updatedText {
                 Text(updated)
                     .font(.system(size: 11))
-                    .opacity(0.6)
+                    .opacity(0.65)
                     .lineLimit(1)
             }
         }
-        .foregroundStyle(scene.foreground)
+        .foregroundStyle(foreground)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 }
 
-// MARK: - 桌面中尺寸：天迹式左右分栏
+// MARK: - 桌面中尺寸：天迹式左右分栏（左右均衡、小时行垂直居中）
 
 struct MediumWidgetView: View {
     var entry: WeatherWidgetEntry
+    var isSystemDark: Bool = false
 
     private var scene: WidgetScene { WidgetScene(entry: entry) }
+    private var foreground: Color { scene.foreground(isSystemDark: isSystemDark) }
+    private var onLight: Bool { !scene.isDarkBackground(isSystemDark: isSystemDark) }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            // 左：城市 + 大温度（细体）+ 状况高低温 + 降雨/AQI 小字。
-            VStack(alignment: .leading, spacing: 1) {
+        HStack(alignment: .center, spacing: 14) {
+            // 左：城市顶、大温度居中、状况与空气/更新底，上下填满不留空。
+            VStack(alignment: .leading, spacing: 2) {
                 Text(entry.placeName)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .lineLimit(1)
+                Spacer(minLength: 2)
                 HStack(alignment: .center, spacing: 6) {
                     Text(Format.temp(entry.temperature))
-                        .font(.system(size: 42, weight: .light).monospacedDigit())
-                    WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 24)
+                        .font(.system(size: 48, weight: .light).monospacedDigit())
+                    WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 28,
+                                onLightBackground: onLight)
                 }
                 Text("\(WeatherCodeInfo.text(entry.weatherCode)) · \(Format.temp(entry.high)) / \(Format.temp(entry.low))")
                     .font(.system(size: 13, weight: .medium))
-                    .opacity(0.9)
+                    .opacity(0.92)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
+                Spacer(minLength: 2)
                 if let probability = entry.precipitationProbability, probability >= 10 {
                     Text("\(entry.precipitationKindText) \(Format.percent(probability))")
                         .font(.system(size: 12, weight: .medium))
-                        .opacity(0.85)
+                        .opacity(0.88)
                         .lineLimit(1)
                 }
                 if let aqi = entry.usAQI {
                     Text("空气 \(Int(aqi.rounded())) · \(Format.aqiLevel(aqi))")
                         .font(.system(size: 12, weight: .medium))
-                        .opacity(0.85)
+                        .opacity(0.88)
                         .lineLimit(1)
                 }
                 if let updated = entry.updatedText {
                     Text(updated)
                         .font(.system(size: 11))
-                        .opacity(0.6)
+                        .opacity(0.65)
                         .lineLimit(1)
                 }
             }
-            .frame(width: 112, alignment: .leading)
+            .frame(width: 116, alignment: .leading)
+            .frame(maxHeight: .infinity)
 
             // 竖分隔线。
             Rectangle()
-                .fill(scene.foreground.opacity(0.25))
+                .fill(foreground.opacity(0.28))
                 .frame(width: 1)
                 .padding(.vertical, 2)
 
-            // 右：5 小时（或降雨柱状图）+ 风速/日出日落一行。
+            // 右：5 小时（或降雨柱）整体垂直居中填满上部，
+            // 不再挤在顶部；风速/日出日落固定底部一行。
             VStack(alignment: .leading, spacing: 6) {
+                Spacer(minLength: 0)
                 if entry.hasRainInNext12Hours {
                     RainChartView(items: entry.rainHourly, isSnow: entry.isSnow,
-                                  foreground: scene.foreground)
+                                  foreground: foreground)
                 } else if !entry.hourly.isEmpty {
                     // 等宽网格：每列同宽，时刻/图标/温度三行定高居中，
-                    // 数字等宽，避免位数与图标宽窄不同造成参差。
+                    // 图标放大加深，数字等宽，避免参差与贴浅底看不清。
                     HStack(spacing: 0) {
                         ForEach(Array(entry.hourly.enumerated()), id: \.offset) { index, item in
-                            VStack(spacing: 4) {
+                            VStack(spacing: 6) {
                                 Text(item.label)
-                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                                    .foregroundStyle(index == 0 ? scene.accent
-                                                                : scene.foreground.opacity(0.85))
+                                    .font(.system(size: 13, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(index == 0
+                                        ? scene.accent(isSystemDark: isSystemDark)
+                                        : foreground.opacity(0.88))
                                     .lineLimit(1)
-                                    .frame(height: 15)
-                                WeatherIcon(code: item.weatherCode, isDay: item.isDay, size: 19)
-                                    .frame(width: 26, height: 22)
+                                    .frame(height: 16)
+                                WeatherIcon(code: item.weatherCode, isDay: item.isDay,
+                                            size: 24, onLightBackground: onLight)
+                                    .frame(width: 30, height: 26)
                                 Text(Format.temp(item.temperature))
-                                    .font(.system(size: 15, weight: .medium).monospacedDigit())
+                                    .font(.system(size: 16, weight: .medium).monospacedDigit())
                                     .lineLimit(1)
-                                    .frame(height: 18)
+                                    .frame(height: 19)
                             }
                             .frame(maxWidth: .infinity)
                         }
                     }
                 }
                 Spacer(minLength: 0)
-                Divider().overlay(scene.foreground.opacity(0.25))
-                // 风速 + 日出日落一行完整显示：小字号、等宽数字、紧间距，
-                // 两端对齐占满右栏，不截断。
+                Divider().overlay(foreground.opacity(0.28))
+                // 风速 + 日出日落一行完整显示：等宽数字、两端对齐占满右栏。
                 HStack(spacing: 8) {
                     if let wind = entry.windSpeed {
                         HStack(spacing: 3) {
@@ -286,10 +349,11 @@ struct MediumWidgetView: View {
                         }
                     }
                 }
-                .opacity(0.9)
+                .opacity(0.92)
             }
+            .frame(maxHeight: .infinity)
         }
-        .foregroundStyle(scene.foreground)
+        .foregroundStyle(foreground)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 }
@@ -303,7 +367,7 @@ struct RainChartView: View {
     var isSnow: Bool = false
     var foreground: Color = .white
 
-    private let maxBarHeight: CGFloat = 28
+    private let maxBarHeight: CGFloat = 36
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
