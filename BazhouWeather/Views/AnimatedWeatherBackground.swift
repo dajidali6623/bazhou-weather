@@ -34,9 +34,9 @@ struct AnimatedWeatherBackground: View {
             }
             // 夜晚的雨/雪/阴场景压暗；系统深色模式下白天场景也略压暗，避免刺眼。
             if !isDay && scene != .night {
-                Color.black.opacity(0.28)
+                Color.black.opacity(0.16)
             } else if colorScheme == .dark && isDay {
-                Color.black.opacity(0.18)
+                Color.black.opacity(0.06)
             }
         }
         .ignoresSafeArea()

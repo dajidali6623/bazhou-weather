@@ -19,14 +19,41 @@ extension View {
     }
 }
 
-/// 通用卡片容器：毛玻璃材质，叠在天气渐变背景上（苹果天气风格）。
+/// 轻薄毛玻璃：低透明白 + ultraThinMaterial + 细描边 + 柔和阴影，避免灰色厚重块。
+struct GlassBackground: ViewModifier {
+    var cornerRadius: CGFloat = 20
+    func body(content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: cornerRadius)
+                        .fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: cornerRadius)
+                        .fill(Color.white.opacity(0.14))
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5)
+            )
+            .shadow(color: Color.black.opacity(0.08), radius: 12, y: 4)
+    }
+}
+
+extension View {
+    func glassCard(cornerRadius: CGFloat = 20) -> some View {
+        modifier(GlassBackground(cornerRadius: cornerRadius))
+    }
+}
+
+/// 通用卡片容器：轻薄毛玻璃，叠在天气渐变背景上（苹果天气风格）。
 struct Card<Content: View>: View {
     var title: String? = nil
     var systemImage: String? = nil
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             if let title {
                 HStack(spacing: 6) {
                     if let systemImage {
@@ -34,18 +61,15 @@ struct Card<Content: View>: View {
                             .foregroundStyle(.secondary)
                     }
                     Text(title)
-                        .font(.headline)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
             }
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
-        )
+        .padding(14)
+        .glassCard(cornerRadius: 20)
     }
 }
 
@@ -71,11 +95,7 @@ struct DetailCell: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
-        )
+        .glassCard(cornerRadius: 16)
     }
 }
 

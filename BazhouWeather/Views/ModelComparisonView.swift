@@ -9,8 +9,8 @@ struct ModelComparisonView: View {
 
     var body: some View {
         Card(title: "多模型对比", systemImage: "scale.3d") {
-            Text("同一地点、同一天，各家预报差多少一眼看清。几家越接近，预报越可信；差得越多，越要留有余地。综合参考取各家中位数，不是官方预报。")
-                .font(.footnote)
+            Text("各家越接近越可信 · 综合取中位数")
+                .font(.caption)
                 .foregroundStyle(.secondary)
 
             if let today = comparisons.first {
@@ -33,7 +33,7 @@ struct ModelComparisonView: View {
 
     @ViewBuilder
     private func todayTable(_ today: DayComparison) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 6) {
             // 表头
             HStack {
                 Text("数据源").frame(maxWidth: .infinity, alignment: .leading)
@@ -53,23 +53,27 @@ struct ModelComparisonView: View {
             // 综合参考 + 最大温差
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("综合参考（中位数）")
+                    Text("综合参考")
                         .font(.subheadline.weight(.semibold))
-                    Text("\(Format.temp(today.medianLow)) ~ \(Format.temp(today.medianHigh)) · 降水概率 \(Format.percent(today.medianPrecipitation))")
+                    Text("\(Format.temp(today.medianLow)) ~ \(Format.temp(today.medianHigh)) · 雨 \(Format.percent(today.medianPrecipitation))")
                         .font(.subheadline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("最大温差 \(Format.spread(today.maxSpread))")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(spreadColor(today.maxSpread))
-                    Text("最高温差 \(Format.spread(today.highSpread)) · 最低温差 \(Format.spread(today.lowSpread))")
+                    Text("高差 \(Format.spread(today.highSpread)) · 低差 \(Format.spread(today.lowSpread))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
             }
             .padding(12)
-            .background(Color.accentColor.opacity(0.10),
+            .background(Color.white.opacity(0.10),
                         in: RoundedRectangle(cornerRadius: 12))
         }
     }
@@ -98,16 +102,16 @@ struct ModelComparisonView: View {
         case .notConfigured:
             HStack(spacing: 6) {
                 SourceDot(color: entry.color.opacity(0.35))
-                Text(entry.name).font(.subheadline)
+                Text(entry.name).font(.caption).foregroundStyle(.secondary)
                 Text("未配置").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("去设置填 Key") { onOpenSettings() }
-                    .font(.caption)
+                    .font(.caption2)
             }
         case .failed(let message):
             HStack(spacing: 6) {
                 SourceDot(color: entry.color.opacity(0.35))
-                Text(entry.name).font(.subheadline)
+                Text(entry.name).font(.caption).foregroundStyle(.secondary)
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -151,7 +155,7 @@ struct ModelComparisonView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
-                    .background(Color(uiColor: .tertiarySystemGroupedBackground),
+                    .background(Color.white.opacity(0.08),
                                 in: RoundedRectangle(cornerRadius: 10))
                 }
             }

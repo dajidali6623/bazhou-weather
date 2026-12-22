@@ -49,36 +49,7 @@ struct ContentView: View {
                 AnimatedWeatherBackground(weatherCode: currentWeatherCode,
                                           isDay: currentIsDay)
             }
-            .navigationTitle(viewModel.place.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    Button {
-                        Task { await viewModel.locate() }
-                    } label: {
-                        Image(systemName: viewModel.place.isCurrentLocation
-                              ? "location.fill" : "location")
-                    }
-                    .accessibilityLabel("当前定位天气")
-                    Button {
-                        viewModel.toggleFavorite(viewModel.place)
-                    } label: {
-                        Image(systemName: viewModel.isFavorite(viewModel.place)
-                              ? "star.fill" : "star")
-                    }
-                    .accessibilityLabel("收藏当前城市")
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { showCitySearch = true } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-                    .accessibilityLabel("搜索城市")
-                    Button { showSettings = true } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("设置")
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showCitySearch) {
                 CitySearchView(viewModel: viewModel)
             }
@@ -94,7 +65,8 @@ struct ContentView: View {
 
     private func loadedView(_ bundle: WeatherBundle) -> some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: 12) {
+                headerBar
                 if let notice = viewModel.notice {
                     noticeBanner(notice)
                 }
@@ -124,7 +96,9 @@ struct ContentView: View {
                     .cardEntrance(8, appeared: appeared)
                 footer(bundle)
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 16)
         }
         .refreshable { await viewModel.refresh() }
         // 渐变背景上统一白色文字（苹果天气风格）；设置/搜索页仍跟随系统深浅色。
@@ -149,37 +123,70 @@ struct ContentView: View {
                     in: RoundedRectangle(cornerRadius: 12))
     }
 
+    /// 顶部小按钮行：半透明小圆按钮，不要大胶囊。
+    private var headerBar: some View {
+        HStack(spacing: 10) {
+            headerButton(viewModel.place.isCurrentLocation ? "location.fill" : "location",
+                         label: "当前定位天气") {
+                Task { await viewModel.locate() }
+            }
+            headerButton(viewModel.isFavorite(viewModel.place) ? "star.fill" : "star",
+                         label: "收藏当前城市") {
+                viewModel.toggleFavorite(viewModel.place)
+            }
+            Spacer()
+            headerButton("magnifyingglass", label: "搜索城市") { showCitySearch = true }
+            headerButton("gearshape", label: "设置") { showSettings = true }
+        }
+    }
+
+    private func headerButton(_ systemImage: String, label: String,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(Color.white.opacity(0.16), in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5))
+        }
+        .accessibilityLabel(label)
+    }
+
+    /// 当前天气：无卡片背景，直接浮在动态背景上（苹果天气风格）。
     private func currentCard(_ bundle: WeatherBundle) -> some View {
         let current = bundle.main.current
         let today = bundle.main.daily
         let isDay = (current?.isDay ?? 1) == 1
-        return Card {
-            VStack(spacing: 6) {
-                if !bundle.place.subtitle.isEmpty {
-                    Text(bundle.place.subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                HStack(alignment: .center, spacing: 12) {
-                    Image(systemName: WeatherCodeInfo.symbol(current?.weatherCode, isDay: isDay))
-                        .font(.system(size: 52))
-                        .foregroundStyle(.orange)
-                        .symbolRenderingMode(.multicolor)
-                    Text(Format.temp(current?.temperature))
-                        .font(.system(size: 84, weight: .thin))
-                        .contentTransition(.numericText())
-                        .animation(.spring(response: 0.6, dampingFraction: 0.85),
-                                   value: current?.temperature)
-                }
-                Text(WeatherCodeInfo.text(current?.weatherCode))
-                    .font(.title3)
-                Text("最高 \(Format.temp(today?.temperatureMax?[safe: 0] ?? nil)) · 最低 \(Format.temp(today?.temperatureMin?[safe: 0] ?? nil)) · 体感 \(Format.temp(current?.apparentTemperature))")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        return VStack(spacing: 2) {
+            Text(bundle.place.name)
+                .font(.title2.weight(.medium))
+            if !bundle.place.subtitle.isEmpty {
+                Text(bundle.place.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.75))
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            HStack(alignment: .center, spacing: 8) {
+                Image(systemName: WeatherCodeInfo.symbol(current?.weatherCode, isDay: isDay))
+                    .font(.system(size: 44))
+                    .symbolRenderingMode(.multicolor)
+                Text(Format.temp(current?.temperature))
+                    .font(.system(size: 96, weight: .thin))
+                    .contentTransition(.numericText())
+                    .animation(.spring(response: 0.6, dampingFraction: 0.85),
+                               value: current?.temperature)
+            }
+            .padding(.vertical, -6)
+            Text(WeatherCodeInfo.text(current?.weatherCode))
+                .font(.title3.weight(.medium))
+            Text("最高 \(Format.temp(today?.temperatureMax?[safe: 0] ?? nil)) · 最低 \(Format.temp(today?.temperatureMin?[safe: 0] ?? nil)) · 体感 \(Format.temp(current?.apparentTemperature))")
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.85))
         }
+        .frame(maxWidth: .infinity)
+        .foregroundStyle(.white)
+        .shadow(color: Color.black.opacity(0.18), radius: 8, y: 2)
+        .padding(.vertical, 10)
     }
 
     private func footer(_ bundle: WeatherBundle) -> some View {

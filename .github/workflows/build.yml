@@ -41,6 +41,8 @@ jobs:
           echo "App: $APP_PATH"
           ls -R "$APP_PATH/PlugIns"
           test -d "$APP_PATH/PlugIns/BazhouWeatherWidget.appex"
+          ls "$APP_PATH" | grep -i appicon || echo "WARN: no AppIcon files in .app"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" "$APP_PATH/Info.plist" || true
 
       # 未签名 IPA 打包：Payload 文件夹里放 .app（内含 PlugIns 小组件），zip 后改名 .ipa
       - name: Package unsigned IPA
