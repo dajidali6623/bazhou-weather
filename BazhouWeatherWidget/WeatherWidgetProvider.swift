@@ -16,8 +16,6 @@ struct WeatherWidgetEntry: TimelineEntry {
     var hourly: [HourlyItem]
     /// 未来 12 小时逐小时降水（降水量 mm + 降水概率 %），中尺寸有雨时画柱状图。
     var rainHourly: [RainItem]
-    /// 多数据源今日高低温的最大分歧（度），只用于一致性提示；取不到为 nil。
-    var consensusSpread: Double?
     /// US AQI（Open-Meteo 空气质量模型估算）；取不到为 nil，中尺寸不显示该行。
     var usAQI: Double?
 
@@ -78,7 +76,6 @@ struct WeatherWidgetEntry: TimelineEntry {
             rainHourly: (0..<12).map { offset in
                 RainItem(label: "\(12 + offset)时", precipitation: 0, probability: 10)
             },
-            consensusSpread: 1.6,
             usAQI: 68
         )
     }
@@ -124,7 +121,6 @@ enum WidgetWeatherFetcher {
         async let aqiTask = fetchUSAQI(place: place)
         let main = await mainTask
         let models = await modelsTask
-        let spread = consensusSpread(models: models)
         let usAQI = await aqiTask
 
         guard let main else {
@@ -133,7 +129,7 @@ enum WidgetWeatherFetcher {
                 date: Date(), placeName: place.name,
                 temperature: nil, weatherCode: nil, isDay: true,
                 high: nil, low: nil, precipitationProbability: nil,
-                hourly: [], rainHourly: [], consensusSpread: spread, usAQI: usAQI
+                hourly: [], rainHourly: [], usAQI: usAQI
             )
         }
 
@@ -154,7 +150,6 @@ enum WidgetWeatherFetcher {
             }) ?? (main.daily?.precipitationProbabilityMax?.first ?? nil),
             hourly: hourlyItems(from: main, models: models, timeZone: timeZone),
             rainHourly: rainItems(from: main, models: models, timeZone: timeZone),
-            consensusSpread: spread,
             usAQI: usAQI
         )
     }
@@ -263,14 +258,6 @@ enum WidgetWeatherFetcher {
         return (sorted[mid - 1] + sorted[mid]) / 2
     }
 
-    private static func consensusSpread(models: [WidgetForecastResponse]) -> Double? {
-        let highs = models.compactMap { $0.daily?.temperatureMax?.first ?? nil }
-        let lows = models.compactMap { $0.daily?.temperatureMin?.first ?? nil }
-        guard highs.count > 1, lows.count > 1,
-              let hMax = highs.max(), let hMin = highs.min(),
-              let lMax = lows.max(), let lMin = lows.min() else { return nil }
-        return max(hMax - hMin, lMax - lMin)
-    }
 
     /// US AQI：Open-Meteo Air Quality API（模型估算），失败返回 nil 不影响天气。
     private static func fetchUSAQI(place: Place) async -> Double? {
