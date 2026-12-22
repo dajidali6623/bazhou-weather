@@ -194,6 +194,22 @@ enum Format {
         return "\(Int(value.rounded()))%"
     }
 
+    /// 降水量 mm，如 0.9mm；微量显示 0mm。
+    static func mm(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        if value < 0.05 { return "0mm" }
+        return String(format: "%.1fmm", value)
+    }
+
+    /// 降水量柱状图刻度上限：按峰值取整档（1/2/5/10mm…），柱高=降水量/上限。
+    static func precipitationCeiling(maxAmount: Double) -> Double {
+        if maxAmount <= 1 { return 1 }
+        if maxAmount <= 2 { return 2 }
+        if maxAmount <= 5 { return 5 }
+        if maxAmount <= 10 { return 10 }
+        return (maxAmount / 10).rounded(.up) * 10
+    }
+
     /// 风向角度 → 十六方位中文。
     static func windDirection(_ degrees: Double?) -> String {
         guard let degrees else { return "—" }

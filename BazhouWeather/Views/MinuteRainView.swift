@@ -159,7 +159,7 @@ struct MinuteRainView: View {
                         .fixedSize()
                 }
             }
-            Text("逐小时降水概率见 24 小时预报")
+            Text("逐小时降水量见 24 小时预报")
                 .font(.caption2)
                 .foregroundStyle(AppTheme.tertiaryInk)
         }

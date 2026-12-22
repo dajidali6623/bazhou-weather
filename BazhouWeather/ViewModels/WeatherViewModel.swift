@@ -189,7 +189,7 @@ final class WeatherViewModel: ObservableObject {
     /// 按 bundle 的抓取时刻+地点缓存，刷新后自动失效。
     private var derivedKey: String?
     private var cachedHourlyPoints: [HourlyPoint] = []
-    private var cachedHourlyPrecipitation: [(date: Date, probability: Double)] = []
+    private var cachedHourlyPrecipitation: [(date: Date, probability: Double, amount: Double)] = []
     private var cachedRainOutlook: RainOutlook?
     private var rainOutlookComputed = false
 
@@ -229,23 +229,24 @@ final class WeatherViewModel: ObservableObject {
         }
     }
 
-    /// 未来 24 小时降水概率（智能预报合成结果），用于柱状图。
-    func hourlyPrecipitation(for bundle: WeatherBundle) -> [(date: Date, probability: Double)] {
+    /// 未来 24 小时降水（概率 % + 降水量 mm，智能预报合成结果），柱状图用降水量。
+    func hourlyPrecipitation(for bundle: WeatherBundle) -> [(date: Date, probability: Double, amount: Double)] {
         _ = derivedCacheValid(for: bundle)
         return cachedHourlyPrecipitation
     }
 
-    private func computeHourlyPrecipitation(for bundle: WeatherBundle) -> [(date: Date, probability: Double)] {
+    private func computeHourlyPrecipitation(for bundle: WeatherBundle) -> [(date: Date, probability: Double, amount: Double)] {
         guard let hourly = bundle.main.hourly,
               let currentTime = bundle.main.current?.time else { return [] }
         let startIndex = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
-        return (0..<24).compactMap { offset -> (date: Date, probability: Double)? in
+        return (0..<24).compactMap { offset -> (date: Date, probability: Double, amount: Double)? in
             let index = startIndex + offset
             guard let timeKey = hourly.time[safe: index],
-                  let date = APIDate.parse(timeKey, timeZone: bundle.timeZone),
-                  let probability = hourly.precipitationProbability?[safe: index] ?? nil
+                  let date = APIDate.parse(timeKey, timeZone: bundle.timeZone)
             else { return nil }
-            return (date, probability)
+            return (date,
+                    (hourly.precipitationProbability?[safe: index] ?? nil) ?? 0,
+                    (hourly.precipitation?[safe: index] ?? nil) ?? 0)
         }
     }
 

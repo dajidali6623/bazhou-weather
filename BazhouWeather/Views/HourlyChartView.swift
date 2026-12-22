@@ -5,10 +5,12 @@ private struct PrecipitationPoint: Identifiable {
     var id: Date { date }
     var date: Date
     var probability: Double
+    /// 该小时降水量（mm），柱高与数字标注用这个。
+    var amount: Double
 }
 
 /// 24 小时预报：单线温度曲线 + 当前点标注，标题右侧区间摘要；
-/// 下方保留逐小时降水概率圆角柱（有降水概率时才显示）。
+/// 下方保留逐小时降水量圆角柱（有降水量时才显示，柱高=降水量 mm）。
 struct HourlyChartView: View {
     var bundle: WeatherBundle
     @ObservedObject var viewModel: WeatherViewModel
@@ -21,7 +23,7 @@ struct HourlyChartView: View {
     var body: some View {
         let points = viewModel.hourlyPoints(for: bundle)
         let precipitation = viewModel.hourlyPrecipitation(for: bundle)
-            .map { PrecipitationPoint(date: $0.date, probability: $0.probability) }
+            .map { PrecipitationPoint(date: $0.date, probability: $0.probability, amount: $0.amount) }
         Card(title: "24 小时预报", systemImage: "clock",
              trailing: summaryText(points, precipitation: precipitation), tint: .indigo) {
             if points.isEmpty {
@@ -41,32 +43,34 @@ struct HourlyChartView: View {
                     selectedIndex = nil
                 }
 
-            if precipitation.contains(where: { $0.probability >= 10 }) {
-                Text("逐小时降水概率")
+            if precipitation.contains(where: { $0.amount >= 0.1 }) {
+                Text("逐小时降水量")
                     .font(.subheadline.weight(.semibold))
                 precipitationChart(precipitation)
             }
         }
     }
 
-    /// 逐小时降水概率柱：自绘等分列（不用 Chart annotation，避免数字与柱子错位）。
-    /// 每列数字与柱子同列居中，数字严格对齐对应柱顶；图高加大、柱子更醒目。
+    /// 逐小时降水量柱：自绘等分列（不用 Chart annotation，避免数字与柱子错位）。
+    /// 柱高=降水量 mm（按峰值取整档刻度），每列 mm 数字与柱子同列居中对齐柱顶。
     private func precipitationChart(_ precipitation: [PrecipitationPoint]) -> some View {
+        let ceiling = Format.precipitationCeiling(
+            maxAmount: precipitation.map(\.amount).max() ?? 0)
         let barMaxHeight: CGFloat = 118
         let plotHeight: CGFloat = 136 // 柱高 118 + 数字标注区 18
         return HStack(alignment: .top, spacing: 4) {
             VStack(spacing: 2) {
                 ZStack(alignment: .bottomLeading) {
-                    // 0 / 50 / 100% 网格线，与柱高同一刻度。
-                    ForEach([0.0, 50.0, 100.0], id: \.self) { value in
+                    // 0 / 半档 / 满档 mm 网格线，与柱高同一刻度。
+                    ForEach([0.0, ceiling / 2, ceiling], id: \.self) { value in
                         Rectangle()
                             .fill(AppTheme.secondaryInk.opacity(0.18))
                             .frame(height: 1)
-                            .offset(y: -CGFloat(value) / 100 * barMaxHeight)
+                            .offset(y: -CGFloat(value / ceiling) * barMaxHeight)
                     }
                     HStack(alignment: .bottom, spacing: 0) {
                         ForEach(Array(precipitation.enumerated()), id: \.offset) { index, item in
-                            let barHeight = max(4, CGFloat(min(item.probability, 100)) / 100 * barMaxHeight)
+                            let barHeight = item.amount > 0 ? max(4, CGFloat(item.amount / ceiling) * barMaxHeight) : 2
                             ZStack(alignment: .bottom) {
                                 // 淡色轨道衬底，柱子更醒目、列宽更清楚。
                                 RoundedRectangle(cornerRadius: 4.5, style: .continuous)
@@ -78,9 +82,9 @@ struct HourlyChartView: View {
                                                  Color(red: 0.20, green: 0.52, blue: 0.82)],
                                         startPoint: .bottom, endPoint: .top))
                                     .frame(width: 9, height: barHeight)
-                                // 每 3 小时标百分比：与柱子同列居中，紧贴柱顶上方。
+                                // 每 3 小时标降水量 mm：与柱子同列居中，紧贴柱顶上方。
                                 if index % 3 == 0 {
-                                    Text(Format.percent(item.probability))
+                                    Text(Format.mm(item.amount))
                                         .font(.system(size: 11, weight: .semibold)
                                             .monospacedDigit())
                                         .foregroundStyle(AppTheme.secondaryInk)
@@ -120,14 +124,14 @@ struct HourlyChartView: View {
             }
             // Y 轴刻度：与网格线同高对齐。
             ZStack(alignment: .topTrailing) {
-                Text("100%").offset(y: 11)
-                Text("50%").offset(y: 70)
-                Text("0%").offset(y: 129)
+                Text(Format.mm(ceiling)).offset(y: 11)
+                Text(Format.mm(ceiling / 2)).offset(y: 70)
+                Text("0mm").offset(y: 129)
             }
             .font(.caption2.weight(.medium))
             .foregroundStyle(AppTheme.secondaryInk)
             .monospacedDigit()
-            .frame(width: 36, height: plotHeight, alignment: .topTrailing)
+            .frame(width: 44, height: plotHeight, alignment: .topTrailing)
         }
     }
 

@@ -290,8 +290,8 @@ struct MediumWidgetView: View {
 
 // MARK: - 逐小时降雨柱状图（未来 12 小时，中尺寸右栏）
 
-/// 圆角渐变柱：柱高为降水概率 %，与主 App 24 小时预报卡同一口径，
-/// 青绿→蓝色按概率变色。数据是逐小时预报，不是分钟级雷达实况。
+/// 圆角渐变柱：柱高为降水量 mm，与主 App 24 小时预报卡同一口径，
+/// 青绿→蓝色按降水量变色。数据是逐小时预报，不是分钟级雷达实况。
 struct RainChartView: View {
     var items: [WeatherWidgetEntry.RainItem]
     var isSnow: Bool = false
@@ -306,8 +306,8 @@ struct RainChartView: View {
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                if let maxProbability = items.compactMap(\.probability).max() {
-                    Text("最大 \(Format.percent(maxProbability))")
+                if let maxAmount = items.compactMap(\.precipitation).max() {
+                    Text("最大 \(Format.mm(maxAmount))")
                         .font(.system(size: 11, weight: .medium))
                         .opacity(0.85)
                 }
@@ -315,9 +315,9 @@ struct RainChartView: View {
             HStack(alignment: .bottom, spacing: 3) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     VStack(spacing: 2) {
-                        // 每 3 小时在柱顶标百分比数字，其余占位保底边对齐；
-                        // 峰值另在标题右侧「最大 X%」标出。
-                        Text(index % 3 == 0 ? Format.percent(item.probability) : " ")
+                        // 每 3 小时在柱顶标降水量 mm，其余占位保底边对齐；
+                        // 峰值另在标题右侧「最大 Xmm」标出。
+                        Text(index % 3 == 0 ? Format.mm(item.precipitation) : " ")
                             .font(.system(size: 9, weight: .medium).monospacedDigit())
                             .opacity(0.9)
                             .lineLimit(1)
@@ -342,17 +342,20 @@ struct RainChartView: View {
     }
 
     private func barHeight(for item: WeatherWidgetEntry.RainItem) -> CGFloat {
-        let fraction = min(max((item.probability ?? 0) / 100, 0), 1)
-        return max(4, maxBarHeight * CGFloat(fraction))
+        let ceiling = Format.precipitationCeiling(
+            maxAmount: items.compactMap(\.precipitation).max() ?? 0)
+        let amount = item.precipitation ?? 0
+        guard amount > 0 else { return 3 }
+        return max(4, maxBarHeight * CGFloat(amount / ceiling))
     }
 
     private func barColors(for item: WeatherWidgetEntry.RainItem) -> [Color] {
-        let probability = item.probability ?? 0
-        if probability >= 85 {
+        let amount = item.precipitation ?? 0
+        if amount >= 2.5 {
             return [Color(red: 0.22, green: 0.48, blue: 0.82),
                     Color(red: 0.42, green: 0.68, blue: 0.92)]
         }
-        if probability >= 55 {
+        if amount >= 0.5 {
             return [Color(red: 0.26, green: 0.62, blue: 0.80),
                     Color(red: 0.48, green: 0.80, blue: 0.88)]
         }
