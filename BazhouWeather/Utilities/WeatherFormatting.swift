@@ -268,15 +268,16 @@ enum Format {
 
     /// AQI 数值区间 → 等级文字。数值区间与中国 AQI 分级区间一致，
     /// 但本 App 的数值是 US AQI 口径（见空气质量卡片注明），不等同中国监测 AQI。
+    /// US AQI 等级词（国外标准口径，da 2026-12-28 定版：数据用国内、标准用国外）。
     static func aqiLevel(_ value: Double?) -> String {
         guard let value else { return "—" }
         switch value {
-        case ..<51: return "优"
-        case ..<101: return "良"
-        case ..<151: return "轻度污染"
-        case ..<201: return "中度污染"
-        case ..<301: return "重度污染"
-        default: return "严重污染"
+        case ..<51: return "良好"
+        case ..<101: return "中等"
+        case ..<151: return "对敏感人群不健康"
+        case ..<201: return "不健康"
+        case ..<301: return "非常不健康"
+        default: return "危险"
         }
     }
 

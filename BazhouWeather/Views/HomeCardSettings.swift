@@ -34,8 +34,8 @@ enum HomeCard: String, CaseIterable, Codable, Identifiable {
         case .minuteRain: return "降雨/降雪预报：累计量、开始·最强·停止与逐小时降水量柱，配彩云 Token 附分钟级降水图（有雨/雪时才显示并自动置顶）"
         case .hourly: return "未来 24 小时逐小时预报"
         case .daily: return "未来 10 天温度区间"
-        case .airQuality: return "AQI 与 PM2.5（与风并排半宽）"
-        case .wind: return "风速、风向与阵风（与空气质量并排半宽）"
+        case .airQuality: return "US AQI 等级、彩色指示条与 PM2.5（默认显示）"
+        case .wind: return "风速、风向与阵风"
         case .sun: return "日出、日落与白昼时长（与生活指数并排半宽）"
         case .lifeIndex: return "穿衣、洗车与感冒提示（与日出日落并排半宽）"
         case .details: return "苹果式双列网格：紫外线、日出日落、风、降水、体感、湿度、能见度、气压、空气质量"
@@ -69,18 +69,18 @@ struct HomeCardConfig: Codable, Identifiable, Equatable {
 final class HomeCardStore: ObservableObject {
     @Published private(set) var configs: [HomeCardConfig]
 
-    private static let defaultsKey = "homeCards.v2.apple"
+    private static let defaultsKey = "homeCards.v3.apple"
 
-    /// 苹果天气式默认顺序：小时 → 10 日 → 详情网格；
-    /// 降水卡有雨时自动置顶。空气质量/风/日出日落已并入详情网格，
-    /// 独立卡与智能预报默认隐藏，可在自定义里打开。
+    /// 苹果天气式默认顺序：空气质量 → 小时 → 10 日 → 详情网格；
+    /// 降水卡有雨时自动置顶到空气质量之前。空气质量默认显示（da 2026-12-28 明确，
+    /// 不要藏在自定义里）；风/日出日落已并入详情网格，独立卡与智能预报默认隐藏。
     static var defaultConfigs: [HomeCardConfig] {
         [
             HomeCardConfig(card: .minuteRain, isVisible: true),
+            HomeCardConfig(card: .airQuality, isVisible: true),
             HomeCardConfig(card: .hourly, isVisible: true),
             HomeCardConfig(card: .daily, isVisible: true),
             HomeCardConfig(card: .details, isVisible: true),
-            HomeCardConfig(card: .airQuality, isVisible: false),
             HomeCardConfig(card: .wind, isVisible: false),
             HomeCardConfig(card: .sun, isVisible: false),
             HomeCardConfig(card: .lifeIndex, isVisible: false),

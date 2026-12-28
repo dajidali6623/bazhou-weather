@@ -301,11 +301,10 @@ struct ContentView: View {
             }
     }
 
-    /// 半宽双卡配对组：日出日落+生活指数、空气质量+风。
-    /// 组内两张相邻（任一顺序）时并排半宽；单独出现或被拖开则全宽显示。
+    /// 半宽双卡配对组：日出日落+生活指数相邻时并排半宽。
+    /// 空气质量是苹果式全宽卡（等级词+渐变条+说明），不再与风配对。
     private static let pairGroups: [Set<HomeCard>] = [
-        [.sun, .lifeIndex],
-        [.airQuality, .wind]
+        [.sun, .lifeIndex]
     ]
 
     private func pairPartner(_ card: HomeCard, in visible: [HomeCard],

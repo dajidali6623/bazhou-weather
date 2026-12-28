@@ -246,35 +246,17 @@ struct AirQualityView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// 苹果天气式全宽卡：等级词大字 + 彩色渐变条（圆点定位）+ 一句说明，
+    /// 下方保留污染物明细。等级按 US AQI 国外标准。
     @ViewBuilder
     private func content(_ air: AirQualityCurrent) -> some View {
         let aqi = air.usAQI ?? 0
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(Int(aqi.rounded()))")
-                .font(.system(size: 52, weight: .light))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Format.aqiLevel(aqi))
-                    .font(.title3.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3)
-                    .background(Self.levelColor(aqi).opacity(0.85), in: Capsule())
-                    .foregroundStyle(.white)
-                Text("US AQI 口径")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-            if let european = air.europeanAQI {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("欧洲 AQI")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("\(Int(european.rounded()))")
-                        .font(.title3.weight(.semibold))
-                }
-            }
-        }
+        Text(Format.aqiLevel(aqi))
+            .font(.system(size: 28, weight: .semibold))
         aqiBar(aqi)
+        Text(airQualitySentence(air, aqi: aqi))
+            .font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true)
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()),
                             GridItem(.flexible())], spacing: 10) {
             pollutant("PM2.5", air.pm25, unit: "µg/m³")
@@ -285,11 +267,28 @@ struct AirQualityView: View {
             // CO 接口单位 µg/m³，国内习惯用 mg/m³，换算后展示。
             pollutant("一氧化碳", air.carbonMonoxide.map { $0 / 1000 }, unit: "mg/m³", decimals: 2)
         }
-        Text(aqi >= 200
-             ? "数据源：Open-Meteo 空气质量模型估算（US AQI 口径），非监测站实测；模型数值偏高时可能高于当地发布值，出行防护请以当地气象/环保部门发布为准。"
-             : "数据源：Open-Meteo 空气质量模型估算，非监测站实测；US AQI 与中国 AQI 口径不同，数值不可直接等同当地发布的 AQI。")
+        Text("US AQI \(Int(aqi.rounded())) · 国外标准口径，模型估算非监测站实测，数值与国内 AQI 不可直接等同。")
             .font(.caption)
             .foregroundStyle(.secondary)
+    }
+
+    /// 一句说明：按 US AQI 等级给健康提示，带 PM2.5 数值。
+    private func airQualitySentence(_ air: AirQualityCurrent, aqi: Double) -> String {
+        let pm = air.pm25.map { "PM2.5 \(Int($0.rounded())) µg/m³。" } ?? ""
+        switch aqi {
+        case ..<51:
+            return "空气清新，适合户外活动。\(pm)"
+        case ..<101:
+            return "空气质量可接受，极少数敏感人群留意。\(pm)"
+        case ..<151:
+            return "敏感人群减少长时间户外活动。\(pm)"
+        case ..<201:
+            return "建议减少户外活动，外出注意防护。\(pm)"
+        case ..<301:
+            return "避免户外活动，外出佩戴口罩。\(pm)"
+        default:
+            return "空气污染严重，尽量留在室内。\(pm)"
+        }
     }
 
     /// 颜色指示条：绿→黄→橙→红→紫→褐，标记点按 AQI/300 定位（封顶）。
