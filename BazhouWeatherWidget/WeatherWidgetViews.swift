@@ -180,10 +180,12 @@ struct WidgetWeatherBackground: View {
                 case .night:
                     moonGlow(size: size)
                     stars(size: size)
-                case .overcast where !entry.isDay:
-                    moonGlow(size: size)
+                case .overcast:
+                    if !entry.isDay {
+                        moonGlow(size: size)
+                    }
                 default:
-                    break
+                    EmptyView()
                 }
 
                 particles(scene: scene, size: size)
