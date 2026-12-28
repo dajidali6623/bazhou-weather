@@ -529,29 +529,30 @@ private struct CurrentWeatherBlock: View {
 /// 日落/日出格用日落/日出图标、时刻标 HH:mm。
 private struct HourlyRow: View {
     var entry: WeatherWidgetEntry
+    var compact: Bool = false
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Array(entry.hourly.enumerated()), id: \.offset) { _, item in
-                VStack(spacing: 4) {
+                VStack(spacing: compact ? 2 : 4) {
                     Text(item.label)
-                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        .font(.system(size: compact ? 12 : 13, weight: .medium).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
-                        .frame(height: 16)
+                        .frame(height: compact ? 14 : 16)
                     icon(for: item)
-                        .frame(width: 30, height: 24)
+                        .frame(width: 30, height: compact ? 20 : 24)
                     Text(precipText(for: item))
-                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .font(.system(size: compact ? 10 : 11, weight: .semibold).monospacedDigit())
                         .foregroundStyle(Color(red: 0.62, green: 0.85, blue: 1.0))
                         .lineLimit(1)
-                        .frame(height: 13)
+                        .frame(height: compact ? 11 : 13)
                     Text(Format.temp(item.temperature))
-                        .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                        .font(.system(size: compact ? 15 : 16, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                        .frame(height: 19)
+                        .frame(height: compact ? 17 : 19)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -655,35 +656,39 @@ struct MediumWidgetView: View {
     var entry: WeatherWidgetEntry
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // 上排：左城市+定位箭头、大温度；右上状况图标+状况词、最高/最低。
+        // 中号高度有限（约 155pt，扣系统边距后可用约 135pt）：
+        // 上排约 64pt + 间距 4 + 逐时约 66pt，完整落在安全区内，
+        // 不再上下裁切（build-85 城市名/图标与逐时温度被切）。
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 3) {
                         Text(entry.placeName)
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: 15, weight: .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                         Image(systemName: "location.fill")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                     }
+                    .frame(height: 17)
                     Text(Format.temp(entry.temperature))
-                        .font(.system(size: 46, weight: .light).monospacedDigit())
+                        .font(.system(size: 38, weight: .light).monospacedDigit())
                         .lineLimit(1)
+                        .frame(height: 40)
                     if let updated = entry.updatedText {
                         Text(updated)
-                            .font(.system(size: 9))
+                            .font(.system(size: 8))
                             .opacity(0.6)
                             .lineLimit(1)
+                            .frame(height: 9)
                     }
                 }
                 Spacer(minLength: 0)
-                ConditionBlock(entry: entry)
+                ConditionBlock(entry: entry, iconSize: 20)
             }
             .foregroundStyle(.white)
-            // 下排：整行逐小时（未来 5 小时 + 日落格）。
             if !entry.hourly.isEmpty {
-                HourlyRow(entry: entry)
+                HourlyRow(entry: entry, compact: true)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
