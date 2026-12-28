@@ -9,7 +9,6 @@ struct CityListView: View {
     @Environment(\.dismiss) private var dismiss
     /// 夜晚模式（系统深色/始终深色）：背景切夜空、玻璃加深。
     @Environment(\.isNightAppearance) private var isNight
-    @Environment(\.colorScheme) private var resolvedScheme
     @State private var showSearch = false
     @State private var editMode: EditMode = .inactive
 
@@ -86,10 +85,10 @@ struct CityListView: View {
                 Task { await viewModel.refreshCitySummaries() }
             }) {
                 CitySearchView(viewModel: viewModel)
-                    .environment(\.colorScheme, resolvedScheme)
-                    .environment(\.isNightAppearance, isNight)
-                    // 只覆盖 environment 会白字浅底，必须整页一起切
-                    .preferredColorScheme(resolvedScheme)
+                    // 添加城市页整页强制浅色底+黑字，不跟随外观，
+                    // 避免深色外观下白字落在浅色 sheet 上看不见。
+                    .environment(\.colorScheme, .light)
+                    .preferredColorScheme(.light)
             }
             .task { await viewModel.refreshCitySummaries() }
             .refreshable { await viewModel.refreshCitySummaries() }
@@ -282,29 +281,51 @@ struct CitySearchView: View {
     @State private var searchError: String?
     @State private var searchTask: Task<Void, Never>?
 
+    // 整页强制浅色：深色文字写死，不用 .primary/.secondary，
+    // 不跟随系统/外观模式，任何情况下都看得见。
+    private let ink = Color.black
+    private let subInk = Color(white: 0.38)
+    private let pageBG = Color(red: 0.96, green: 0.96, blue: 0.97)
+
     var body: some View {
         NavigationStack {
             List {
                 if isSearching {
-                    HStack { ProgressView(); Text("搜索中…").foregroundStyle(.secondary) }
+                    HStack {
+                        ProgressView().tint(ink)
+                        Text("搜索中…").foregroundStyle(subInk)
+                    }
+                    .listRowBackground(Color.white)
                 } else if let searchError {
                     Text(searchError).foregroundStyle(.orange)
+                        .listRowBackground(Color.white)
                 } else if !results.isEmpty {
-                    Section("搜索结果（点按添加）") {
+                    Section {
                         ForEach(results) { place in
                             placeRow(place)
+                                .listRowBackground(Color.white)
                         }
+                    } header: {
+                        Text("搜索结果（点按添加）")
+                            .foregroundStyle(subInk)
                     }
                 } else if keyword.trimmingCharacters(in: .whitespaces).count >= 2 {
                     Text("没有找到这个城市，换个写法试试（如「巴中」「成都」）。")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(subInk)
+                        .listRowBackground(Color.white)
                 } else {
                     Text("输入城市名搜索，如：巴中、成都、北京、东京。")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(subInk)
+                        .listRowBackground(Color.white)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(pageBG)
             .navigationTitle("添加城市")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(pageBG, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.light, for: .navigationBar)
             .searchable(text: $keyword, prompt: "搜索城市，如：巴中、成都、北京")
             .onChange(of: keyword) { _, newValue in
                 scheduleSearch(newValue)
@@ -312,13 +333,15 @@ struct CitySearchView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
+                        .foregroundStyle(ink)
                 }
             }
         }
-        // 城市页是天气背景+白字，前景色会继承进这个系统底色的 sheet，
-        // 导致标题/结果行/取消/搜索输入全是白字看不见；这里重置为
-        // 跟随外观的 primary（深色外观下自动变白、底色也随之变深）。
-        .foregroundStyle(.primary)
+        .background(pageBG)
+        .foregroundStyle(ink)
+        .tint(ink)
+        .environment(\.colorScheme, .light)
+        .preferredColorScheme(.light)
     }
 
     private func placeRow(_ place: Place) -> some View {
@@ -328,15 +351,15 @@ struct CitySearchView: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(place.name).foregroundStyle(.primary)
+                    Text(place.name).foregroundStyle(ink)
                     if let detail = place.detail, !detail.isEmpty {
-                        Text(detail).font(.caption).foregroundStyle(.secondary)
+                        Text(detail).font(.caption).foregroundStyle(subInk)
                     }
                 }
                 Spacer()
                 Image(systemName: viewModel.isFavorite(place)
                       ? "checkmark.circle.fill" : "plus.circle")
-                    .foregroundStyle(viewModel.isFavorite(place) ? .green : .secondary)
+                    .foregroundStyle(viewModel.isFavorite(place) ? .green : subInk)
             }
         }
     }

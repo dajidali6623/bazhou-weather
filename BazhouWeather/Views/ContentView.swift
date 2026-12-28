@@ -131,10 +131,9 @@ struct ContentView: View {
                 Task { await viewModel.refresh() }
             }) {
                 SettingsView(cardStore: cardStore)
-                    .environment(\.colorScheme, isNight ? .dark : .light)
-                    .environment(\.isNightAppearance, isNight)
-                    // 设置页是系统 Form 底色，只覆盖 environment 会白字浅底
-                    .preferredColorScheme(isNight ? .dark : .light)
+                    // 设置页整页强制浅色底+黑字，不跟随外观
+                    .environment(\.colorScheme, .light)
+                    .preferredColorScheme(.light)
             }
             .overlay {
                 if showSplash {
