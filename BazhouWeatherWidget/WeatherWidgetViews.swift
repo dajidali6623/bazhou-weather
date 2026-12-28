@@ -142,7 +142,7 @@ private enum WidgetScene {
         case .snow:
             return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.70, 0.79, 0.87))
         case .haze:
-            return stops((0.48, 0.44, 0.34), (0.62, 0.57, 0.44), (0.74, 0.69, 0.56))
+            return stops((0.52, 0.52, 0.50), (0.62, 0.62, 0.60), (0.72, 0.72, 0.70))
         case .dawn:
             return stops((0.16, 0.24, 0.48), (0.52, 0.42, 0.58), (0.96, 0.60, 0.36))
         case .dusk:
@@ -480,9 +480,14 @@ private struct CurrentWeatherBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(entry.placeName)
-                .font(.system(size: 16, weight: .semibold))
-                .lineLimit(1)
+            HStack(spacing: 3) {
+                Text(entry.placeName)
+                    .font(.system(size: 16, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Image(systemName: "location.fill")
+                    .font(.system(size: 11, weight: .semibold))
+            }
             Text(Format.temp(entry.temperature))
                 .font(.system(size: tempSize, weight: .light).monospacedDigit())
                 .lineLimit(1)
@@ -496,6 +501,7 @@ private struct CurrentWeatherBlock: View {
             Text("最高 \(Format.temp(entry.high)) 最低 \(Format.temp(entry.low))")
                 .font(.system(size: 14).monospacedDigit())
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
             if showUpdated, let updated = entry.updatedText {
                 Text(updated)
                     .font(.system(size: 10))
@@ -507,27 +513,25 @@ private struct CurrentWeatherBlock: View {
     }
 }
 
-/// 逐小时一排：时刻 / 图标 / 降水概率（有才显示，苹果式蓝字）/ 温度。
-/// 固定 5 列等宽；「现在」白字加粗，其余时刻略淡。
+/// 逐小时整行（苹果式）：时刻 / 图标 / 温度，等宽列；
+/// 降水概率 ≥10% 时图标下蓝字标概率（定高占位，温度始终对齐）；
+/// 日落/日出格用日落/日出图标、时刻标 HH:mm。
 private struct HourlyRow: View {
     var entry: WeatherWidgetEntry
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(Array(entry.hourly.enumerated()), id: \.offset) { index, item in
-                VStack(spacing: 5) {
+            ForEach(Array(entry.hourly.enumerated()), id: \.offset) { _, item in
+                VStack(spacing: 4) {
                     Text(item.label)
-                        .font(.system(size: 13,
-                                      weight: index == 0 ? .semibold : .medium)
-                            .monospacedDigit())
-                        .foregroundStyle(.white.opacity(index == 0 ? 1 : 0.85))
+                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .frame(height: 16)
-                    WeatherIcon(code: item.weatherCode, isDay: item.isDay, size: 22)
+                    icon(for: item)
                         .frame(width: 30, height: 24)
-                    // 降水概率行定高占位：有雨列显示蓝字概率，无雨列留空，
-                    // 五列温度始终对齐成排。
-                    Text(precipText(at: index))
+                    Text(precipText(for: item))
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())
                         .foregroundStyle(Color(red: 0.62, green: 0.85, blue: 1.0))
                         .lineLimit(1)
@@ -543,10 +547,82 @@ private struct HourlyRow: View {
         }
     }
 
-    private func precipText(at index: Int) -> String {
-        guard let probability = entry.rainHourly[safe: index]?.probability,
+    @ViewBuilder
+    private func icon(for item: WeatherWidgetEntry.HourlyItem) -> some View {
+        if item.isSunset || item.isSunrise {
+            Image(systemName: item.isSunset ? "sunset.fill" : "sunrise.fill")
+                .font(.system(size: 21))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(Color(red: 1.0, green: 0.72, blue: 0.10),
+                                 Color.white.opacity(0.9))
+        } else {
+            WeatherIcon(code: item.weatherCode, isDay: item.isDay, size: 22)
+        }
+    }
+
+    private func precipText(for item: WeatherWidgetEntry.HourlyItem) -> String {
+        guard let probability = item.precipitationProbability,
               probability >= 10 else { return " " }
         return Format.percent(probability)
+    }
+}
+
+/// 状况图标+词（苹果式右上）：US AQI≥200 且非降水时按雾霾显示。
+private struct ConditionBlock: View {
+    var entry: WeatherWidgetEntry
+    var iconSize: CGFloat = 24
+    var alignment: HorizontalAlignment = .trailing
+
+    private var isHaze: Bool {
+        (entry.usAQI ?? 0) >= 200
+            && !WeatherSceneResolver.isPrecipitation(entry.weatherCode)
+    }
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 1) {
+            if isHaze {
+                Image(systemName: "sun.haze.fill")
+                    .font(.system(size: iconSize))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(Color(red: 1.0, green: 0.72, blue: 0.10),
+                                     Color.white.opacity(0.85))
+            } else {
+                WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: iconSize)
+            }
+            Text(isHaze ? "雾霾" : WeatherCodeInfo.text(entry.weatherCode))
+                .font(.system(size: 15, weight: .semibold))
+                .lineLimit(1)
+            HighLowText(entry: entry)
+        }
+        .foregroundStyle(.white)
+    }
+}
+
+/// 最高/最低（苹果式：竖排小标签 + 大数字，永不截断）。
+private struct HighLowText: View {
+    var entry: WeatherWidgetEntry
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 5) {
+            highLow(label: "最高", value: entry.high)
+            highLow(label: "最低", value: entry.low)
+        }
+        .foregroundStyle(.white)
+    }
+
+    private func highLow(label: String, value: Double?) -> some View {
+        HStack(spacing: 2) {
+            VStack(spacing: 0) {
+                ForEach(Array(label), id: \.self) { character in
+                    Text(String(character))
+                        .font(.system(size: 10, weight: .medium))
+                        .lineLimit(1)
+                }
+            }
+            Text(Format.temp(value))
+                .font(.system(size: 19, weight: .medium).monospacedDigit())
+                .lineLimit(1)
+        }
     }
 }
 
@@ -567,16 +643,38 @@ struct MediumWidgetView: View {
     var entry: WeatherWidgetEntry
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            CurrentWeatherBlock(entry: entry)
-                .frame(width: 104, alignment: .leading)
-                .frame(maxHeight: .infinity)
+        VStack(alignment: .leading, spacing: 6) {
+            // 上排：左城市+定位箭头、大温度；右上状况图标+状况词、最高/最低。
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 3) {
+                        Text(entry.placeName)
+                            .font(.system(size: 16, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Image(systemName: "location.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    Text(Format.temp(entry.temperature))
+                        .font(.system(size: 46, weight: .light).monospacedDigit())
+                        .lineLimit(1)
+                    if let updated = entry.updatedText {
+                        Text(updated)
+                            .font(.system(size: 9))
+                            .opacity(0.6)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                ConditionBlock(entry: entry)
+            }
+            .foregroundStyle(.white)
+            // 下排：整行逐小时（未来 5 小时 + 日落格）。
             if !entry.hourly.isEmpty {
                 HourlyRow(entry: entry)
-                    .frame(maxWidth: .infinity)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
@@ -589,23 +687,19 @@ struct LargeWidgetView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.placeName)
-                        .font(.system(size: 17, weight: .semibold))
-                        .lineLimit(1)
+                    HStack(spacing: 3) {
+                        Text(entry.placeName)
+                            .font(.system(size: 17, weight: .semibold))
+                            .lineLimit(1)
+                        Image(systemName: "location.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
                     Text(Format.temp(entry.temperature))
                         .font(.system(size: 54, weight: .light).monospacedDigit())
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 2) {
-                    WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 26)
-                    Text(WeatherCodeInfo.text(entry.weatherCode))
-                        .font(.system(size: 15, weight: .semibold))
-                        .lineLimit(1)
-                    Text("最高 \(Format.temp(entry.high)) 最低 \(Format.temp(entry.low))")
-                        .font(.system(size: 14).monospacedDigit())
-                        .lineLimit(1)
-                }
+                ConditionBlock(entry: entry, iconSize: 26)
             }
             .foregroundStyle(.white)
 

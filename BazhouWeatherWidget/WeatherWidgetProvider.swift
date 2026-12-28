@@ -45,6 +45,12 @@ struct WeatherWidgetEntry: TimelineEntry {
         var temperature: Double?
         var weatherCode: Int?
         var isDay: Bool
+        /// 该小时降水概率（%），逐小时列蓝字用；日出/日落格为 nil。
+        var precipitationProbability: Double? = nil
+        /// 日落格（苹果式逐小时行里插入的 17:56 日落时刻）。
+        var isSunset: Bool = false
+        /// 日出格（日落已过时插入次日日出时刻）。
+        var isSunrise: Bool = false
     }
 
     struct RainItem: Identifiable {
@@ -116,11 +122,13 @@ struct WeatherWidgetEntry: TimelineEntry {
             low: 2,
             precipitationProbability: 10,
             hourly: [
-                HourlyItem(label: "现在", temperature: 8, weatherCode: 2, isDay: true),
                 HourlyItem(label: "13时", temperature: 10, weatherCode: 2, isDay: true),
                 HourlyItem(label: "14时", temperature: 11, weatherCode: 1, isDay: true),
                 HourlyItem(label: "15时", temperature: 10, weatherCode: 1, isDay: true),
-                HourlyItem(label: "16时", temperature: 9, weatherCode: 2, isDay: true)
+                HourlyItem(label: "16时", temperature: 9, weatherCode: 2, isDay: true),
+                HourlyItem(label: "17时", temperature: 9, weatherCode: 2, isDay: true),
+                HourlyItem(label: "17:53", temperature: 8, weatherCode: nil,
+                           isDay: true, isSunset: true)
             ],
             rainHourly: (0..<12).map { offset in
                 RainItem(label: "\(12 + offset)时", precipitation: 0, probability: 10)
@@ -232,26 +240,63 @@ enum WidgetWeatherFetcher {
         )
     }
 
-    /// 从当前小时起取 5 个时间点，第一个标「现在」。
+    /// 未来 5 小时（从下一整点起，苹果式不标「现在」），
+    /// 日落（或次日日出）在未来 6 小时内时按时刻插入一格，共最多 6 列。
     private static func hourlyItems(from response: WidgetForecastResponse,
                                     models: [WidgetForecastResponse],
                                     timeZone: TimeZone) -> [WeatherWidgetEntry.HourlyItem] {
         guard let hourly = response.hourly,
-              let currentTime = response.current?.time else { return [] }
-        let start = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
-        return (0..<5).compactMap { offset -> WeatherWidgetEntry.HourlyItem? in
+              let currentTime = response.current?.time,
+              let now = APIDate.parse(currentTime, timeZone: timeZone)
+        else { return [] }
+        let start = (hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0) + 1
+        var items: [(date: Date, item: WeatherWidgetEntry.HourlyItem)] = []
+        for offset in 0..<5 {
             let index = start + offset
             guard let timeKey = hourly.time[safe: index],
-                  let date = APIDate.parse(timeKey, timeZone: timeZone) else { return nil }
-            return WeatherWidgetEntry.HourlyItem(
-                label: offset == 0 ? "现在" : APIDate.hourLabel(date, timeZone: timeZone),
+                  let date = APIDate.parse(timeKey, timeZone: timeZone) else { continue }
+            items.append((date, WeatherWidgetEntry.HourlyItem(
+                label: APIDate.hourLabel(date, timeZone: timeZone),
                 temperature: median(models.compactMap { model in
                     model.hourly?.temperature?[safe: index] ?? nil
                 }) ?? (hourly.temperature?[safe: index] ?? nil),
                 weatherCode: hourly.weatherCode?[safe: index] ?? nil,
-                isDay: (hourly.isDay?[safe: index] ?? 1) == 1
-            )
+                isDay: (hourly.isDay?[safe: index] ?? 1) == 1,
+                precipitationProbability: median(models.compactMap { model in
+                    model.hourly?.precipitationProbability?[safe: index] ?? nil
+                }) ?? (hourly.precipitationProbability?[safe: index] ?? nil)
+            )))
         }
+        // 日落格：今日日落还没到用日落，已过用次日日出；
+        // 只在未来 6 小时内插入（太远不占列），温度取该时刻所在小时的预报。
+        let sunCandidates: [(iso: String?, isSunset: Bool)] = [
+            (response.daily?.sunset?.first ?? nil, true),
+            ((response.daily?.sunrise?.count ?? 0) > 1
+                ? response.daily?.sunrise?[1] ?? nil : nil, false)
+        ]
+        for candidate in sunCandidates {
+            guard let iso = candidate.iso,
+                  let sunDate = APIDate.parse(iso, timeZone: timeZone),
+                  sunDate > now,
+                  sunDate.timeIntervalSince(now) <= 6 * 3600 else { continue }
+            let hourKey = String(iso.prefix(13))
+            let hourIndex = hourly.time.firstIndex { $0 >= hourKey }
+            let temperature = hourIndex.flatMap { index in
+                median(models.compactMap { model in
+                    model.hourly?.temperature?[safe: index] ?? nil
+                }) ?? (hourly.temperature?[safe: index] ?? nil)
+            }
+            items.append((sunDate, WeatherWidgetEntry.HourlyItem(
+                label: APIDate.timeLabel(sunDate, timeZone: timeZone),
+                temperature: temperature,
+                weatherCode: nil,
+                isDay: candidate.isSunset,
+                isSunset: candidate.isSunset,
+                isSunrise: !candidate.isSunset
+            )))
+            break
+        }
+        return items.sorted { $0.date < $1.date }.prefix(6).map(\.item)
     }
 
     /// 今天起 5 日预报：星期/图标/高低温/降水概率，高低温取多模型中位数。
