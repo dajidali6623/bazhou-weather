@@ -211,8 +211,8 @@ extension View {
         if let tint {
             // 苹果天气式半透明卡：只留极淡同色染色，背景透出来但不发奶白。
             colors = strongTint
-                ? [tint.accent.opacity(0.20), Color.white.opacity(0.16)]
-                : [tint.accent.opacity(0.14), Color.white.opacity(0.15)]
+                ? [tint.accent.opacity(0.16), Color.white.opacity(0.13)]
+                : [tint.accent.opacity(0.10), Color.white.opacity(0.12)]
         } else {
             colors = [Color.white.opacity(0.20), Color.white.opacity(0.14)]
         }
@@ -267,7 +267,7 @@ struct Card<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             if let title {
                 // 苹果天气式卡头：小图标 + 小号半透明标签，不用大标题/彩色圆底。
                 HStack(spacing: 5) {
@@ -291,9 +291,9 @@ struct Card<Content: View>: View {
         .frame(maxWidth: .infinity,
                maxHeight: fillsHeight ? CGFloat.infinity : nil,
                alignment: .topLeading)
-        .padding(16)
+        .padding(15)
         .foregroundStyle(AppTheme.ink)
-        .glassCard(cornerRadius: 18, tint: tint)
+        .glassCard(cornerRadius: 20, tint: tint)
     }
 }
 
@@ -334,7 +334,7 @@ struct DetailCell: View {
         .frame(maxWidth: .infinity, minHeight: 104, maxHeight: .infinity,
                alignment: .topLeading)
         .padding(14)
-        .glassCard(cornerRadius: 18, castsShadow: false, tint: tint, strongTint: true)
+        .glassCard(cornerRadius: 20, castsShadow: false, tint: tint, strongTint: true)
     }
 }
 

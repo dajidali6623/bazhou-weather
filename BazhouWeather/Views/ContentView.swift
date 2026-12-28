@@ -506,9 +506,9 @@ struct ContentView: View {
         let high = today?.temperatureMax?[safe: 0] ?? nil
         let condition = bundle.conditionText
 
-        return VStack(spacing: 2) {
+        return VStack(spacing: 1) {
             Text(bundle.place.name)
-                .font(.system(size: 34, weight: .regular))
+                .font(.system(size: 32, weight: .regular))
                 .foregroundStyle(AppTheme.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -522,12 +522,18 @@ struct ContentView: View {
                 .padding(.vertical, -12)
                 .padding(.leading, 14)  // 抵消 ° 占位，大温度视觉居中
             Text(condition)
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(AppTheme.ink)
             Text("最高\(Format.temp(high))  最低\(Format.temp(low))")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(AppTheme.ink)
                 .monospacedDigit()
+            if let apparent = current?.apparentTemperature {
+                Text("体感 \(Format.temp(apparent))")
+                    .font(.system(size: 15, weight: .regular))
+                    .foregroundStyle(AppTheme.secondaryInk)
+                    .monospacedDigit()
+            }
         }
         .frame(maxWidth: .infinity)
         .multilineTextAlignment(.center)
