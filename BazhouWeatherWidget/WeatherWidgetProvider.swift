@@ -291,7 +291,7 @@ enum WidgetWeatherFetcher {
             string: "https://api.caiyunapp.com/v2.6/\(token)/\(place.longitude),\(place.latitude)/weather")
         components?.queryItems = [
             URLQueryItem(name: "alert", value: "false"),
-            URLQueryItem(name: "dailysteps", value: "7"),
+            URLQueryItem(name: "dailysteps", value: "10"),
             URLQueryItem(name: "hourlysteps", value: "48"),
             URLQueryItem(name: "unit", value: "metric:v2"),
             URLQueryItem(name: "lang", value: "zh_CN")
@@ -431,7 +431,9 @@ enum WidgetWeatherFetcher {
                 label: APIDate.weekdayLabel(date, timeZone: timeZone, isToday: index == 0),
                 weekday: APIDate.weekdayLabel(date, timeZone: timeZone, isToday: false),
                 isToday: index == 0,
-                weatherCode: CaiyunSkycon.weatherCode(skycons[day]?.value),
+                weatherCode: CaiyunSkycon.weatherCode(
+                    index == 0 ? (skycons[day]?.nightValue ?? skycons[day]?.value)
+                               : (skycons[day]?.dayValue ?? skycons[day]?.value)),
                 low: temp.min,
                 high: temp.max,
                 precipitationProbability: precips[day]?.probability
@@ -483,7 +485,19 @@ private struct WidgetCaiyunResponse: Decodable {
         var astro: [Astro]?
     }
     struct Temperature: Decodable { var date: String?; var max: Double?; var min: Double? }
-    struct Skycon: Decodable { var date: String?; var value: String? }
+    struct Skycon: Decodable {
+        var date: String?
+        var value: String?
+        /// 白天时段（08–20时）状况，未来几天图标按白天实际天气。
+        var dayValue: String?
+        /// 夜间时段（20–次日08时）状况，今天行夜间图标用。
+        var nightValue: String?
+        enum CodingKeys: String, CodingKey {
+            case date, value
+            case dayValue = "08h_20h"
+            case nightValue = "20h_32h"
+        }
+    }
     struct Precipitation: Decodable { var date: String?; var probability: Double? }
     struct Astro: Decodable {
         var date: String?

@@ -775,8 +775,8 @@ private struct NightDailyRow: View {
                 .font(.system(size: 14, weight: .medium))
                 .lineLimit(1)
                 .frame(width: 32, alignment: .leading)
-            WeatherIcon(code: day.weatherCode, isDay: false, size: 17)
-                .frame(width: 26, height: 20)
+            WeatherIcon(code: day.weatherCode, isDay: !day.isToday, size: 16)
+                .frame(width: 26, height: 18)
             Text(number(day.low))
                 .font(.system(size: 14).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.75))
@@ -788,7 +788,7 @@ private struct NightDailyRow: View {
                 .lineLimit(1)
                 .frame(width: 26, alignment: .trailing)
         }
-        .frame(height: 27)
+        .frame(height: 23)
     }
 
     private func number(_ value: Double?) -> String {
