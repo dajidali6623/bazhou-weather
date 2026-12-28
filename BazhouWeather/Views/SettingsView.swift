@@ -40,7 +40,7 @@ struct SettingsView: View {
                     SecureField("彩云 Token（自己申请的）", text: $caiyunKey)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Text("本 App 和小组件只用彩云数据，没填 Token 就没有天气。Token 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。在彩云天气开放平台（open.caiyunapp.com）注册并创建应用后可拿到 Token，免费额度以官网为准。")
+                    Text("本 App 和小组件只用彩云数据，没填 Token 就没有天气。Token 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。如果小组件还是没数据（自签时 App Group 可能没带上），长按桌面小组件 →「编辑小组件」，把同一个 Token 粘贴进去即可。在彩云天气开放平台（open.caiyunapp.com）注册并创建应用后可拿到 Token，免费额度以官网为准。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

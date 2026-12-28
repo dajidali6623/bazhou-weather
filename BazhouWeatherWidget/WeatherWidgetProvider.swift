@@ -154,40 +154,45 @@ struct WeatherWidgetEntry: TimelineEntry {
 }
 
 /// Timeline 提供者：每 30 分钟刷新一次。
-struct WeatherWidgetProvider: TimelineProvider {
+struct WeatherWidgetProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> WeatherWidgetEntry {
         .placeholder()
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (WeatherWidgetEntry) -> Void) {
+    func snapshot(for configuration: WeatherWidgetConfigurationIntent,
+                  in context: Context) async -> WeatherWidgetEntry {
         if context.isPreview {
-            completion(.placeholder())
-            return
+            return .placeholder()
         }
-        Task {
-            completion(await WidgetWeatherFetcher.fetchEntry())
-        }
+        return await WidgetWeatherFetcher.fetchEntry(
+            configuredToken: configuration.caiyunToken)
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<WeatherWidgetEntry>) -> Void) {
-        Task {
-            let entry = await WidgetWeatherFetcher.fetchEntry()
-            // 30 分钟后系统再来要新数据；主 App 切城市时也会主动 reload。
-            let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date())
-                ?? Date().addingTimeInterval(30 * 60)
-            completion(Timeline(entries: [entry], policy: .after(next)))
-        }
+    func timeline(for configuration: WeatherWidgetConfigurationIntent,
+                  in context: Context) async -> Timeline<WeatherWidgetEntry> {
+        let entry = await WidgetWeatherFetcher.fetchEntry(
+            configuredToken: configuration.caiyunToken)
+        // 30 分钟后系统再来要新数据；主 App 切城市时也会主动 reload。
+        let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date())
+            ?? Date().addingTimeInterval(30 * 60)
+        return Timeline(entries: [entry], policy: .after(next))
     }
 }
 
-/// 小组件纯彩云（da 2026-12-28 定版）：Token 从 App Group 共享区读
-/// （主 App 设置里填、同步过来，只存本机），直接调彩云；
-/// 不再用 Open-Meteo 多模型补数，彩云没有的字段留空。
+/// 小组件纯彩云（da 2026-12-28 定版）：直接调彩云，不用其他源补数，
+/// 彩云没有的字段留空。Token 两条通道，任一有值即可：
+/// 1. 「编辑小组件」里填的（系统存小组件配置，不依赖 App Group，
+///    自签剥离 entitlements 也能读——da 实测共享区不通后加的兜底）；
+/// 2. App Group 共享区（主 App 设置里填、同步过来，只存本机）。
 /// 城市从 App Group 共享区读主 App 当前城市，读不到回退默认巴州区。
 enum WidgetWeatherFetcher {
-    static func fetchEntry() async -> WeatherWidgetEntry {
+    static func fetchEntry(configuredToken: String? = nil) async -> WeatherWidgetEntry {
         let place = SharedPlaceStore.load()
-        guard let token = SharedPlaceStore.loadCaiyunToken() else {
+        let configured = configuredToken?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let token = (configured?.isEmpty == false ? configured : nil)
+            ?? SharedPlaceStore.loadCaiyunToken()
+        guard let token else {
             return WeatherWidgetEntry(
                 date: Date(), placeName: place.name,
                 temperature: nil, weatherCode: nil, isDay: true,

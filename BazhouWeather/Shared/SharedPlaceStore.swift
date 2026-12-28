@@ -13,40 +13,65 @@ enum SharedPlaceStore {
     private static let placeKey = "weather.sharedPlace"
     private static let caiyunTokenKey = "weather.caiyunToken"
 
+    /// 候选共享区：占位 App Group + 按 Bundle ID 推导的 group。
+    /// 有些签名工具会自动给 App 注册 `group.<BundleID>` 的 App Group
+    /// 并写进描述文件，但不会认工程里写死的占位 ID；两个都写/都读，
+    /// 哪条通走哪条。都没通时（entitlements 被剥离）写入各自沙盒、
+    /// 互不可见，小组件改走「编辑小组件」里填的 Token（见小组件配置）。
+    private static var suites: [UserDefaults] {
+        var names = [appGroupID]
+        if let bundleID = Bundle.main.bundleIdentifier {
+            let mainID = bundleID.hasSuffix(".widget")
+                ? String(bundleID.dropLast(".widget".count)) : bundleID
+            names.append("group.\(mainID)")
+            names.append("group.\(bundleID)")
+        }
+        var seen = Set<String>()
+        return names
+            .filter { seen.insert($0).inserted }
+            .compactMap { UserDefaults(suiteName: $0) }
+    }
+
     /// 彩云 Token 同步到 App Group 共享区供小组件读（只存本机，
     /// 绝不进仓库）。主 App 保存 Token 时调用；传 nil/空则删除。
     static func saveCaiyunToken(_ token: String?) {
-        guard let defaults = UserDefaults(suiteName: appGroupID) else { return }
         let trimmed = token?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let trimmed, !trimmed.isEmpty {
-            defaults.set(trimmed, forKey: caiyunTokenKey)
-        } else {
-            defaults.removeObject(forKey: caiyunTokenKey)
+        for defaults in suites {
+            if let trimmed, !trimmed.isEmpty {
+                defaults.set(trimmed, forKey: caiyunTokenKey)
+            } else {
+                defaults.removeObject(forKey: caiyunTokenKey)
+            }
         }
     }
 
     /// 小组件读取彩云 Token；未填或 App Group 未配置时为 nil。
     static func loadCaiyunToken() -> String? {
-        guard let defaults = UserDefaults(suiteName: appGroupID),
-              let token = defaults.string(forKey: caiyunTokenKey),
-              !token.isEmpty else { return nil }
-        return token
+        for defaults in suites {
+            if let token = defaults.string(forKey: caiyunTokenKey),
+               !token.isEmpty {
+                return token
+            }
+        }
+        return nil
     }
 
     /// 主 App 切换城市/定位成功后调用，写入共享区供小组件读取。
     static func save(_ place: Place) {
-        guard let defaults = UserDefaults(suiteName: appGroupID),
-              let data = try? JSONEncoder().encode(place) else { return }
-        defaults.set(data, forKey: placeKey)
+        guard let data = try? JSONEncoder().encode(place) else { return }
+        for defaults in suites {
+            defaults.set(data, forKey: placeKey)
+        }
     }
 
     /// 小组件读取当前城市；App Group 未配置或主 App 还没写过时回退默认巴州区。
     static func load() -> Place {
-        guard let defaults = UserDefaults(suiteName: appGroupID),
-              let data = defaults.data(forKey: placeKey),
-              let place = try? JSONDecoder().decode(Place.self, from: data) else {
-            return .bazhou
+        for defaults in suites {
+            if let data = defaults.data(forKey: placeKey),
+               let place = try? JSONDecoder().decode(Place.self, from: data) {
+                return place
+            }
         }
-        return place
+        return .bazhou
     }
 }
