@@ -500,7 +500,7 @@ private struct CurrentWeatherBlock: View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 3) {
                 Text(entry.placeName)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Image(systemName: "location.fill")
@@ -728,16 +728,16 @@ struct NightMediumWidgetView: View {
                         .font(.system(size: 11, weight: .semibold))
                 }
                 Text(Format.temp(entry.temperature))
-                    .font(.system(size: 44, weight: .light).monospacedDigit())
+                    .font(.system(size: 50, weight: .light).monospacedDigit())
                     .lineLimit(1)
-                    .frame(height: 48)
+                    .frame(height: 54)
                 Spacer(minLength: 2)
                 if let hint = entry.tomorrowHint {
                     Image(systemName: "thermometer.medium")
                         .font(.system(size: 15, weight: .medium))
                         .padding(.bottom, 3)
                     Text(hint)
-                        .font(.system(size: 13.5, weight: .medium))
+                        .font(.system(size: 14, weight: .medium))
                         .lineSpacing(2)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -748,9 +748,10 @@ struct NightMediumWidgetView: View {
             VStack(spacing: 0) {
                 ForEach(Array(entry.daily.prefix(5).enumerated()), id: \.offset) { _, day in
                     NightDailyRow(day: day, range: temperatureRange)
+                        .frame(maxHeight: .infinity)
                 }
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -788,7 +789,7 @@ private struct NightDailyRow: View {
                 .lineLimit(1)
                 .frame(width: 26, alignment: .trailing)
         }
-        .frame(height: 23)
+        .frame(minHeight: 23)
     }
 
     private func number(_ value: Double?) -> String {
