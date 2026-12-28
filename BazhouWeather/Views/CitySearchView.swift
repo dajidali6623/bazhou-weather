@@ -88,6 +88,8 @@ struct CityListView: View {
                 CitySearchView(viewModel: viewModel)
                     .environment(\.colorScheme, resolvedScheme)
                     .environment(\.isNightAppearance, isNight)
+                    // 只覆盖 environment 会白字浅底，必须整页一起切
+                    .preferredColorScheme(resolvedScheme)
             }
             .task { await viewModel.refreshCitySummaries() }
             .refreshable { await viewModel.refreshCitySummaries() }
@@ -313,6 +315,10 @@ struct CitySearchView: View {
                 }
             }
         }
+        // 城市页是天气背景+白字，前景色会继承进这个系统底色的 sheet，
+        // 导致标题/结果行/取消/搜索输入全是白字看不见；这里重置为
+        // 跟随外观的 primary（深色外观下自动变白、底色也随之变深）。
+        .foregroundStyle(.primary)
     }
 
     private func placeRow(_ place: Place) -> some View {

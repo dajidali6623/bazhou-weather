@@ -46,6 +46,7 @@ struct DailyForecastView: View {
             DayDetailView(bundle: bundle, index: selection.index)
                 .environment(\.colorScheme, isNight ? .dark : .light)
                 .environment(\.isNightAppearance, isNight)
+                .preferredColorScheme(isNight ? .dark : .light)
         }
     }
 

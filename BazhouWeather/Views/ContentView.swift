@@ -124,6 +124,7 @@ struct ContentView: View {
                 CityListView(viewModel: viewModel)
                     .environment(\.colorScheme, isNight ? .dark : .light)
                     .environment(\.isNightAppearance, isNight)
+                    .preferredColorScheme(isNight ? .dark : .light)
             }
             .sheet(isPresented: $showSettings, onDismiss: {
                 // 设置里改了 Key / Host 后自动刷新对比数据
@@ -132,6 +133,8 @@ struct ContentView: View {
                 SettingsView(cardStore: cardStore)
                     .environment(\.colorScheme, isNight ? .dark : .light)
                     .environment(\.isNightAppearance, isNight)
+                    // 设置页是系统 Form 底色，只覆盖 environment 会白字浅底
+                    .preferredColorScheme(isNight ? .dark : .light)
             }
             .overlay {
                 if showSplash {

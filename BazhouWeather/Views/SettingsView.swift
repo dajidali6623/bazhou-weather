@@ -68,6 +68,8 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            // 系统 Form 底色：前景色跟随外观，不继承主页的白字
+            .foregroundStyle(.primary)
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
