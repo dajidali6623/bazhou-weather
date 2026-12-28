@@ -4,6 +4,14 @@ import SwiftUI
 /// 今天的区间条上带当前温度圆点。
 struct DailyForecastView: View {
     var bundle: WeatherBundle
+    /// 点开的日详情（下标对应 daily 数组）；nil 不弹。
+    @State private var selectedDay: DaySelection?
+    @Environment(\.isNightAppearance) private var isNight
+
+    struct DaySelection: Identifiable {
+        var index: Int
+        var id: Int { index }
+    }
 
     var body: some View {
         Card(title: "10 日预报", systemImage: "calendar", tint: .indigo) {
@@ -14,9 +22,16 @@ struct DailyForecastView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(daily.time.prefix(10).enumerated()), id: \.offset) { index, _ in
                         if let date = dates[index] {
-                            dayRow(daily: daily, index: index, date: date,
-                                   weekLow: weekLow, weekHigh: weekHigh)
-                                .padding(.vertical, 7)
+                            Button {
+                                selectedDay = DaySelection(index: index)
+                            } label: {
+                                dayRow(daily: daily, index: index, date: date,
+                                       weekLow: weekLow, weekHigh: weekHigh)
+                                    .padding(.vertical, 7)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("查看\(APIDate.weekdayLabel(date, timeZone: bundle.timeZone, isToday: index == 0))详情")
                             if index < min(daily.time.count, 10) - 1 {
                                 Divider().opacity(0.45)
                             }
@@ -26,6 +41,11 @@ struct DailyForecastView: View {
             } else {
                 Text("暂无 10 日预报").foregroundStyle(AppTheme.secondaryInk)
             }
+        }
+        .sheet(item: $selectedDay) { selection in
+            DayDetailView(bundle: bundle, index: selection.index)
+                .environment(\.colorScheme, isNight ? .dark : .light)
+                .environment(\.isNightAppearance, isNight)
         }
     }
 
@@ -57,6 +77,9 @@ struct DailyForecastView: View {
             Text(Format.temp(high))
                 .fontWeight(.semibold)
                 .frame(width: 36, alignment: .trailing)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(AppTheme.tertiaryInk)
         }
         .font(.subheadline)
         .monospacedDigit()
@@ -252,10 +275,21 @@ struct AirQualityView: View {
     @ViewBuilder
     private func content(_ air: AirQualityCurrent) -> some View {
         let aqi = air.usAQI ?? 0
-        Text(Format.aqiLevel(aqi))
-            .font(.system(size: 26, weight: .semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(Format.aqiLevel(aqi))
+                .font(.system(size: 26, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text("\(Int(aqi.rounded()))")
+                    .font(.system(size: 26, weight: .semibold))
+                    .monospacedDigit()
+                Text("US AQI")
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.secondaryInk)
+            }
+        }
         aqiBar(aqi)
         Text(airQualitySentence(air, aqi: aqi))
             .font(.subheadline)
@@ -633,5 +667,241 @@ struct LifeIndexView: View {
             return "感冒 早晚添衣"
         }
         return "感冒 风险较低"
+    }
+}
+
+// MARK: - 日详情（点 10 日预报某一行进入）
+
+/// 某一天的详情，照苹果天气日详情感觉：日期星期、状况、高低温、
+/// 逐小时一排、降水/风/湿度/UV/日出日落等格子。
+/// 数据全部来自现有 bundle（彩云覆盖 + 多模型回退的合成结果），
+/// 缺的字段不显示对应格子，不硬编；空气质量只有当前值，
+/// 只在「今天」详情里显示，不冒充未来某天的预报。
+struct DayDetailView: View {
+    var bundle: WeatherBundle
+    var index: Int
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.isNightAppearance) private var isNight
+
+    private struct HourItem: Identifiable {
+        var id: String
+        var date: Date
+        var temperature: Double?
+        var code: Int?
+        var isDay: Bool
+        var precipProbability: Double?
+        var precipAmount: Double?
+        var windSpeed: Double?
+        var windDirection: Double?
+        var humidity: Double?
+        var apparent: Double?
+        var uv: Double?
+        var cloudCover: Double?
+    }
+
+    var body: some View {
+        let daily = bundle.main.daily
+        let date = (daily?.time[safe: index] ?? nil)
+            .flatMap { APIDate.parse($0, timeZone: bundle.timeZone) }
+        let code = daily?.weatherCode?[safe: index] ?? nil
+        let low = daily?.temperatureMin?[safe: index] ?? nil
+        let high = daily?.temperatureMax?[safe: index] ?? nil
+        let hours = hourItems
+
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    header(date: date, code: code, low: low, high: high)
+                    if !hours.isEmpty {
+                        hourlyStrip(hours)
+                    }
+                    detailGrid(daily: daily, hours: hours)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+            }
+            .background {
+                AnimatedWeatherBackground(weatherCode: code, isDay: !isNight,
+                                          isHaze: index == 0
+                                              && (bundle.airQuality?.usAQI ?? 0) >= 200)
+            }
+            .foregroundStyle(AppTheme.ink)
+            .navigationTitle(titleText(date: date))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(AppTheme.secondaryInk)
+                    }
+                    .accessibilityLabel("关闭")
+                }
+            }
+            .toolbarBackground(.hidden, for: .navigationBar)
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func titleText(date: Date?) -> String {
+        guard let date else { return "日详情" }
+        let weekday = APIDate.weekdayLabel(date, timeZone: bundle.timeZone,
+                                           isToday: index == 0)
+        return "\(APIDate.dateLabel(date, timeZone: bundle.timeZone)) \(weekday)"
+    }
+
+    private func header(date: Date?, code: Int?, low: Double?, high: Double?) -> some View {
+        VStack(spacing: 4) {
+            Text(bundle.place.name)
+                .font(.title3.weight(.medium))
+                .foregroundStyle(AppTheme.secondaryInk)
+            HStack(spacing: 10) {
+                WeatherIcon(code: code, size: 34)
+                Text(WeatherCodeInfo.text(code))
+                    .font(.system(size: 30, weight: .semibold))
+            }
+            Text("最高\(Format.temp(high))  最低\(Format.temp(low))")
+                .font(.title3.weight(.medium))
+                .monospacedDigit()
+            if let date {
+                Text(titleText(date: date))
+                    .font(.subheadline)
+                    .foregroundStyle(AppTheme.secondaryInk)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .multilineTextAlignment(.center)
+        .padding(.top, 10)
+        .shadow(color: Color.black.opacity(0.22), radius: 6, y: 2)
+    }
+
+    /// 逐小时一排：时刻 / 图标 / 降水概率（≥20% 才标）/ 温度，横向滑动。
+    private func hourlyStrip(_ hours: [HourItem]) -> some View {
+        Card(title: "逐小时", systemImage: "clock", tint: .blue) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(hours) { hour in
+                        VStack(spacing: 6) {
+                            Text(APIDate.hourLabel(hour.date, timeZone: bundle.timeZone))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(AppTheme.secondaryInk)
+                            WeatherIcon(code: hour.code, isDay: hour.isDay, size: 22)
+                            Text((hour.precipProbability ?? 0) >= 20
+                                 ? Format.percent(hour.precipProbability) : " ")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color(red: 0.55, green: 0.82, blue: 1.0))
+                            Text(Format.temp(hour.temperature))
+                                .font(.body.weight(.semibold))
+                                .monospacedDigit()
+                        }
+                        .frame(width: 52)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func detailGrid(daily: DailyWeather?, hours: [HourItem]) -> some View {
+        let precipTotal = hours.compactMap(\.precipAmount).reduce(0, +)
+        let hasPrecipAmount = hours.contains { $0.precipAmount != nil }
+        let precipProb = daily?.precipitationProbabilityMax?[safe: index] ?? nil
+            ?? hours.compactMap(\.precipProbability).max()
+        let windMax = daily?.windSpeedMax?[safe: index] ?? nil
+            ?? hours.compactMap(\.windSpeed).max()
+        let windDirection = daily?.windDirectionDominant?[safe: index] ?? nil
+        let humidities = hours.compactMap(\.humidity)
+        let apparents = hours.compactMap(\.apparent)
+        let uvMax = daily?.uvIndexMax?[safe: index] ?? nil
+            ?? hours.compactMap(\.uv).max()
+        let sunrise = (daily?.sunrise?[safe: index] ?? nil)
+            .flatMap { APIDate.parse($0, timeZone: bundle.timeZone) }
+        let sunset = (daily?.sunset?[safe: index] ?? nil)
+            .flatMap { APIDate.parse($0, timeZone: bundle.timeZone) }
+        let clouds = hours.compactMap(\.cloudCover)
+
+        LazyVGrid(columns: [GridItem(.flexible(), alignment: .top),
+                            GridItem(.flexible(), alignment: .top)],
+                  alignment: .leading, spacing: 12) {
+            if hasPrecipAmount || precipProb != nil {
+                DetailCell(systemImage: "drop.fill", label: "降水",
+                           value: hasPrecipAmount ? Format.mm(precipTotal) : "—",
+                           subValue: "全天累计 · 概率 \(Format.percent(precipProb))",
+                           tint: .blue)
+            }
+            if let windMax {
+                DetailCell(systemImage: "wind", label: "风",
+                           value: "\(Int(windMax.rounded())) km/h",
+                           subValue: "\(Format.windDirection(windDirection)) \(Format.beaufortText(kmh: windMax))（最大）",
+                           tint: .teal)
+            }
+            if !humidities.isEmpty {
+                DetailCell(systemImage: "humidity.fill", label: "湿度",
+                           value: Format.percent(humidities.reduce(0, +) / Double(humidities.count)),
+                           subValue: "全天 \(Format.percent(humidities.min()))~\(Format.percent(humidities.max()))",
+                           tint: .blue)
+            }
+            if let uvMax {
+                DetailCell(systemImage: "sun.max.fill", label: "紫外线指数",
+                           value: "\(Int(uvMax.rounded()))",
+                           subValue: "最高 \(Format.uvLevel(uvMax))",
+                           tint: .yellow)
+            }
+            if sunrise != nil || sunset != nil {
+                DetailCell(systemImage: "sunrise.fill", label: "日出日落",
+                           value: APIDate.timeLabel(sunrise, timeZone: bundle.timeZone),
+                           subValue: "日落 \(APIDate.timeLabel(sunset, timeZone: bundle.timeZone))",
+                           tint: .orange)
+            }
+            if !apparents.isEmpty {
+                DetailCell(systemImage: "thermometer.medium", label: "体感温度",
+                           value: "\(Format.temp(apparents.min()))~\(Format.temp(apparents.max()))",
+                           subValue: "全天体感范围",
+                           tint: .orange)
+            }
+            if index == 0, let aqi = bundle.airQuality?.usAQI {
+                DetailCell(systemImage: "aqi.medium", label: "空气质量",
+                           value: "\(Int(aqi.rounded()))",
+                           subValue: "\(Format.aqiLevel(aqi)) · US AQI",
+                           tint: .green)
+            }
+            if !clouds.isEmpty {
+                DetailCell(systemImage: "cloud.fill", label: "云量",
+                           value: Format.percent(clouds.reduce(0, +) / Double(clouds.count)),
+                           subValue: "全天平均",
+                           tint: .grayBlue)
+            }
+        }
+    }
+
+    /// 该日期的逐小时数据：按日期字符串前缀匹配（当地墙钟时间）。
+    private var hourItems: [HourItem] {
+        guard let hourly = bundle.main.hourly,
+              let dayKey = bundle.main.daily?.time[safe: index] else { return [] }
+        let prefix = String(dayKey.prefix(10))
+        return hourly.time.enumerated().compactMap { offset, key -> HourItem? in
+            guard key.hasPrefix(prefix),
+                  let date = APIDate.parse(key, timeZone: bundle.timeZone)
+            else { return nil }
+            return HourItem(
+                id: key,
+                date: date,
+                temperature: hourly.temperature?[safe: offset] ?? nil,
+                code: hourly.weatherCode?[safe: offset] ?? nil,
+                isDay: (hourly.isDay?[safe: offset] ?? nil) != 0,
+                precipProbability: hourly.precipitationProbability?[safe: offset] ?? nil,
+                precipAmount: hourly.precipitation?[safe: offset] ?? nil,
+                windSpeed: hourly.windSpeed?[safe: offset] ?? nil,
+                windDirection: hourly.windDirection?[safe: offset] ?? nil,
+                humidity: hourly.humidity?[safe: offset] ?? nil,
+                apparent: hourly.apparentTemperature?[safe: offset] ?? nil,
+                uv: hourly.uvIndex?[safe: offset] ?? nil,
+                cloudCover: hourly.cloudCover?[safe: offset] ?? nil
+            )
+        }
     }
 }

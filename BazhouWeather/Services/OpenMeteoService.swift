@@ -220,6 +220,8 @@ struct ForecastService {
             let windMaps = candidates.map { hourlyMap($0.1, \.windSpeed) }
             let gustMaps = candidates.map { hourlyMap($0.1, \.windGusts) }
             let cloudMaps = candidates.map { hourlyMap($0.1, \.cloudCover) }
+            let humidityMaps = candidates.map { hourlyMap($0.1, \.humidity) }
+            let apparentMaps = candidates.map { hourlyMap($0.1, \.apparentTemperature) }
 
             func medianSeries(_ maps: [[String: Double]],
                               fallback values: [Double?]?) -> [Double?]? {
@@ -239,6 +241,8 @@ struct ForecastService {
             hourly.windSpeed = medianSeries(windMaps, fallback: hourly.windSpeed)
             hourly.windGusts = medianSeries(gustMaps, fallback: hourly.windGusts)
             hourly.cloudCover = medianSeries(cloudMaps, fallback: hourly.cloudCover)
+            hourly.humidity = medianSeries(humidityMaps, fallback: hourly.humidity)
+            hourly.apparentTemperature = medianSeries(apparentMaps, fallback: hourly.apparentTemperature)
             result.hourly = hourly
         }
 
@@ -367,14 +371,14 @@ struct ForecastService {
             query.append(URLQueryItem(name: "current",
                 value: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure,pressure_msl,cloud_cover"))
             query.append(URLQueryItem(name: "hourly",
-                value: "temperature_2m,precipitation_probability,precipitation,weather_code,is_day,uv_index,dew_point_2m,visibility,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover"))
+                value: "temperature_2m,precipitation_probability,precipitation,weather_code,is_day,uv_index,dew_point_2m,visibility,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,relative_humidity_2m,apparent_temperature"))
             query.append(URLQueryItem(name: "daily",
                 value: "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max,wind_speed_10m_max,wind_direction_10m_dominant"))
         case .modelFull:
             query.append(URLQueryItem(name: "current",
                 value: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure,pressure_msl,cloud_cover"))
             query.append(URLQueryItem(name: "hourly",
-                value: "temperature_2m,precipitation,weather_code,is_day,uv_index,dew_point_2m,visibility,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover"))
+                value: "temperature_2m,precipitation,weather_code,is_day,uv_index,dew_point_2m,visibility,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,relative_humidity_2m,apparent_temperature"))
             query.append(URLQueryItem(name: "daily",
                 value: "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,wind_speed_10m_max,wind_direction_10m_dominant"))
         case .modelTemperature:
@@ -659,6 +663,7 @@ struct ForecastService {
             let visibilities = map(cy.visibility) { $0.datetime }
             let pressures = map(cy.pressure) { $0.datetime }
             let clouds = map(cy.cloudrate) { $0.datetime }
+            let humidities = map(cy.humidity) { $0.datetime }
             let hourTimes = hourly.time
             func overlay(_ values: [Double?]?,
                          _ pick: (String) -> Double?) -> [Double?]? {
@@ -685,6 +690,9 @@ struct ForecastService {
             }
             hourly.cloudCover = overlay(hourly.cloudCover) {
                 clouds[$0]?.value.map { $0 * 100 }
+            }
+            hourly.humidity = overlay(hourly.humidity) {
+                humidities[$0]?.value.map { $0 <= 1 ? $0 * 100 : $0 }
             }
             if var codes = hourly.weatherCode {
                 for index in hourTimes.indices where index < codes.count {

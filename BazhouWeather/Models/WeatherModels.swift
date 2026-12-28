@@ -69,6 +69,8 @@ struct HourlyWeather: Codable {
     var windDirection: [Double?]?
     var windGusts: [Double?]?
     var cloudCover: [Double?]?
+    var humidity: [Double?]?
+    var apparentTemperature: [Double?]?
 
     enum CodingKeys: String, CodingKey {
         case time
@@ -85,6 +87,8 @@ struct HourlyWeather: Codable {
         case windDirection = "wind_direction_10m"
         case windGusts = "wind_gusts_10m"
         case cloudCover = "cloud_cover"
+        case humidity = "relative_humidity_2m"
+        case apparentTemperature = "apparent_temperature"
     }
 }
 

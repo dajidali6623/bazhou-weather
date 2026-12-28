@@ -294,7 +294,8 @@ struct ContentView: View {
         case .hourly:
             HourlyChartView(bundle: bundle, viewModel: viewModel)
         case .daily:
-            DailyForecastView(bundle: bundle).drawingGroup()
+            // 不加 drawingGroup：栅格化会挡住每一行的点击（点进日详情）。
+            DailyForecastView(bundle: bundle)
         case .airQuality:
             AirQualityView(bundle: bundle, compact: compact)
         case .wind:
