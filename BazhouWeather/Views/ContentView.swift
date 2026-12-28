@@ -63,6 +63,28 @@ struct ContentView: View {
     /// 背景切夜空、头部图标切月亮；与当地实际日出日落无关。
     private var currentIsDay: Bool { !isNight }
 
+    /// 日出/日落时段：按当地实际日出日落 ±45 分钟判定，
+    /// 晴/多云时背景切晨昏渐变（苹果天气式）；系统深色夜晚模式下不启用。
+    private var backgroundSunPhase: AnimatedWeatherBackground.SunPhase {
+        guard !isNight, case .loaded(let bundle) = viewModel.state else { return .day }
+        let daily = bundle.main.daily
+        let sunrise = (daily?.sunrise?[safe: 0] ?? nil)
+            .flatMap { APIDate.parse($0, timeZone: bundle.timeZone) }
+        let sunset = (daily?.sunset?[safe: 0] ?? nil)
+            .flatMap { APIDate.parse($0, timeZone: bundle.timeZone) }
+        let now = Date()
+        let window: TimeInterval = 45 * 60
+        if let sunrise, abs(now.timeIntervalSince(sunrise)) <= window { return .dawn }
+        if let sunset, abs(now.timeIntervalSince(sunset)) <= window { return .dusk }
+        return .day
+    }
+
+    /// 雾霾背景：US AQI ≥200（与 WeatherSceneResolver 口径一致）。
+    private var backgroundIsHaze: Bool {
+        guard case .loaded(let bundle) = viewModel.state else { return false }
+        return (bundle.airQuality?.usAQI ?? 0) >= 200
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -92,6 +114,8 @@ struct ContentView: View {
                 // 雪/雨不在这里画，改飘在卡片上方的前景层（见 loadedView overlay）。
                 AnimatedWeatherBackground(weatherCode: backgroundWeatherCode,
                                           isDay: currentIsDay,
+                                          sunPhase: backgroundSunPhase,
+                                          isHaze: backgroundIsHaze,
                                           paused: isScrolling,
                                           mode: .backgroundOnly)
             }
@@ -230,6 +254,8 @@ struct ContentView: View {
         .overlay {
             AnimatedWeatherBackground(weatherCode: backgroundWeatherCode,
                                       isDay: currentIsDay,
+                                      sunPhase: backgroundSunPhase,
+                                      isHaze: backgroundIsHaze,
                                       paused: isScrolling,
                                       mode: .precipitationOnly)
                 .allowsHitTesting(false)

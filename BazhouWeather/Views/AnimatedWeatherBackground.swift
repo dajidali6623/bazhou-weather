@@ -25,6 +25,13 @@ struct AnimatedWeatherBackground: View {
 
     var weatherCode: Int?
     var isDay: Bool
+    /// 日出/日落时段（按当地实际日出日落算，±45 分钟内）：晴/多云时切晨昏背景，
+    /// 像苹果天气清晨粉橙、黄昏紫橙。系统深色夜晚模式下不启用。
+    var sunPhase: SunPhase = .day
+    /// 雾霾（US AQI ≥200）：与雾分开，灰黄暖调 + 雾带。
+    var isHaze: Bool = false
+
+    enum SunPhase { case day, dawn, dusk }
     /// 首页滚动中：暂停粒子 TimelineView（雨/雪/雾的逐帧 Canvas 重绘），
     /// 把帧预算全让给滚动；云层/光晕是合成器变换动画，继续跑不抢帧。
     var paused: Bool = false
@@ -35,7 +42,7 @@ struct AnimatedWeatherBackground: View {
     @State private var glowPulse = false
 
     private var scene: Scene {
-        Scene(weatherCode: weatherCode, isDay: isDay)
+        Scene(weatherCode: weatherCode, isDay: isDay, sunPhase: sunPhase, isHaze: isHaze)
     }
 
     /// 本模式下是否需要跑粒子 TimelineView：
@@ -45,7 +52,7 @@ struct AnimatedWeatherBackground: View {
         case .full:
             return scene.needsParticles
         case .backgroundOnly:
-            return scene == .fog || scene == .thunder
+            return scene == .fog || scene == .haze || scene == .thunder
         case .precipitationOnly:
             return scene.isPrecipitation
         }
@@ -135,6 +142,8 @@ struct AnimatedWeatherBackground: View {
             } else if scene == .cloudy {
                 // 多云的太阳被云层柔化：只剩一团 diffused 光，不出光斑。
                 sunGlow(size: size, strength: 0.45)
+            } else if scene == .dawn || scene == .dusk {
+                horizonGlow(size: size)
             } else if scene == .night || (!isDay && scene == .overcast) {
                 moonGlow(size: size)
             }
@@ -211,6 +220,20 @@ struct AnimatedWeatherBackground: View {
                 CloudBlob(id: 0, x: 0.30, y: 0.10, width: 1.30, opacity: 0.30, tint: fogTint),
                 CloudBlob(id: 1, x: 0.85, y: 0.30, width: 1.20, opacity: 0.26, tint: fogTint),
                 CloudBlob(id: 2, x: 0.40, y: 0.55, width: 1.35, opacity: 0.24, tint: fogTint)
+            ]
+        case .dawn, .dusk:
+            let warmTint = Color(red: 1.0, green: 0.78, blue: 0.66)
+            blobs = [
+                CloudBlob(id: 0, x: 0.25, y: 0.12, width: 1.20, opacity: 0.30, tint: warmTint),
+                CloudBlob(id: 1, x: 0.85, y: 0.24, width: 1.10, opacity: 0.26, tint: warmTint),
+                CloudBlob(id: 2, x: 0.45, y: 0.40, width: 1.25, opacity: 0.20, tint: warmTint)
+            ]
+        case .haze:
+            let hazeTint = Color(red: 0.90, green: 0.84, blue: 0.70)
+            blobs = [
+                CloudBlob(id: 0, x: 0.30, y: 0.10, width: 1.30, opacity: 0.34, tint: hazeTint),
+                CloudBlob(id: 1, x: 0.85, y: 0.32, width: 1.20, opacity: 0.30, tint: hazeTint),
+                CloudBlob(id: 2, x: 0.40, y: 0.58, width: 1.35, opacity: 0.28, tint: hazeTint)
             ]
         case .night:
             let nightTint = Color(red: 0.55, green: 0.65, blue: 0.85)
@@ -292,6 +315,30 @@ struct AnimatedWeatherBackground: View {
         .allowsHitTesting(false)
     }
 
+    /// 晨昏地平线光晕：低位暖橙大光团贴近画面下部，呼吸缓慢。
+    private func horizonGlow(size: CGSize) -> some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(
+                    colors: [Color(red: 1.0, green: 0.62, blue: 0.32)
+                                .opacity(glowPulse ? 0.55 : 0.42),
+                             Color(red: 1.0, green: 0.55, blue: 0.38).opacity(0.20),
+                             Color.clear],
+                    center: .center, startRadius: 0, endRadius: 260))
+                .frame(width: 520, height: 520)
+                .scaleEffect(glowPulse ? 1.08 : 0.96)
+            Circle()
+                .fill(RadialGradient(
+                    colors: [Color(red: 1.0, green: 0.85, blue: 0.60)
+                                .opacity(glowPulse ? 0.80 : 0.66),
+                             Color.clear],
+                    center: .center, startRadius: 0, endRadius: 80))
+                .frame(width: 160, height: 160)
+        }
+        .position(x: size.width * 0.50, y: size.height * 0.52)
+        .allowsHitTesting(false)
+    }
+
     /// 夜晚月光晕：左上清冷微光，呼吸比太阳更慢更淡。
     private func moonGlow(size: CGSize) -> some View {
         ZStack {
@@ -368,6 +415,30 @@ struct AnimatedWeatherBackground: View {
         .allowsHitTesting(false)
     }
 
+    /// 晨昏地平线光晕：低位暖橙大光团贴近画面下部，呼吸缓慢。
+    private func horizonGlow(size: CGSize) -> some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(
+                    colors: [Color(red: 1.0, green: 0.62, blue: 0.32)
+                                .opacity(glowPulse ? 0.55 : 0.42),
+                             Color(red: 1.0, green: 0.55, blue: 0.38).opacity(0.20),
+                             Color.clear],
+                    center: .center, startRadius: 0, endRadius: 260))
+                .frame(width: 520, height: 520)
+                .scaleEffect(glowPulse ? 1.08 : 0.96)
+            Circle()
+                .fill(RadialGradient(
+                    colors: [Color(red: 1.0, green: 0.85, blue: 0.60)
+                                .opacity(glowPulse ? 0.80 : 0.66),
+                             Color.clear],
+                    center: .center, startRadius: 0, endRadius: 80))
+                .frame(width: 160, height: 160)
+        }
+        .position(x: size.width * 0.50, y: size.height * 0.52)
+        .allowsHitTesting(false)
+    }
+
     /// 夜晚月光晕：右上清冷微光，呼吸比太阳更慢更淡。
     private func moonGlow(size: CGSize) -> some View {
         Circle()
@@ -386,10 +457,10 @@ struct AnimatedWeatherBackground: View {
     private func canvas(time: TimeInterval) -> some View {
         Canvas { context, size in
             switch scene {
-            case .clearDay, .cloudy, .overcast, .night:
+            case .clearDay, .cloudy, .overcast, .night, .dawn, .dusk:
                 // 渐变+光晕+云团承担画面，动态层保持克制、干净。
                 break
-            case .fog:
+            case .fog, .haze:
                 // 雾带只在背景：飘到卡片上方会糊住文字。
                 if mode != .precipitationOnly {
                     drawFog(context: &context, size: size, time: time)
@@ -419,9 +490,21 @@ struct AnimatedWeatherBackground: View {
     // MARK: 场景判定
 
     enum Scene: Equatable {
-        case clearDay, cloudy, overcast, fog, rain(intensity: Double), thunder, snow, night
+        case clearDay, cloudy, overcast, fog, haze, rain(intensity: Double), thunder, snow, night, dawn, dusk
 
-        init(weatherCode: Int?, isDay: Bool) {
+        init(weatherCode: Int?, isDay: Bool,
+             sunPhase: SunPhase = .day, isHaze: Bool = false) {
+            // 晨昏优先于晴/多云（降水/雾/阴不切晨昏，画面以天气为准）。
+            if isDay, sunPhase != .day,
+               weatherCode == 0 || weatherCode == 1 || weatherCode == 2 {
+                self = sunPhase == .dawn ? .dawn : .dusk
+                return
+            }
+            // 雾霾与雾分开：AQI 重度污染且非降水时切灰黄雾霾场景。
+            if isHaze, !WeatherSceneResolver.isPrecipitation(weatherCode) {
+                self = .haze
+                return
+            }
             switch weatherCode {
             case 95, 96, 99:
                 self = .thunder
@@ -451,8 +534,8 @@ struct AnimatedWeatherBackground: View {
 
         var needsParticles: Bool {
             switch self {
-            case .fog, .rain, .thunder, .snow: return true
-            case .clearDay, .cloudy, .overcast, .night: return false
+            case .fog, .haze, .rain, .thunder, .snow: return true
+            case .clearDay, .cloudy, .overcast, .night, .dawn, .dusk: return false
             }
         }
 
@@ -460,7 +543,7 @@ struct AnimatedWeatherBackground: View {
         var isPrecipitation: Bool {
             switch self {
             case .rain, .thunder, .snow: return true
-            case .clearDay, .cloudy, .overcast, .fog, .night: return false
+            case .clearDay, .cloudy, .overcast, .fog, .haze, .night, .dawn, .dusk: return false
             }
         }
 
@@ -490,6 +573,8 @@ struct AnimatedWeatherBackground: View {
                     return stops((0.13, 0.20, 0.33), (0.22, 0.32, 0.46), (0.34, 0.44, 0.58))
                 case .fog:
                     return stops((0.16, 0.17, 0.19), (0.25, 0.26, 0.27), (0.36, 0.36, 0.34))
+                case .haze:
+                    return stops((0.20, 0.18, 0.14), (0.30, 0.27, 0.20), (0.40, 0.36, 0.27))
                 case .rain:
                     return stops((0.09, 0.14, 0.23), (0.16, 0.23, 0.34), (0.26, 0.35, 0.47))
                 case .thunder:
@@ -514,6 +599,15 @@ struct AnimatedWeatherBackground: View {
                 return stops((0.12, 0.17, 0.28), (0.22, 0.30, 0.43), (0.34, 0.44, 0.57))
             case .snow:
                 return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.70, 0.79, 0.87))
+            case .haze:
+                // 雾霾：灰黄暖调，与雾的冷灰一眼分清。
+                return stops((0.48, 0.44, 0.34), (0.62, 0.57, 0.44), (0.74, 0.69, 0.56))
+            case .dawn:
+                // 日出：顶部靛蓝、中部粉紫、底部暖橙。
+                return stops((0.16, 0.24, 0.48), (0.52, 0.42, 0.58), (0.96, 0.60, 0.36))
+            case .dusk:
+                // 日落：顶部深蓝、中部紫红、底部橙红，比日出更深。
+                return stops((0.10, 0.16, 0.38), (0.42, 0.30, 0.50), (0.92, 0.48, 0.28))
             case .night:
                 return stops((0.03, 0.07, 0.19), (0.07, 0.14, 0.33), (0.13, 0.23, 0.44))
             }
@@ -557,6 +651,16 @@ struct AnimatedWeatherBackground: View {
                                   nearColor: Color(red: 0.95, green: 0.97, blue: 1.0),
                                   farOpacity: 0.22, nearOpacity: 0.28,
                                   farDuration: 70, nearDuration: 46)
+            case .haze:
+                return CloudStyle(farColor: Color(red: 0.92, green: 0.87, blue: 0.72),
+                                  nearColor: Color(red: 0.90, green: 0.84, blue: 0.68),
+                                  farOpacity: 0.22, nearOpacity: 0.28,
+                                  farDuration: 80, nearDuration: 55)
+            case .dawn, .dusk:
+                return CloudStyle(farColor: Color(red: 1.0, green: 0.82, blue: 0.70),
+                                  nearColor: Color(red: 1.0, green: 0.74, blue: 0.60),
+                                  farOpacity: 0.16, nearOpacity: 0.20,
+                                  farDuration: 84, nearDuration: 56)
             case .night:
                 return CloudStyle(farColor: Color(red: 0.78, green: 0.85, blue: 0.98),
                                   nearColor: Color(red: 0.66, green: 0.75, blue: 0.92),
