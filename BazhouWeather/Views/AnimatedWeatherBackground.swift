@@ -391,69 +391,6 @@ struct AnimatedWeatherBackground: View {
         .allowsHitTesting(false)
     }
 
-    /// 晴天太阳光晕：右上暖黄径向光，缩放+透明度呼吸，光线微动。
-    private func sunGlow(size: CGSize) -> some View {
-        ZStack {
-            Circle()
-                .fill(RadialGradient(
-                    colors: [Color(red: 1.0, green: 0.85, blue: 0.45)
-                                .opacity(glowPulse ? 0.50 : 0.34),
-                             Color(red: 1.0, green: 0.80, blue: 0.40).opacity(0.16),
-                             Color.clear],
-                    center: .center, startRadius: 0, endRadius: 190))
-                .frame(width: 380, height: 380)
-                .scaleEffect(glowPulse ? 1.14 : 0.96)
-            Circle()
-                .fill(RadialGradient(
-                    colors: [Color.white.opacity(glowPulse ? 0.55 : 0.40),
-                             Color.clear],
-                    center: .center, startRadius: 0, endRadius: 70))
-                .frame(width: 140, height: 140)
-                .scaleEffect(glowPulse ? 1.10 : 0.94)
-        }
-        .position(x: size.width * 0.80, y: size.height * 0.11)
-        .allowsHitTesting(false)
-    }
-
-    /// 晨昏地平线光晕：低位暖橙大光团贴近画面下部，呼吸缓慢。
-    private func horizonGlow(size: CGSize) -> some View {
-        ZStack {
-            Circle()
-                .fill(RadialGradient(
-                    colors: [Color(red: 1.0, green: 0.62, blue: 0.32)
-                                .opacity(glowPulse ? 0.55 : 0.42),
-                             Color(red: 1.0, green: 0.55, blue: 0.38).opacity(0.20),
-                             Color.clear],
-                    center: .center, startRadius: 0, endRadius: 260))
-                .frame(width: 520, height: 520)
-                .scaleEffect(glowPulse ? 1.08 : 0.96)
-            Circle()
-                .fill(RadialGradient(
-                    colors: [Color(red: 1.0, green: 0.85, blue: 0.60)
-                                .opacity(glowPulse ? 0.80 : 0.66),
-                             Color.clear],
-                    center: .center, startRadius: 0, endRadius: 80))
-                .frame(width: 160, height: 160)
-        }
-        .position(x: size.width * 0.50, y: size.height * 0.52)
-        .allowsHitTesting(false)
-    }
-
-    /// 夜晚月光晕：右上清冷微光，呼吸比太阳更慢更淡。
-    private func moonGlow(size: CGSize) -> some View {
-        Circle()
-            .fill(RadialGradient(
-                colors: [Color(red: 0.85, green: 0.90, blue: 1.0)
-                            .opacity(glowPulse ? 0.34 : 0.22),
-                         Color(red: 0.75, green: 0.84, blue: 1.0).opacity(0.10),
-                         Color.clear],
-                center: .center, startRadius: 0, endRadius: 150))
-            .frame(width: 300, height: 300)
-            .scaleEffect(glowPulse ? 1.12 : 0.96)
-            .position(x: size.width * 0.19, y: size.height * 0.065)
-            .allowsHitTesting(false)
-    }
-
     private func canvas(time: TimeInterval) -> some View {
         Canvas { context, size in
             switch scene {
