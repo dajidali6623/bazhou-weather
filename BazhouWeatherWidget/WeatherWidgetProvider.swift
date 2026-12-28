@@ -172,9 +172,11 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
                   in context: Context) async -> Timeline<WeatherWidgetEntry> {
         let entry = await WidgetWeatherFetcher.fetchEntry(
             configuredToken: configuration.caiyunToken)
-        // 30 分钟后系统再来要新数据；主 App 切城市时也会主动 reload。
-        let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date())
-            ?? Date().addingTimeInterval(30 * 60)
+        // 成功 30 分钟后刷新；失败（横线）5 分钟后重试，
+        // 别让一次网络抖动把小组件晾半小时（build-87 da 实测）。
+        let minutes = entry.temperature == nil ? 5 : 30
+        let next = Calendar.current.date(byAdding: .minute, value: minutes, to: Date())
+            ?? Date().addingTimeInterval(Double(minutes) * 60)
         return Timeline(entries: [entry], policy: .after(next))
     }
 }
@@ -188,8 +190,9 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
 enum WidgetWeatherFetcher {
     static func fetchEntry(configuredToken: String? = nil) async -> WeatherWidgetEntry {
         let place = SharedPlaceStore.load()
+        // 粘贴的 Token 可能带首尾/中间空白，全部去掉再用。
         let configured = configuredToken?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: .whitespacesAndNewlines).joined()
         let token = (configured?.isEmpty == false ? configured : nil)
             ?? SharedPlaceStore.loadCaiyunToken()
         guard let token else {
@@ -257,12 +260,23 @@ enum WidgetWeatherFetcher {
             URLQueryItem(name: "lang", value: "zh_CN")
         ]
         guard let url = components?.url else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 15
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false
-        else { return nil }
-        return try? JSONDecoder().decode(WidgetCaiyunResponse.self, from: data)
+        // 重试 3 次：小组件进程刚被唤醒时网络可能还没就绪，
+        // 一次失败就显示横线太脆（build-87 da 实测没数据）。
+        for attempt in 0..<3 {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 15
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
+                  let decoded = try? JSONDecoder().decode(WidgetCaiyunResponse.self, from: data),
+                  decoded.status == "ok"
+            else { continue }
+            return decoded
+        }
+        return nil
     }
 
     /// 未来 5 小时（下一整点起）+ 日落/日出格按时刻插入，最多 6 列。
