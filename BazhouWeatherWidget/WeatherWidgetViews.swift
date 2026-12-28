@@ -29,7 +29,7 @@ struct WeatherWidgetView: View {
                 }
             }
             .containerBackground(for: .widget) {
-                if family == .systemMedium, entry.isNightNow, !entry.daily.isEmpty {
+                if family == .systemMedium, colorScheme == .dark, !entry.daily.isEmpty {
                     // 夜间版深色底（照苹果天气小组件夜间样式，da 2026-12-28 截图）。
                     LinearGradient(
                         colors: [Color(red: 0.12, green: 0.15, blue: 0.23),
@@ -658,11 +658,13 @@ struct SmallWidgetView: View {
 // MARK: - 桌面中尺寸（苹果式：左当前天气，右 5 小时逐小时）
 
 struct MediumWidgetView: View {
+    @Environment(\.colorScheme) private var colorScheme
     var entry: WeatherWidgetEntry
 
     var body: some View {
-        // 晚上切苹果夜间版（左当前+一句话、右 5 天预报），白天保持逐时版。
-        if entry.isNightNow, !entry.daily.isEmpty {
+        // 夜晚模式随系统外观：系统深色切苹果夜间版（左当前+一句话、
+        // 右 5 天预报），系统浅色保持逐时版，不按日落切。
+        if colorScheme == .dark, !entry.daily.isEmpty {
             NightMediumWidgetView(entry: entry)
         } else {
             dayBody
