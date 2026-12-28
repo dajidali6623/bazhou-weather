@@ -79,10 +79,10 @@ struct ContentView: View {
         return .day
     }
 
-    /// 雾霾背景：US AQI ≥200（与 WeatherSceneResolver 口径一致）。
+    /// 雾霾背景：彩云 skycon 为 HAZE 或 US AQI ≥101（bundle.isHaze）。
     private var backgroundIsHaze: Bool {
         guard case .loaded(let bundle) = viewModel.state else { return false }
-        return (bundle.airQuality?.usAQI ?? 0) >= 200
+        return bundle.isHaze
     }
 
     var body: some View {
@@ -358,7 +358,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("还没填彩云 Token")
                     .font(.footnote.weight(.semibold))
-                Text("现在显示的是回退数据源。填上你自己的彩云 Token 后，实时、逐小时、逐日和分钟降水都以彩云为准。")
+                Text("本 App 只用彩云数据。填上你自己的彩云 Token 后才能显示天气，实时、逐小时、逐日、空气质量和分钟降水都是彩云的。")
                     .font(.footnote)
                     .foregroundStyle(AppTheme.secondaryInk)
             }
@@ -504,7 +504,7 @@ struct ContentView: View {
         let today = bundle.main.daily
         let low = today?.temperatureMin?[safe: 0] ?? nil
         let high = today?.temperatureMax?[safe: 0] ?? nil
-        let condition = WeatherCodeInfo.text(current?.weatherCode)
+        let condition = bundle.conditionText
 
         return VStack(spacing: 2) {
             Text(bundle.place.name)

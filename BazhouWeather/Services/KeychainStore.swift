@@ -30,6 +30,10 @@ enum KeychainStore {
     static func save(_ value: String, for account: Account) {
         delete(account)
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 彩云 Token 同步 App Group 共享区，小组件靠它调彩云（纯彩云定版）。
+        if account == .caiyun {
+            SharedPlaceStore.saveCaiyunToken(trimmed.isEmpty ? nil : trimmed)
+        }
         guard !trimmed.isEmpty else { return }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

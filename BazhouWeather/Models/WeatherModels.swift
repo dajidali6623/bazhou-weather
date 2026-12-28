@@ -103,6 +103,8 @@ struct DailyWeather: Codable {
     var precipitationProbabilityMax: [Double?]?
     var windSpeedMax: [Double?]?
     var windDirectionDominant: [Double?]?
+    /// 逐日 US AQI（彩云 daily air_quality，无数据为 nil）。
+    var usAQI: [Double?]?
 
     enum CodingKeys: String, CodingKey {
         case time
@@ -115,6 +117,7 @@ struct DailyWeather: Codable {
         case precipitationProbabilityMax = "precipitation_probability_max"
         case windSpeedMax = "wind_speed_10m_max"
         case windDirectionDominant = "wind_direction_10m_dominant"
+        case usAQI = "us_aqi"
     }
 }
 
@@ -229,12 +232,26 @@ struct WeatherBundle {
     /// 未配置/无权限/解析失败为 nil，降水卡回退逐小时提示。
     var minutePrecipitation: MinutePrecipitation? = nil
     /// 主数据源名称（界面页脚标注）：彩云为主，无 Token/失败时为回退源。
-    var dataSourceName: String = "Open-Meteo 多模型"
+    var dataSourceName: String = "彩云天气"
     /// 是否已填彩云 Token（未填时首页提示去设置填写，数据走回退源）。
     var caiyunConfigured: Bool = false
     /// 彩云一句话预报（forecast_keypoint），有则作头部总结句。
     var forecastKeypoint: String? = nil
     var fetchedAt: Date
+
+    /// 雾霾判定（纯彩云）：skycon 为 HAZE（代码 49），或 US AQI ≥101
+    /// 且非降水。苹果天气在 AQI 轻度污染时就显示雾霾，阈值与之对齐。
+    var isHaze: Bool {
+        let code = main.current?.weatherCode
+        if code == 49 { return true }
+        return (airQuality?.usAQI ?? 0) >= 101
+            && !WeatherSceneResolver.isPrecipitation(code)
+    }
+
+    /// 头部状况词：雾霾时显示「雾霾」，不显示大部晴朗/多云。
+    var conditionText: String {
+        isHaze ? "雾霾" : WeatherCodeInfo.text(main.current?.weatherCode)
+    }
 }
 
 
@@ -405,6 +422,16 @@ struct CitySummary: Codable {
     var low: Double?
     var fetchedAt: Date
 
+    init(temperature: Double?, weatherCode: Int?, isDay: Bool,
+         high: Double?, low: Double?, fetchedAt: Date) {
+        self.temperature = temperature
+        self.weatherCode = weatherCode
+        self.isDay = isDay
+        self.high = high
+        self.low = low
+        self.fetchedAt = fetchedAt
+    }
+
     init(response: ForecastResponse, fetchedAt: Date) {
         temperature = response.current?.temperature
         weatherCode = response.current?.weatherCode
@@ -466,7 +493,7 @@ struct CachedWeatherBundle: Codable {
             domesticToday: [],
             airQuality: airQuality,
             minutePrecipitation: minutePrecipitation,
-            dataSourceName: dataSourceName ?? "Open-Meteo 多模型",
+            dataSourceName: dataSourceName ?? "彩云天气",
             caiyunConfigured: caiyunConfigured ?? false,
             forecastKeypoint: forecastKeypoint,
             fetchedAt: fetchedAt

@@ -40,7 +40,7 @@ struct SmartForecastView: View {
                 .foregroundStyle(AppTheme.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("数据源：\(bundle.dataSourceName)。填了彩云 Token 时以彩云为准，没填或失败时回退 Open-Meteo 多模型。")
+            Text("数据源：\(bundle.dataSourceName)，纯彩云，不混其他数据源。")
                 .font(.caption)
                 .foregroundStyle(AppTheme.tertiaryInk)
                 .fixedSize(horizontal: false, vertical: true)

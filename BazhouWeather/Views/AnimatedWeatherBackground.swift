@@ -457,6 +457,8 @@ struct AnimatedWeatherBackground: View {
                 self = .rain(intensity: 1.3)
             case 45, 48: // 雾 / 雾凇
                 self = .fog
+            case 49: // 雾霾（彩云 HAZE）
+                self = .haze
             case 3: // 阴
                 self = .overcast
             case 0, 1:
@@ -537,8 +539,8 @@ struct AnimatedWeatherBackground: View {
             case .snow:
                 return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.70, 0.79, 0.87))
             case .haze:
-                // 雾霾：灰黄暖调，与雾的冷灰一眼分清。
-                return stops((0.48, 0.44, 0.34), (0.62, 0.57, 0.44), (0.74, 0.69, 0.56))
+                // 雾霾：苹果式灰底（da 对比截图），中性灰渐变。
+                return stops((0.52, 0.52, 0.50), (0.62, 0.62, 0.60), (0.72, 0.72, 0.70))
             case .dawn:
                 // 日出：顶部靛蓝、中部粉紫、底部暖橙。
                 return stops((0.16, 0.24, 0.48), (0.52, 0.42, 0.58), (0.96, 0.60, 0.36))

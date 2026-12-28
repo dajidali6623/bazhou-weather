@@ -5,9 +5,7 @@ struct SettingsView: View {
     @ObservedObject var cardStore: HomeCardStore
     @Environment(\.dismiss) private var dismiss
 
-    @State private var qweatherKey = ""
     @State private var caiyunKey = ""
-    @AppStorage(SettingsKeys.qweatherHost) private var qweatherHost = ""
     /// 外观模式：默认跟随 iOS 系统深色（夜晚模式），可手动始终浅/深。
     @AppStorage(SettingsKeys.appearanceMode)
     private var appearanceModeRaw = AppearanceMode.system.rawValue
@@ -38,24 +36,11 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Section("彩云天气（主数据源）") {
+                Section("彩云天气（唯一数据源）") {
                     SecureField("彩云 Token（自己申请的）", text: $caiyunKey)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Text("填上你自己的彩云 Token 后，实时、逐小时、逐日、空气质量和分钟降水都以彩云为准；没填或彩云请求失败时自动回退 Open-Meteo 多模型，首页会提示。Token 只存在本机钥匙串里，不写进代码、不会上传。在彩云天气开放平台（open.caiyunapp.com）注册并创建应用后可拿到 Token，免费额度以官网为准。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("和风天气（可选）") {
-                    SecureField("API Key（自己申请的）", text: $qweatherKey)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("API Host（可选，默认 devapi.qweather.com）", text: $qweatherHost)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                    Text("在 dev.qweather.com 注册开发者账号、创建项目后可拿到 Key；新版控制台会分配专属 API Host，填到上面一行。免费额度以官网为准。")
+                    Text("本 App 和小组件只用彩云数据，没填 Token 就没有天气。Token 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。在彩云天气开放平台（open.caiyunapp.com）注册并创建应用后可拿到 Token，免费额度以官网为准。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -76,7 +61,7 @@ struct SettingsView: View {
                 }
 
                 Section("关于") {
-                    LabeledContent("预报方式", value: "彩云天气为主，无 Token 时回退多模型")
+                    LabeledContent("预报方式", value: "纯彩云天气")
                     LabeledContent("版本", value: "1.0")
                     Text("开源项目，MIT 协议。预报仅供参考，重要出行请以当地气象部门发布为准。")
                         .font(.footnote)
@@ -91,15 +76,13 @@ struct SettingsView: View {
                 }
             }
             .onAppear {
-                qweatherKey = KeychainStore.read(.qweather) ?? ""
                 caiyunKey = KeychainStore.read(.caiyun) ?? ""
             }
         }
     }
 
     private func save() {
-        KeychainStore.save(qweatherKey, for: .qweather)
         KeychainStore.save(caiyunKey, for: .caiyun)
-        savedMessage = "已保存，返回后会自动按彩云数据刷新。清空输入框再保存即可删除 Token/Key。"
+        savedMessage = "已保存，返回后会自动按彩云数据刷新，小组件也会用这个 Token。清空输入框再保存即可删除 Token。"
     }
 }

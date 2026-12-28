@@ -723,8 +723,7 @@ struct DayDetailView: View {
             }
             .background {
                 AnimatedWeatherBackground(weatherCode: code, isDay: !isNight,
-                                          isHaze: index == 0
-                                              && (bundle.airQuality?.usAQI ?? 0) >= 200)
+                                          isHaze: index == 0 && bundle.isHaze)
             }
             .foregroundStyle(AppTheme.ink)
             .navigationTitle(titleText(date: date))
@@ -863,7 +862,8 @@ struct DayDetailView: View {
                            subValue: "全天体感范围",
                            tint: .orange)
             }
-            if index == 0, let aqi = bundle.airQuality?.usAQI {
+            if let aqi = index == 0 ? bundle.airQuality?.usAQI
+                : (daily?.usAQI?[safe: index] ?? nil) {
                 DetailCell(systemImage: "aqi.medium", label: "空气质量",
                            value: "\(Int(aqi.rounded()))",
                            subValue: "\(Format.aqiLevel(aqi)) · US AQI",

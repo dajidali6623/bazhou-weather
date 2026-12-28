@@ -10,6 +10,7 @@ enum WeatherCodeInfo {
         case 2: return "多云"
         case 3: return "阴"
         case 45, 48: return "雾"
+        case 49: return "雾霾"
         case 51, 53, 55: return "毛毛雨"
         case 56, 57: return "冻毛毛雨"
         case 61: return "小雨"
@@ -37,6 +38,7 @@ enum WeatherCodeInfo {
         case 2: return isDay ? "cloud.sun.fill" : "cloud.moon.fill"
         case 3: return "cloud.fill"
         case 45, 48: return "cloud.fog.fill"
+        case 49: return isDay ? "sun.haze.fill" : "moon.haze.fill"
         case 51, 53, 55, 56, 57: return "cloud.drizzle.fill"
         case 61, 63, 66, 67, 80, 81: return "cloud.rain.fill"
         case 65, 82: return "cloud.heavyrain.fill"
@@ -74,7 +76,8 @@ enum WeatherSceneResolver {
                               upcomingTemperatures: [Double?] = [],
                               usAQI: Double? = nil) -> Int? {
         // 当前已在降水/雾中，直接用当前场景。
-        if isPrecipitation(currentCode) || currentCode == 45 || currentCode == 48 {
+        if isPrecipitation(currentCode) || currentCode == 45 || currentCode == 48
+            || currentCode == 49 {
             return currentCode
         }
         // 未来 6 小时明显降水：降水代码且概率 ≥50%（无概率数据时以代码为准），
@@ -91,9 +94,10 @@ enum WeatherSceneResolver {
                 return (temperature ?? 10) <= 1 ? 73 : 63
             }
         }
-        // 重度污染切雾霾（借用雾场景：灰黄罩 + 雾带），即使状况是多云/晴。
-        if let usAQI, usAQI >= 200 {
-            return 45
+        // 雾霾：US AQI ≥101（轻度污染起，苹果天气口径）切雾霾场景，
+        // 即使状况是多云/晴。
+        if let usAQI, usAQI >= 101 {
+            return 49
         }
         return currentCode
     }
@@ -131,6 +135,7 @@ struct WeatherIcon: View {
     /// palette 第一层：多数符号是云体，晴/夜是日/月本体。
     private var primary: Color {
         switch code {
+        case 49: return sun
         case 0, 1: return isDay ? sun : Color(red: 0.98, green: 0.85, blue: 0.45)
         case 45, 48: return onLightBackground ? Color(red: 0.45, green: 0.50, blue: 0.55) : Color(red: 0.80, green: 0.83, blue: 0.86)
         default: return cloud
@@ -142,6 +147,7 @@ struct WeatherIcon: View {
         switch code {
         case 0, 1: return isDay ? Color(red: 1.0, green: 0.55, blue: 0.10)
                                  : Color(red: 0.85, green: 0.80, blue: 0.55)
+        case 49: return Color(red: 0.78, green: 0.78, blue: 0.76)
         case 2: return isDay ? sun : Color(red: 0.98, green: 0.85, blue: 0.45)
         case 45, 48: return onLightBackground ? Color(red: 0.38, green: 0.43, blue: 0.48) : Color(red: 0.78, green: 0.81, blue: 0.84)
         case 71, 73, 75, 77, 85, 86: return onLightBackground ? Color(red: 0.15, green: 0.55, blue: 0.90) : Color(red: 0.55, green: 0.82, blue: 0.98)
@@ -188,8 +194,9 @@ enum CaiyunSkycon {
         case "MODERATE_RAIN": return 63
         case "HEAVY_RAIN": return 65
         case "STORM_RAIN": return 82
-        case "FOG", "LIGHT_HAZE", "MODERATE_HAZE", "HEAVY_HAZE", "HAZE",
-             "DUST", "SAND": return 45
+        case "FOG": return 45
+        case "LIGHT_HAZE", "MODERATE_HAZE", "HEAVY_HAZE", "HAZE",
+             "DUST", "SAND": return 49
         case "LIGHT_SNOW": return 71
         case "MODERATE_SNOW": return 73
         case "HEAVY_SNOW", "STORM_SNOW": return 75

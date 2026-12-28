@@ -30,7 +30,7 @@ enum HomeCard: String, CaseIterable, Codable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .modelComparison: return "数据源说明（彩云为主，无 Token 时回退多模型）"
+        case .modelComparison: return "数据源说明（纯彩云）"
         case .minuteRain: return "降雨/降雪预报：累计量、开始·最强·停止与逐小时降水量柱，配彩云 Token 附分钟级降水图（有雨/雪时才显示并自动置顶）"
         case .hourly: return "未来 24 小时逐小时预报"
         case .daily: return "未来 10 天温度区间"

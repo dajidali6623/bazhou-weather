@@ -90,7 +90,7 @@ final class WeatherViewModel: ObservableObject {
     nonisolated private static var bundleCacheURL: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory,
                                  in: .userDomainMask).first?
-            .appendingPathComponent("weather-bundle-cache.json")
+            .appendingPathComponent("weather-bundle-cache-caiyun.json")
     }
 
     nonisolated private static func loadCachedBundle() -> CachedWeatherBundle? {

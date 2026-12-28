@@ -11,6 +11,27 @@ enum SharedPlaceStore {
     static let appGroupID = "group.com.example.bazhouweather"
 
     private static let placeKey = "weather.sharedPlace"
+    private static let caiyunTokenKey = "weather.caiyunToken"
+
+    /// 彩云 Token 同步到 App Group 共享区供小组件读（只存本机，
+    /// 绝不进仓库）。主 App 保存 Token 时调用；传 nil/空则删除。
+    static func saveCaiyunToken(_ token: String?) {
+        guard let defaults = UserDefaults(suiteName: appGroupID) else { return }
+        let trimmed = token?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let trimmed, !trimmed.isEmpty {
+            defaults.set(trimmed, forKey: caiyunTokenKey)
+        } else {
+            defaults.removeObject(forKey: caiyunTokenKey)
+        }
+    }
+
+    /// 小组件读取彩云 Token；未填或 App Group 未配置时为 nil。
+    static func loadCaiyunToken() -> String? {
+        guard let defaults = UserDefaults(suiteName: appGroupID),
+              let token = defaults.string(forKey: caiyunTokenKey),
+              !token.isEmpty else { return nil }
+        return token
+    }
 
     /// 主 App 切换城市/定位成功后调用，写入共享区供小组件读取。
     static func save(_ place: Place) {

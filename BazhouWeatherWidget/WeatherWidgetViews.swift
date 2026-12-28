@@ -17,6 +17,17 @@ struct WeatherWidgetView: View {
 
     var body: some View {
         content
+            .overlay(alignment: .bottom) {
+                if entry.needsToken {
+                    Text("在 App 设置里填彩云 Token")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.black.opacity(0.35), in: Capsule())
+                        .padding(.bottom, 6)
+                }
+            }
             .containerBackground(for: .widget) {
                 WidgetWeatherBackground(entry: entry, isSystemDark: colorScheme == .dark)
             }
@@ -53,8 +64,8 @@ private enum WidgetScene {
             self = phase
             return
         }
-        // 雾霾（US AQI ≥200）与雾分开：灰黄暖调。
-        if let aqi = entry.usAQI, aqi >= 200,
+        // 雾霾：彩云 skycon HAZE（代码 49）或 US AQI ≥101，灰调背景。
+        if code == 49 || ((entry.usAQI ?? 0) >= 101),
            !WeatherSceneResolver.isPrecipitation(code) {
             self = .haze
             return
@@ -574,8 +585,9 @@ private struct ConditionBlock: View {
     var alignment: HorizontalAlignment = .trailing
 
     private var isHaze: Bool {
-        (entry.usAQI ?? 0) >= 200
-            && !WeatherSceneResolver.isPrecipitation(entry.weatherCode)
+        entry.weatherCode == 49
+            || ((entry.usAQI ?? 0) >= 101
+                && !WeatherSceneResolver.isPrecipitation(entry.weatherCode))
     }
 
     var body: some View {

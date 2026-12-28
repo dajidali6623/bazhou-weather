@@ -28,6 +28,8 @@ struct WeatherWidgetEntry: TimelineEntry {
     var sunset: String? = nil
     /// 未来 5 日预报（大尺寸逐日温度条用），取不到为空。
     var daily: [DailyItem] = []
+    /// 没填彩云 Token（纯彩云定版）：小组件提示去 App 设置填写。
+    var needsToken: Bool = false
 
     struct DailyItem: Identifiable {
         var id: String { label }
@@ -178,116 +180,138 @@ struct WeatherWidgetProvider: TimelineProvider {
     }
 }
 
-/// 小组件内直接请求 Open-Meteo 多个模型，内部取中位数合成最终预报，
-/// 界面不列数据源；基准预报只作分类字段与失败兜底。
+/// 小组件纯彩云（da 2026-12-28 定版）：Token 从 App Group 共享区读
+/// （主 App 设置里填、同步过来，只存本机），直接调彩云；
+/// 不再用 Open-Meteo 多模型补数，彩云没有的字段留空。
 /// 城市从 App Group 共享区读主 App 当前城市，读不到回退默认巴州区。
 enum WidgetWeatherFetcher {
-    private static let models = ["ecmwf_ifs025", "gfs_seamless", "icon_seamless"]
-
     static func fetchEntry() async -> WeatherWidgetEntry {
         let place = SharedPlaceStore.load()
-        async let mainTask = fetchMain(place: place)
-        async let modelsTask = fetchModelForecasts(place: place)
-        async let aqiTask = fetchUSAQI(place: place)
-        let main = await mainTask
-        let models = await modelsTask
-        let usAQI = await aqiTask
-
-        guard let main else {
-            // 请求失败：只显示城市名和「—」，等下个刷新周期重试。
+        guard let token = SharedPlaceStore.loadCaiyunToken() else {
             return WeatherWidgetEntry(
                 date: Date(), placeName: place.name,
                 temperature: nil, weatherCode: nil, isDay: true,
                 high: nil, low: nil, precipitationProbability: nil,
-                hourly: [], rainHourly: [], usAQI: usAQI
+                hourly: [], rainHourly: [], usAQI: nil,
+                needsToken: true
             )
         }
-
-        let timeZone = main.timezone.flatMap { TimeZone(identifier: $0) } ?? .current
-        let rain = rainItems(from: main, models: models, timeZone: timeZone)
-        // 背景场景：与主 App 同逻辑——未来几小时明显降水提前切雨/雪，
-        // US AQI≥200 切雾霾，其余跟随当前状况。
+        guard let response = await fetchCaiyun(place: place, token: token),
+              response.status == "ok" else {
+            return WeatherWidgetEntry(
+                date: Date(), placeName: place.name,
+                temperature: nil, weatherCode: nil, isDay: true,
+                high: nil, low: nil, precipitationProbability: nil,
+                hourly: [], rainHourly: [], usAQI: nil
+            )
+        }
+        let timeZone = TimeZone.current
+        let body = response.result
+        let rt = body?.realtime
+        let code = CaiyunSkycon.weatherCode(rt?.skycon)
+        let usAQI = rt?.airQuality?.aqi?.usa ?? rt?.airQuality?.aqi?.chn
+        let hourly = hourlyItems(from: response, timeZone: timeZone)
+        let rain = rainItems(from: response, timeZone: timeZone)
+        // 背景场景：雾霾（skycon HAZE 或 US AQI≥101）切灰调，
+        // 未来几小时明显降水提前切雨/雪，其余跟随当前状况。
         let sceneCode = WeatherSceneResolver.effectiveCode(
-            currentCode: main.current?.weatherCode,
-            upcomingCodes: rain.dropFirst().map(\.weatherCode),
-            upcomingProbabilities: rain.dropFirst().map(\.probability),
-            upcomingTemperatures: hourlyItems(from: main, models: models,
-                                              timeZone: timeZone)
-                .dropFirst().map(\.temperature),
+            currentCode: code,
+            upcomingCodes: hourly.map(\.weatherCode),
+            upcomingProbabilities: hourly.map(\.precipitationProbability),
+            upcomingTemperatures: hourly.map(\.temperature),
             usAQI: usAQI)
         return WeatherWidgetEntry(
             date: Date(),
             placeName: place.name,
-            temperature: median(models.compactMap { $0.current?.temperature })
-                ?? main.current?.temperature,
-            weatherCode: main.current?.weatherCode,
-            isDay: (main.current?.isDay ?? 1) == 1,
-            high: median(models.compactMap { $0.daily?.temperatureMax?.first ?? nil })
-                ?? (main.daily?.temperatureMax?.first ?? nil),
-            low: median(models.compactMap { $0.daily?.temperatureMin?.first ?? nil })
-                ?? (main.daily?.temperatureMin?.first ?? nil),
-            precipitationProbability: median(models.compactMap {
-                $0.daily?.precipitationProbabilityMax?.first ?? nil
-            }) ?? (main.daily?.precipitationProbabilityMax?.first ?? nil),
-            hourly: hourlyItems(from: main, models: models, timeZone: timeZone),
+            temperature: rt?.temperature,
+            weatherCode: code,
+            isDay: !CaiyunSkycon.isNight(rt?.skycon),
+            high: body?.daily?.temperature?.first?.max,
+            low: body?.daily?.temperature?.first?.min,
+            precipitationProbability: body?.daily?.precipitation?.first?.probability
+                .map { $0 <= 1 ? $0 * 100 : $0 },
+            hourly: hourly,
             rainHourly: rain,
             usAQI: usAQI,
             sceneCode: sceneCode,
-            windSpeed: main.current?.windSpeed,
-            sunrise: timeSuffix(main.daily?.sunrise?.first ?? nil),
-            sunset: timeSuffix(main.daily?.sunset?.first ?? nil),
-            daily: dailyItems(from: main, models: models, timeZone: timeZone)
+            windSpeed: rt?.wind?.speed,
+            sunrise: body?.daily?.astro?.first?.sunrise?.time,
+            sunset: body?.daily?.astro?.first?.sunset?.time,
+            daily: dailyItems(from: response, timeZone: timeZone)
         )
     }
 
-    /// 未来 5 小时（从下一整点起，苹果式不标「现在」），
-    /// 日落（或次日日出）在未来 6 小时内时按时刻插入一格，共最多 6 列。
-    private static func hourlyItems(from response: WidgetForecastResponse,
-                                    models: [WidgetForecastResponse],
+    private static func fetchCaiyun(place: Place, token: String) async -> WidgetCaiyunResponse? {
+        var components = URLComponents(
+            string: "https://api.caiyunapp.com/v2.6/\(token)/\(place.longitude),\(place.latitude)/weather")
+        components?.queryItems = [
+            URLQueryItem(name: "alert", value: "false"),
+            URLQueryItem(name: "dailysteps", value: "7"),
+            URLQueryItem(name: "hourlysteps", value: "48"),
+            URLQueryItem(name: "unit", value: "metric:v2"),
+            URLQueryItem(name: "lang", value: "zh_CN")
+        ]
+        guard let url = components?.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false
+        else { return nil }
+        return try? JSONDecoder().decode(WidgetCaiyunResponse.self, from: data)
+    }
+
+    /// 未来 5 小时（下一整点起）+ 日落/日出格按时刻插入，最多 6 列。
+    private static func hourlyItems(from response: WidgetCaiyunResponse,
                                     timeZone: TimeZone) -> [WeatherWidgetEntry.HourlyItem] {
-        guard let hourly = response.hourly,
-              let currentTime = response.current?.time,
-              let now = APIDate.parse(currentTime, timeZone: timeZone)
-        else { return [] }
-        let start = (hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0) + 1
+        guard let hourly = response.result?.hourly,
+              let temps = hourly.temperature else { return [] }
+        let now = Date()
+        func map<T>(_ items: [T]?, _ key: (T) -> String?) -> [String: T] {
+            var dict: [String: T] = [:]
+            for item in items ?? [] {
+                if let raw = key(item), raw.count >= 13 {
+                    dict[String(raw.prefix(13))] = item
+                }
+            }
+            return dict
+        }
+        let skycons = map(hourly.skycon) { $0.datetime }
+        let precips = map(hourly.precipitation) { $0.datetime }
         var items: [(date: Date, item: WeatherWidgetEntry.HourlyItem)] = []
-        for offset in 0..<5 {
-            let index = start + offset
-            guard let timeKey = hourly.time[safe: index],
-                  let date = APIDate.parse(timeKey, timeZone: timeZone) else { continue }
+        for temp in temps {
+            guard items.count < 5,
+                  let raw = temp.datetime,
+                  let date = APIDate.parse(String(raw.prefix(16)), timeZone: timeZone),
+                  date > now else { continue }
+            let key = String(raw.prefix(13))
             items.append((date, WeatherWidgetEntry.HourlyItem(
                 label: APIDate.hourLabel(date, timeZone: timeZone),
-                temperature: median(models.compactMap { model in
-                    model.hourly?.temperature?[safe: index] ?? nil
-                }) ?? (hourly.temperature?[safe: index] ?? nil),
-                weatherCode: hourly.weatherCode?[safe: index] ?? nil,
-                isDay: (hourly.isDay?[safe: index] ?? 1) == 1,
-                precipitationProbability: median(models.compactMap { model in
-                    model.hourly?.precipitationProbability?[safe: index] ?? nil
-                }) ?? (hourly.precipitationProbability?[safe: index] ?? nil)
+                temperature: temp.value,
+                weatherCode: CaiyunSkycon.weatherCode(skycons[key]?.value),
+                isDay: !CaiyunSkycon.isNight(skycons[key]?.value),
+                precipitationProbability: precips[key]?.probability
+                    .map { $0 <= 1 ? $0 * 100 : $0 }
             )))
         }
-        // 日落格：今日日落还没到用日落，已过用次日日出；
-        // 只在未来 6 小时内插入（太远不占列），温度取该时刻所在小时的预报。
-        let sunCandidates: [(iso: String?, isSunset: Bool)] = [
-            (response.daily?.sunset?.first ?? nil, true),
-            ((response.daily?.sunrise?.count ?? 0) > 1
-                ? response.daily?.sunrise?[1] ?? nil : nil, false)
+        // 日落格：今日日落未到用日落，已过用次日日出，未来 6 小时内才插入。
+        let daily = response.result?.daily
+        let candidates: [(date: String?, time: String?, isSunset: Bool)] = [
+            (daily?.astro?.first?.date, daily?.astro?.first?.sunset?.time, true),
+            ((daily?.astro?.count ?? 0) > 1 ? daily?.astro?[1].date : nil,
+             (daily?.astro?.count ?? 0) > 1 ? daily?.astro?[1].sunrise?.time : nil, false)
         ]
-        for candidate in sunCandidates {
-            guard let iso = candidate.iso,
-                  let sunDate = APIDate.parse(iso, timeZone: timeZone),
+        for candidate in candidates {
+            guard let day = candidate.date, let time = candidate.time,
+                  let sunDate = APIDate.parse("\(String(day.prefix(10)))T\(time)",
+                                              timeZone: timeZone),
                   sunDate > now,
                   sunDate.timeIntervalSince(now) <= 6 * 3600 else { continue }
-            let hourKey = String(iso.prefix(13))
-            let hourIndex = hourly.time.firstIndex { $0 >= hourKey }
-            let temperature = hourIndex.flatMap { index in
-                median(models.compactMap { model in
-                    model.hourly?.temperature?[safe: index] ?? nil
-                }) ?? (hourly.temperature?[safe: index] ?? nil)
-            }
+            let hourKey = String("\(String(day.prefix(10)))T\(time)".prefix(13))
+            let temperature = temps.first {
+                ($0.datetime ?? "").hasPrefix(hourKey)
+            }?.value
             items.append((sunDate, WeatherWidgetEntry.HourlyItem(
-                label: APIDate.timeLabel(sunDate, timeZone: timeZone),
+                label: time,
                 temperature: temperature,
                 weatherCode: nil,
                 isDay: candidate.isSunset,
@@ -299,220 +323,115 @@ enum WidgetWeatherFetcher {
         return items.sorted { $0.date < $1.date }.prefix(6).map(\.item)
     }
 
-    /// 今天起 5 日预报：星期/图标/高低温/降水概率，高低温取多模型中位数。
-    private static func dailyItems(from response: WidgetForecastResponse,
-                                   models: [WidgetForecastResponse],
+    /// 未来 12 小时降水（锁屏/提示文案用）。
+    private static func rainItems(from response: WidgetCaiyunResponse,
+                                  timeZone: TimeZone) -> [WeatherWidgetEntry.RainItem] {
+        guard let hourly = response.result?.hourly,
+              let precips = hourly.precipitation else { return [] }
+        let skycons = Dictionary(
+            (hourly.skycon ?? []).compactMap { item -> (String, String?)? in
+                guard let raw = item.datetime, raw.count >= 13 else { return nil }
+                return (String(raw.prefix(13)), item.value)
+            }, uniquingKeysWith: { first, _ in first })
+        let now = Date()
+        var items: [WeatherWidgetEntry.RainItem] = []
+        for precip in precips {
+            guard items.count < 12,
+                  let raw = precip.datetime,
+                  let date = APIDate.parse(String(raw.prefix(16)), timeZone: timeZone),
+                  date > now.addingTimeInterval(-3600) else { continue }
+            items.append(WeatherWidgetEntry.RainItem(
+                label: items.isEmpty ? "现在" : APIDate.hourLabel(date, timeZone: timeZone),
+                precipitation: precip.value,
+                probability: precip.probability.map { $0 <= 1 ? $0 * 100 : $0 },
+                weatherCode: CaiyunSkycon.weatherCode(skycons[String(raw.prefix(13))] ?? nil)
+            ))
+        }
+        return items
+    }
+
+    /// 今天起 5 日预报（大尺寸温度条）。
+    private static func dailyItems(from response: WidgetCaiyunResponse,
                                    timeZone: TimeZone) -> [WeatherWidgetEntry.DailyItem] {
-        guard let daily = response.daily, let times = daily.time else { return [] }
-        return (0..<5).compactMap { index -> WeatherWidgetEntry.DailyItem? in
-            guard let dateKey = times[safe: index],
-                  let date = APIDate.parse(dateKey, timeZone: timeZone) else { return nil }
+        guard let daily = response.result?.daily,
+              let temps = daily.temperature else { return [] }
+        func byDate<T>(_ items: [T]?, _ key: (T) -> String?) -> [String: T] {
+            var dict: [String: T] = [:]
+            for item in items ?? [] {
+                if let raw = key(item), raw.count >= 10 {
+                    dict[String(raw.prefix(10))] = item
+                }
+            }
+            return dict
+        }
+        let skycons = byDate(daily.skycon) { $0.date }
+        let precips = byDate(daily.precipitation) { $0.date }
+        return temps.prefix(5).enumerated().compactMap { index, temp in
+            guard let raw = temp.date,
+                  let date = APIDate.parse(String(raw.prefix(10)), timeZone: timeZone)
+            else { return nil }
+            let day = String(raw.prefix(10))
             return WeatherWidgetEntry.DailyItem(
                 label: APIDate.weekdayLabel(date, timeZone: timeZone, isToday: index == 0),
                 isToday: index == 0,
-                weatherCode: daily.weatherCode?[safe: index] ?? nil,
-                low: median(models.compactMap { $0.daily?.temperatureMin?[safe: index] ?? nil })
-                    ?? (daily.temperatureMin?[safe: index] ?? nil),
-                high: median(models.compactMap { $0.daily?.temperatureMax?[safe: index] ?? nil })
-                    ?? (daily.temperatureMax?[safe: index] ?? nil),
-                precipitationProbability: median(models.compactMap {
-                    $0.daily?.precipitationProbabilityMax?[safe: index] ?? nil
-                }) ?? (daily.precipitationProbabilityMax?[safe: index] ?? nil)
+                weatherCode: CaiyunSkycon.weatherCode(skycons[day]?.value),
+                low: temp.min,
+                high: temp.max,
+                precipitationProbability: precips[day]?.probability
+                    .map { $0 <= 1 ? $0 * 100 : $0 }
             )
         }
-    }
-
-    /// 从当前小时起取 12 个时间点的降水量/降水概率，第一个标「现在」。
-    private static func rainItems(from response: WidgetForecastResponse,
-                                  models: [WidgetForecastResponse],
-                                  timeZone: TimeZone) -> [WeatherWidgetEntry.RainItem] {
-        guard let hourly = response.hourly,
-              let currentTime = response.current?.time else { return [] }
-        let start = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
-        return (0..<12).compactMap { offset -> WeatherWidgetEntry.RainItem? in
-            let index = start + offset
-            guard let timeKey = hourly.time[safe: index],
-                  let date = APIDate.parse(timeKey, timeZone: timeZone) else { return nil }
-            return WeatherWidgetEntry.RainItem(
-                label: offset == 0 ? "现在" : APIDate.hourLabel(date, timeZone: timeZone),
-                precipitation: median(models.compactMap { model in
-                    model.hourly?.precipitation?[safe: index] ?? nil
-                }) ?? (hourly.precipitation?[safe: index] ?? nil),
-                probability: median(models.compactMap { model in
-                    model.hourly?.precipitationProbability?[safe: index] ?? nil
-                }) ?? (hourly.precipitationProbability?[safe: index] ?? nil),
-                weatherCode: offset == 0
-                    && WeatherSceneResolver.isPrecipitation(response.current?.weatherCode)
-                    ? response.current?.weatherCode
-                    : hourly.weatherCode?[safe: index] ?? nil
-            )
-        }
-    }
-
-    private static func fetchMain(place: Place) async -> WidgetForecastResponse? {
-        var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
-        components?.queryItems = [
-            URLQueryItem(name: "latitude", value: String(place.latitude)),
-            URLQueryItem(name: "longitude", value: String(place.longitude)),
-            URLQueryItem(name: "timezone", value: "auto"),
-            URLQueryItem(name: "forecast_days", value: "7"),
-            URLQueryItem(name: "current", value: "temperature_2m,is_day,weather_code,wind_speed_10m"),
-            URLQueryItem(name: "hourly",
-                         value: "temperature_2m,weather_code,is_day,precipitation,precipitation_probability"),
-            URLQueryItem(name: "daily",
-                         value: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset")
-        ]
-        guard let url = components?.url else { return nil }
-        return try? await get(url)
-    }
-
-    /// 并发抓取多个模型；单个失败忽略，剩余的继续参与共识合成。
-    private static func fetchModelForecasts(place: Place) async -> [WidgetForecastResponse] {
-        await withTaskGroup(of: WidgetForecastResponse?.self) { group in
-            for model in models {
-                group.addTask { await fetchModelForecast(place: place, model: model) }
-            }
-            var responses: [WidgetForecastResponse] = []
-            for await response in group {
-                if let response { responses.append(response) }
-            }
-            return responses
-        }
-    }
-
-    private static func fetchModelForecast(place: Place,
-                                           model: String) async -> WidgetForecastResponse? {
-        var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
-        components?.queryItems = [
-            URLQueryItem(name: "latitude", value: String(place.latitude)),
-            URLQueryItem(name: "longitude", value: String(place.longitude)),
-            URLQueryItem(name: "timezone", value: "auto"),
-            URLQueryItem(name: "forecast_days", value: "7"),
-            URLQueryItem(name: "current", value: "temperature_2m,is_day,weather_code"),
-            URLQueryItem(name: "hourly",
-                         value: "temperature_2m,weather_code,is_day,precipitation,precipitation_probability"),
-            URLQueryItem(name: "daily",
-                         value: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"),
-            URLQueryItem(name: "models", value: model)
-        ]
-        guard let url = components?.url else { return nil }
-        return try? await get(url)
-    }
-
-    /// ISO 时间 "2026-12-22T07:49" 取 "07:49"。
-    private static func timeSuffix(_ iso: String?) -> String? {
-        guard let iso, let t = iso.split(separator: "T").last, t.count >= 5 else { return nil }
-        return String(t.prefix(5))
-    }
-
-    /// 共识中位数；这是接近共识的合成值，不是历史准确率排名。
-    private static func median(_ values: [Double]) -> Double? {
-        guard !values.isEmpty else { return nil }
-        let sorted = values.sorted()
-        let mid = sorted.count / 2
-        if sorted.count % 2 == 1 { return sorted[mid] }
-        return (sorted[mid - 1] + sorted[mid]) / 2
-    }
-
-
-    /// US AQI：Open-Meteo Air Quality API（模型估算），失败返回 nil 不影响天气。
-    private static func fetchUSAQI(place: Place) async -> Double? {
-        var components = URLComponents(string: "https://air-quality-api.open-meteo.com/v1/air-quality")
-        components?.queryItems = [
-            URLQueryItem(name: "latitude", value: String(place.latitude)),
-            URLQueryItem(name: "longitude", value: String(place.longitude)),
-            URLQueryItem(name: "timezone", value: "auto"),
-            URLQueryItem(name: "current", value: "us_aqi")
-        ]
-        guard let url = components?.url else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 15
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
-              let decoded = try? JSONDecoder().decode(WidgetAirQualityResponse.self, from: data)
-        else { return nil }
-        return decoded.current?.usAQI
-    }
-
-    private static func get(_ url: URL) async throws -> WidgetForecastResponse {
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 15
-        let (data, response) = try await URLSession.shared.data(for: request)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw URLError(.badServerResponse)
-        }
-        return try JSONDecoder().decode(WidgetForecastResponse.self, from: data)
     }
 }
 
-// MARK: - Open-Meteo 响应（小组件只取需要的字段）
+// MARK: - 彩云响应（小组件只取需要的字段）
 
-private struct WidgetForecastResponse: Decodable {
-    var timezone: String?
-    var current: Current?
-    var hourly: Hourly?
-    var daily: Daily?
-
-    struct Current: Decodable {
-        var time: String?
+private struct WidgetCaiyunResponse: Decodable {
+    var status: String?
+    var result: ResultBody?
+    struct ResultBody: Decodable {
+        var realtime: Realtime?
+        var hourly: Hourly?
+        var daily: Daily?
+    }
+    struct Wind: Decodable { var speed: Double?; var direction: Double? }
+    struct Realtime: Decodable {
         var temperature: Double?
-        var isDay: Int?
-        var weatherCode: Int?
-        var windSpeed: Double?
-
+        var skycon: String?
+        var wind: Wind?
+        var airQuality: AirQuality?
         enum CodingKeys: String, CodingKey {
-            case time
-            case temperature = "temperature_2m"
-            case isDay = "is_day"
-            case weatherCode = "weather_code"
-            case windSpeed = "wind_speed_10m"
+            case temperature, skycon, wind
+            case airQuality = "air_quality"
+        }
+        struct AirQuality: Decodable {
+            var aqi: AQI?
+            struct AQI: Decodable { var chn: Double?; var usa: Double? }
         }
     }
-
     struct Hourly: Decodable {
-        var time: [String]
-        var temperature: [Double?]?
-        var weatherCode: [Int?]?
-        var isDay: [Int?]?
-        var precipitation: [Double?]?
-        var precipitationProbability: [Double?]?
-
-        enum CodingKeys: String, CodingKey {
-            case time
-            case temperature = "temperature_2m"
-            case weatherCode = "weather_code"
-            case isDay = "is_day"
-            case precipitation
-            case precipitationProbability = "precipitation_probability"
+        var temperature: [Value]?
+        var skycon: [SkyconValue]?
+        var precipitation: [PrecipitationValue]?
+        struct Value: Decodable { var datetime: String?; var value: Double? }
+        struct SkyconValue: Decodable { var datetime: String?; var value: String? }
+        struct PrecipitationValue: Decodable {
+            var datetime: String?; var value: Double?; var probability: Double?
         }
     }
-
     struct Daily: Decodable {
-        var time: [String]?
-        var weatherCode: [Int?]?
-        var temperatureMax: [Double?]?
-        var temperatureMin: [Double?]?
-        var precipitationProbabilityMax: [Double?]?
-        var sunrise: [String?]?
-        var sunset: [String?]?
-
-        enum CodingKeys: String, CodingKey {
-            case time
-            case weatherCode = "weather_code"
-            case temperatureMax = "temperature_2m_max"
-            case temperatureMin = "temperature_2m_min"
-            case precipitationProbabilityMax = "precipitation_probability_max"
-            case sunrise
-            case sunset
-        }
+        var temperature: [Temperature]?
+        var skycon: [Skycon]?
+        var precipitation: [Precipitation]?
+        var astro: [Astro]?
     }
-}
-
-
-private struct WidgetAirQualityResponse: Decodable {
-    var current: Current?
-    struct Current: Decodable {
-        var usAQI: Double?
-        enum CodingKeys: String, CodingKey { case usAQI = "us_aqi" }
+    struct Temperature: Decodable { var date: String?; var max: Double?; var min: Double? }
+    struct Skycon: Decodable { var date: String?; var value: String? }
+    struct Precipitation: Decodable { var date: String?; var probability: Double? }
+    struct Astro: Decodable {
+        var date: String?
+        var sunrise: SunTime?
+        var sunset: SunTime?
+        struct SunTime: Decodable { var time: String? }
     }
 }
