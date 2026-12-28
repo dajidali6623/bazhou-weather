@@ -246,30 +246,20 @@ struct AirQualityView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// 苹果天气式全宽卡：等级词大字 + 彩色渐变条（圆点定位）+ 一句说明，
-    /// 下方保留污染物明细。等级按 US AQI 国外标准。
+    /// 苹果天气式紧凑全宽卡（da 2026-12-28：卡太大了改小点）：
+    /// 等级词 + 彩色渐变条（圆点定位）+ 一句说明，就够；
+    /// 污染物明细网格和长口径说明去掉。等级按 US AQI 国外标准。
     @ViewBuilder
     private func content(_ air: AirQualityCurrent) -> some View {
         let aqi = air.usAQI ?? 0
         Text(Format.aqiLevel(aqi))
-            .font(.system(size: 28, weight: .semibold))
+            .font(.system(size: 26, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
         aqiBar(aqi)
         Text(airQualitySentence(air, aqi: aqi))
             .font(.subheadline)
             .fixedSize(horizontal: false, vertical: true)
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()),
-                            GridItem(.flexible())], spacing: 10) {
-            pollutant("PM2.5", air.pm25, unit: "µg/m³")
-            pollutant("PM10", air.pm10, unit: "µg/m³")
-            pollutant("臭氧 O₃", air.ozone, unit: "µg/m³")
-            pollutant("二氧化氮", air.nitrogenDioxide, unit: "µg/m³")
-            pollutant("二氧化硫", air.sulphurDioxide, unit: "µg/m³")
-            // CO 接口单位 µg/m³，国内习惯用 mg/m³，换算后展示。
-            pollutant("一氧化碳", air.carbonMonoxide.map { $0 / 1000 }, unit: "mg/m³", decimals: 2)
-        }
-        Text("US AQI \(Int(aqi.rounded())) · 国外标准口径，模型估算非监测站实测，数值与国内 AQI 不可直接等同。")
-            .font(.caption)
-            .foregroundStyle(.secondary)
     }
 
     /// 一句说明：按 US AQI 等级给健康提示，带 PM2.5 数值。
@@ -309,21 +299,6 @@ struct AirQualityView: View {
             }
         }
         .frame(height: 14)
-    }
-
-    private func pollutant(_ name: String, _ value: Double?,
-                           unit: String, decimals: Int = 0) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value.map { String(format: "%.\(decimals)f", $0) } ?? "—")
-                .font(.headline)
-            Text(unit)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     static func levelColor(_ aqi: Double) -> Color {
