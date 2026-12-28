@@ -69,8 +69,9 @@ struct ForecastService {
         }
 
         let main = try await mainTask
-        let domestic = await domesticTask.entries
-        let airQuality = await airQualityTask
+        let domesticResult = await domesticTask
+        let domestic = domesticResult.entries
+        var airQuality = await airQualityTask
         let timeZone = main.timezone.flatMap { TimeZone(identifier: $0) } ?? .current
 
         let synthesized = synthesizeConsensus(
@@ -79,16 +80,32 @@ struct ForecastService {
             modelPrecipitation: modelPrecipitation,
             domesticToday: domestic
         )
+        // 彩云为主数据源：填了 Token 且请求成功时，实时/逐小时/逐日/AQI
+        // 全部以彩云覆盖合成结果；彩云缺的字段（露点、阵风、10 日后段等）
+        // 保留 Open-Meteo 多模型回退。无 Token 或彩云失败则整包回退，
+        // 界面页脚标注实际数据源，未填 Token 时首页提示去设置填写。
+        var forecast = synthesized.forecast
+        var sourceName = "Open-Meteo 多模型（回退）"
+        if let caiyun = domesticResult.caiyun {
+            forecast = Self.applyCaiyun(caiyun, to: forecast, timeZone: timeZone)
+            if let caiyunAir = Self.caiyunAirQuality(caiyun) {
+                airQuality = caiyunAir
+            }
+            sourceName = "彩云天气"
+        }
         return WeatherBundle(
             place: place,
             timeZone: timeZone,
-            main: synthesized.forecast,
+            main: forecast,
             consensus: synthesized.info,
             modelForecasts: modelForecasts,
             modelPrecipitation: modelPrecipitation,
             domesticToday: domestic,
             airQuality: airQuality,
-            minutePrecipitation: await domesticTask.minutely,
+            minutePrecipitation: domesticResult.minutely,
+            dataSourceName: sourceName,
+            caiyunConfigured: domesticResult.caiyunConfigured,
+            forecastKeypoint: domesticResult.caiyun?.result?.forecastKeypoint,
             fetchedAt: Date()
         )
     }
@@ -278,7 +295,7 @@ struct ForecastService {
         var weight = 0.0
 
         // 未来 7 天高低温（权重 2；今日中位数含国内数据源）
-        for index in 0..<7 {
+        for index in 0..<10 {
             for isHigh in [true, false] {
                 var values = candidates.compactMap { item -> Double? in
                     let daily = item.1.daily
@@ -343,7 +360,7 @@ struct ForecastService {
             URLQueryItem(name: "latitude", value: String(place.latitude)),
             URLQueryItem(name: "longitude", value: String(place.longitude)),
             URLQueryItem(name: "timezone", value: "auto"),
-            URLQueryItem(name: "forecast_days", value: "7")
+            URLQueryItem(name: "forecast_days", value: "10")
         ]
         switch kind {
         case .main:
@@ -445,11 +462,13 @@ struct ForecastService {
     // MARK: 国内数据源（用户自填 Key，只参与内部共识）
 
     private func fetchDomesticToday(place: Place) async
-        -> (entries: [ComparisonEntry], minutely: MinutePrecipitation?) {
+        -> (entries: [ComparisonEntry], minutely: MinutePrecipitation?,
+            caiyun: CaiyunResponse?, caiyunConfigured: Bool) {
         async let qweather = fetchQWeatherToday(place: place)
         async let caiyun = fetchCaiyunToday(place: place)
         let caiyunResult = await caiyun
-        return (await [qweather, caiyunResult.entry], caiyunResult.minutely)
+        return (await [qweather, caiyunResult.entry], caiyunResult.minutely,
+                caiyunResult.response, caiyunResult.configured)
     }
 
     /// 和风天气：先用经纬度查 LocationID，再查 3 天预报取今天。
@@ -516,22 +535,23 @@ struct ForecastService {
 
     /// 彩云天气：按经纬度直接查，token 在 URL 路径里（彩云接口设计如此）。
     private func fetchCaiyunToday(place: Place) async
-        -> (entry: ComparisonEntry, minutely: MinutePrecipitation?) {
+        -> (entry: ComparisonEntry, minutely: MinutePrecipitation?,
+            response: CaiyunResponse?, configured: Bool) {
         var entry = ComparisonEntry(
             id: "caiyun", name: "彩云天气", origin: "国内商业气象",
             color: .pink, high: nil, low: nil,
             precipitationProbability: nil, conditionText: nil,
             status: .notConfigured
         )
-        guard let key = KeychainStore.read(.caiyun) else { return (entry, nil) }
+        guard let key = KeychainStore.read(.caiyun) else { return (entry, nil, nil, false) }
 
         do {
             let urlString = "https://api.caiyunapp.com/v2.6/\(key)/\(place.longitude),\(place.latitude)/weather"
             var components = URLComponents(string: urlString)
             components?.queryItems = [
                 URLQueryItem(name: "alert", value: "false"),
-                URLQueryItem(name: "dailysteps", value: "3"),
-                URLQueryItem(name: "hourlysteps", value: "24"),
+                URLQueryItem(name: "dailysteps", value: "10"),
+                URLQueryItem(name: "hourlysteps", value: "48"),
                 // metric:v2 让分钟降水返回 mm/h（默认 metric 是 0~1 雷达强度）；
                 // 温度仍是摄氏度，不影响今日高低温共识。
                 URLQueryItem(name: "unit", value: "metric:v2"),
@@ -541,14 +561,14 @@ struct ForecastService {
             let response = try await get(url, as: CaiyunResponse.self, timeout: 8)
             guard response.status == "ok" else {
                 entry.status = .failed("彩云返回异常（status \(response.status ?? "?")），请检查 Key")
-                return (entry, nil)
+                return (entry, nil, nil, true)
             }
             // 分钟级降水单独解析：套餐无 minutely 权限时该字段缺失，
             // 只让降水卡回退逐小时提示，不影响今日高低温参与共识。
             let minutely = Self.parseMinutely(response.result)
             guard let temperature = response.result?.daily?.temperature?.first else {
                 entry.status = .failed("彩云未返回今日温度")
-                return (entry, minutely)
+                return (entry, minutely, response, true)
             }
             entry.high = temperature.max
             entry.low = temperature.min
@@ -558,10 +578,10 @@ struct ForecastService {
             entry.precipitationProbability =
                 response.result?.daily?.precipitation?.first?.probability.map { $0 * 100 }
             entry.status = .available
-            return (entry, minutely)
+            return (entry, minutely, response, true)
         } catch {
             entry.status = .failed(error.localizedDescription)
-            return (entry, nil)
+            return (entry, nil, nil, true)
         }
     }
 
@@ -596,6 +616,142 @@ struct ForecastService {
         return MinutePrecipitation(buckets: buckets,
                                    probability: probability,
                                    description: description)
+    }
+
+    // MARK: 彩云主数据源覆盖
+
+    /// 把彩云实时/逐小时/逐日覆盖到回退预报上。彩云逐小时按整点对齐，
+    /// 逐日按日期对齐；对不齐或缺失的字段保留回退值，不清零。
+    private static func applyCaiyun(_ caiyun: CaiyunResponse,
+                                    to base: ForecastResponse,
+                                    timeZone: TimeZone) -> ForecastResponse {
+        var result = base
+        let body = caiyun.result
+
+        if var current = result.current, let rt = body?.realtime {
+            if let v = rt.temperature { current.temperature = v }
+            if let v = rt.apparentTemperature { current.apparentTemperature = v }
+            if let v = rt.humidity { current.humidity = v * 100 }
+            if let code = CaiyunSkycon.weatherCode(rt.skycon) { current.weatherCode = code }
+            if rt.skycon != nil { current.isDay = CaiyunSkycon.isNight(rt.skycon) ? 0 : 1 }
+            if let v = rt.precipitation?.local?.intensity { current.precipitation = v }
+            if let v = rt.wind?.speed { current.windSpeed = v }
+            if let v = rt.wind?.direction { current.windDirection = v }
+            if let v = rt.pressure { current.surfacePressure = v / 100; current.pressureMSL = v / 100 }
+            if let v = rt.cloudrate { current.cloudCover = v * 100 }
+            result.current = current
+        }
+
+        if var hourly = result.hourly, let cy = body?.hourly {
+            func map<T>(_ items: [T]?, _ key: (T) -> String?) -> [String: T] {
+                var dict: [String: T] = [:]
+                for item in items ?? [] {
+                    if let raw = key(item), raw.count >= 13 {
+                        dict[String(raw.prefix(13))] = item
+                    }
+                }
+                return dict
+            }
+            let temps = map(cy.temperature) { $0.datetime }
+            let skycons = map(cy.skycon) { $0.datetime }
+            let precips = map(cy.precipitation) { $0.datetime }
+            let winds = map(cy.wind) { $0.datetime }
+            let visibilities = map(cy.visibility) { $0.datetime }
+            let pressures = map(cy.pressure) { $0.datetime }
+            let clouds = map(cy.cloudrate) { $0.datetime }
+            let hourTimes = hourly.time
+            func overlay(_ values: [Double?]?,
+                         _ pick: (String) -> Double?) -> [Double?]? {
+                guard var values else { return nil }
+                for index in hourTimes.indices where index < values.count {
+                    if let v = pick(String(hourTimes[index].prefix(13))) {
+                        values[index] = v
+                    }
+                }
+                return values
+            }
+            hourly.temperature = overlay(hourly.temperature) { temps[$0]?.value }
+            hourly.precipitation = overlay(hourly.precipitation) { precips[$0]?.value }
+            hourly.precipitationProbability = overlay(hourly.precipitationProbability) {
+                precips[$0]?.probability.map { $0 <= 1 ? $0 * 100 : $0 }
+            }
+            hourly.windSpeed = overlay(hourly.windSpeed) { winds[$0]?.speed }
+            hourly.windDirection = overlay(hourly.windDirection) { winds[$0]?.direction }
+            hourly.visibility = overlay(hourly.visibility) {
+                visibilities[$0]?.value.map { $0 * 1000 }  // km → m
+            }
+            hourly.surfacePressure = overlay(hourly.surfacePressure) {
+                pressures[$0]?.value.map { $0 / 100 }      // Pa → hPa
+            }
+            hourly.cloudCover = overlay(hourly.cloudCover) {
+                clouds[$0]?.value.map { $0 * 100 }
+            }
+            if var codes = hourly.weatherCode {
+                for index in hourTimes.indices where index < codes.count {
+                    let key = String(hourTimes[index].prefix(13))
+                    if let code = CaiyunSkycon.weatherCode(skycons[key]?.value) {
+                        codes[index] = code
+                    }
+                }
+                hourly.weatherCode = codes
+            }
+            result.hourly = hourly
+        }
+
+        if var daily = result.daily, let cy = body?.daily {
+            func byDate<T>(_ items: [T]?, _ key: (T) -> String?) -> [String: T] {
+                var dict: [String: T] = [:]
+                for item in items ?? [] {
+                    if let raw = key(item), raw.count >= 10 {
+                        dict[String(raw.prefix(10))] = item
+                    }
+                }
+                return dict
+            }
+            let temps = byDate(cy.temperature) { $0.date }
+            let skycons = byDate(cy.skycon) { $0.date }
+            let precips = byDate(cy.precipitation) { $0.date }
+            let astros = byDate(cy.astro) { $0.date }
+            for index in daily.time.indices {
+                let day = String(daily.time[index].prefix(10))
+                if let v = temps[day]?.max, index < (daily.temperatureMax?.count ?? 0) {
+                    daily.temperatureMax?[index] = v
+                }
+                if let v = temps[day]?.min, index < (daily.temperatureMin?.count ?? 0) {
+                    daily.temperatureMin?[index] = v
+                }
+                if let code = CaiyunSkycon.weatherCode(skycons[day]?.value),
+                   index < (daily.weatherCode?.count ?? 0) {
+                    daily.weatherCode?[index] = code
+                }
+                if let p = precips[day]?.probability,
+                   index < (daily.precipitationProbabilityMax?.count ?? 0) {
+                    daily.precipitationProbabilityMax?[index] = p <= 1 ? p * 100 : p
+                }
+                if let t = astros[day]?.sunrise?.time,
+                   index < (daily.sunrise?.count ?? 0) {
+                    daily.sunrise?[index] = "\(day)T\(t)"
+                }
+                if let t = astros[day]?.sunset?.time,
+                   index < (daily.sunset?.count ?? 0) {
+                    daily.sunset?[index] = "\(day)T\(t)"
+                }
+            }
+            result.daily = daily
+        }
+        return result
+    }
+
+    /// 彩云空气质量 → 现有 AQI 卡结构（US AQI 口径优先，无则用中国 AQI 数值）。
+    private static func caiyunAirQuality(_ caiyun: CaiyunResponse) -> AirQualityCurrent? {
+        guard let aq = caiyun.result?.realtime?.airQuality,
+              aq.aqi?.usa != nil || aq.aqi?.chn != nil else { return nil }
+        return AirQualityCurrent(
+            time: nil, pm10: aq.pm10, pm25: aq.pm25,
+            carbonMonoxide: aq.co.map { $0 * 1000 },
+            nitrogenDioxide: aq.no2, sulphurDioxide: aq.so2, ozone: aq.o3,
+            usAQI: aq.aqi?.usa ?? aq.aqi?.chn,
+            europeanAQI: nil)
     }
 
     // MARK: 通用 GET
@@ -639,16 +795,68 @@ private struct QWeatherDailyResponse: Decodable {
     }
 }
 
-private struct CaiyunResponse: Decodable {
+struct CaiyunResponse: Decodable {
     var status: String?
     var result: ResultBody?
     struct ResultBody: Decodable {
+        var realtime: Realtime?
+        var hourly: Hourly?
         var daily: Daily?
         var minutely: Minutely?
         var forecastKeypoint: String?
         enum CodingKeys: String, CodingKey {
-            case daily, minutely
+            case realtime, hourly, daily, minutely
             case forecastKeypoint = "forecast_keypoint"
+        }
+    }
+    struct Wind: Decodable { var speed: Double?; var direction: Double? }
+    struct AirQuality: Decodable {
+        var pm25: Double?
+        var pm10: Double?
+        var o3: Double?
+        var so2: Double?
+        var no2: Double?
+        var co: Double?
+        var aqi: AQI?
+        struct AQI: Decodable { var chn: Double?; var usa: Double? }
+    }
+    struct Realtime: Decodable {
+        var temperature: Double?
+        var apparentTemperature: Double?
+        var humidity: Double?          // 0~1
+        var cloudrate: Double?         // 0~1
+        var skycon: String?
+        var visibility: Double?        // km
+        var wind: Wind?
+        var pressure: Double?          // Pa
+        var precipitation: PrecipitationNow?
+        var airQuality: AirQuality?
+        enum CodingKeys: String, CodingKey {
+            case temperature, humidity, cloudrate, skycon, visibility, wind, pressure, precipitation
+            case apparentTemperature = "apparent_temperature"
+            case airQuality = "air_quality"
+        }
+        struct PrecipitationNow: Decodable {
+            var local: Local?
+            struct Local: Decodable { var intensity: Double? }  // mm/h
+        }
+    }
+    struct Hourly: Decodable {
+        var temperature: [Value]?
+        var skycon: [SkyconValue]?
+        var precipitation: [PrecipitationValue]?
+        var humidity: [Value]?
+        var wind: [WindValue]?
+        var visibility: [Value]?
+        var pressure: [Value]?
+        var cloudrate: [Value]?
+        struct Value: Decodable { var datetime: String?; var value: Double? }
+        struct SkyconValue: Decodable { var datetime: String?; var value: String? }
+        struct PrecipitationValue: Decodable {
+            var datetime: String?; var value: Double?; var probability: Double?
+        }
+        struct WindValue: Decodable {
+            var datetime: String?; var speed: Double?; var direction: Double?
         }
     }
     struct Minutely: Decodable {
@@ -666,8 +874,15 @@ private struct CaiyunResponse: Decodable {
         var temperature: [Temperature]?
         var skycon: [Skycon]?
         var precipitation: [Precipitation]?
+        var astro: [Astro]?
     }
-    struct Temperature: Decodable { var max: Double?; var min: Double? }
-    struct Skycon: Decodable { var value: String? }
-    struct Precipitation: Decodable { var probability: Double? }
+    struct Temperature: Decodable { var date: String?; var max: Double?; var min: Double? }
+    struct Skycon: Decodable { var date: String?; var value: String? }
+    struct Precipitation: Decodable { var date: String?; var probability: Double? }
+    struct Astro: Decodable {
+        var date: String?
+        var sunrise: SunTime?
+        var sunset: SunTime?
+        struct SunTime: Decodable { var time: String? }  // "HH:mm"
+    }
 }

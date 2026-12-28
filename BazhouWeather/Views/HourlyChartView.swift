@@ -1,279 +1,86 @@
-import Charts
 import SwiftUI
 
-/// 24 小时预报：单线温度曲线 + 当前点标注，标题右侧区间摘要。
-/// 逐小时降水量柱统一在降雨/降雪预报卡里画，这里不再重复。
+/// 小时预报卡（苹果天气式）：顶部一句预报描述，下方横向滚动逐小时列
+/// （时刻 / 多色图标 / 降水量或概率 / 温度）。降水只标 mm 量，
+/// 无量但概率高时标概率；不叫「降水概率」冒充量。
 struct HourlyChartView: View {
     var bundle: WeatherBundle
     @ObservedObject var viewModel: WeatherViewModel
-    /// 手指按住/滑动选中的小时下标；默认 nil，只显示当前点小圆点。
-    @State private var selectedIndex: Int?
-    /// 选点气泡透明度：按住时显示，松手后淡出消失，不常驻界面。
-    @State private var bubbleOpacity: Double = 0
-    @State private var hideBubbleTask: Task<Void, Never>?
 
     var body: some View {
         let points = viewModel.hourlyPoints(for: bundle)
-        Card(title: "24 小时预报", systemImage: "clock",
-             trailing: summaryText(points), tint: .indigo) {
+        let precipitation = viewModel.hourlyPrecipitation(for: bundle)
+        Card {
             if points.isEmpty {
-                Text("暂无逐小时数据").foregroundStyle(.secondary)
+                Text("暂无逐小时数据").foregroundStyle(AppTheme.secondaryInk)
             } else {
-                temperatureChart(points)
-            }
-
-            // 下拉刷新/切城市等数据更新后不自动显示气泡，清掉旧选中。
-            // 只有手指触摸曲线时才由手势重新显示。
-            Color.clear
-                .frame(height: 0)
-                .onChange(of: bundle.fetchedAt) { _, _ in
-                    hideBubbleTask?.cancel()
-                    hideBubbleTask = nil
-                    bubbleOpacity = 0
-                    selectedIndex = nil
-                }
-        }
-    }
-
-    /// 标题右侧摘要，如「5°~11° · 无雨雪」「3°~9° · 有雨」。
-    private func summaryText(_ points: [HourlyPoint]) -> String? {
-        guard let low = points.map(\.temperature).min(),
-              let high = points.map(\.temperature).max() else { return nil }
-        let rainCodes: Set<Int> = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67,
-                                   80, 81, 82, 95, 96, 99]
-        let snowCodes: Set<Int> = [71, 73, 75, 77, 85, 86]
-        let codes = points.compactMap(\.weatherCode)
-        let maxProbability = points.compactMap(\.precipitationProbability).max() ?? 0
-        let suffix: String
-        if codes.contains(where: snowCodes.contains) {
-            suffix = "有雪"
-        } else if codes.contains(where: rainCodes.contains) || maxProbability >= 30 {
-            suffix = "有雨"
-        } else {
-            suffix = "无雨雪"
-        }
-        return "\(Format.temp(low))~\(Format.temp(high)) · \(suffix)"
-    }
-
-    private func temperatureChart(_ points: [HourlyPoint]) -> some View {
-        let temps = points.map(\.temperature)
-        let low = (temps.min() ?? 0) - 2
-        let high = (temps.max() ?? 10) + 2
-        return VStack(spacing: 2) {
-            iconStrip(points)
-            temperatureCurve(points, low: low, high: high)
-        }
-    }
-
-    /// 图标条：独立等分网格行，每 3 小时一格（共 8 格），格内图标+时刻居中。
-    /// 不再用图表坐标定位，避免首格钳制/推开造成的错位重叠；
-    /// 右侧留出与 Y 轴标签等宽的边距，使网格与绘图区左右对齐，
-    /// 每格中心正对应其 3 小时时段在 24 小时时间轴上的位置。
-    private func iconStrip(_ points: [HourlyPoint]) -> some View {
-        HStack(spacing: 0) {
-            ForEach(Array(stride(from: 0, to: points.count, by: 3)), id: \.self) { index in
-                let point = points[index]
-                VStack(spacing: 1) {
-                    WeatherIcon(code: point.weatherCode,
-                                isDay: point.isDay, size: 20)
-                    Text(APIDate.hourLabel(point.date,
-                                           timeZone: bundle.timeZone))
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(AppTheme.secondaryInk)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity)
-            }
-        }
-        .padding(.trailing, 34)
-        .allowsHitTesting(false)
-    }
-
-    private func temperatureCurve(_ points: [HourlyPoint],
-                                  low: Double, high: Double) -> some View {
-        Chart {
-            ForEach(points) { point in
-                AreaMark(
-                    x: .value("时间", point.date),
-                    yStart: .value("底", low),
-                    yEnd: .value("温度", point.temperature)
-                )
-                .foregroundStyle(LinearGradient(
-                    colors: [AppTheme.accent.opacity(0.22),
-                             AppTheme.accent.opacity(0.02)],
-                    startPoint: .top, endPoint: .bottom))
-                .interpolationMethod(.catmullRom)
-                LineMark(
-                    x: .value("时间", point.date),
-                    y: .value("温度", point.temperature)
-                )
-                .foregroundStyle(AppTheme.accent)
-                .interpolationMethod(.catmullRom)
-                .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
-            }
-            // 当前点：只显示小圆点，不带常驻标注/气泡。
-            if let now = points.first {
-                PointMark(
-                    x: .value("时间", now.date),
-                    y: .value("温度", now.temperature)
-                )
-                .symbolSize(90)
-                .foregroundStyle(AppTheme.accent)
-            }
-            // 滑动选中：竖线 + 圆点 + 气泡（时刻/温度/天气/降水概率）。
-            if let selectedIndex, points.indices.contains(selectedIndex) {
-                let point = points[selectedIndex]
-                RuleMark(x: .value("时间", point.date))
-                    .foregroundStyle(AppTheme.accent.opacity(0.45 * bubbleOpacity))
-                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                PointMark(
-                    x: .value("时间", point.date),
-                    y: .value("温度", point.temperature)
-                )
-                .symbolSize(140)
-                .foregroundStyle(AppTheme.accent.opacity(bubbleOpacity))
-                .annotation(position: .top,
-                            alignment: bubbleAlignment(index: selectedIndex,
-                                                       count: points.count),
-                            spacing: 6) {
-                    selectionBubble(point)
-                        .opacity(bubbleOpacity)
-                }
-            }
-        }
-        // 手指横向滑动选小时；同时手势不抢纵向滚动（竖滑仍滚页面）。
-        .chartOverlay { proxy in
-            GeometryReader { geometry in
-                ZStack {
-                    Rectangle()
-                        .fill(Color.clear)
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(
-                            DragGesture(minimumDistance: 4)
-                                .onChanged { value in
-                                    // 纵向位移占优是滚页面，不选小时也不弹气泡。
-                                    guard abs(value.translation.width)
-                                            >= abs(value.translation.height) else { return }
-                                    showBubble()
-                                    updateSelection(at: value.location, proxy: proxy,
-                                                    geometry: geometry, points: points)
-                                }
-                                .onEnded { _ in
-                                    // 松手后短暂停留再淡出，不常驻。
-                                    scheduleHideBubble(after: 0.9)
-                                }
-                        )
-                        .onTapGesture { location in
-                            showBubble()
-                            updateSelection(at: location, proxy: proxy,
-                                            geometry: geometry, points: points)
-                            scheduleHideBubble(after: 1.6)
+                Text(description(points))
+                    .font(.system(size: 15))
+                    .foregroundStyle(AppTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Divider().opacity(0.45)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(Array(points.enumerated()), id: \.element.id) { index, point in
+                            hourColumn(point, index: index,
+                                       amount: precipitation[safe: index]?.amount,
+                                       probability: point.precipitationProbability)
                         }
-                }
-            }
-        }
-        .chartPlotStyle { plot in
-            plot.padding(.top, 28)
-        }
-        .sensoryFeedback(.selection, trigger: selectedIndex)
-        .chartYScale(domain: low...high)
-        .chartXAxis {
-            AxisMarks(values: .stride(by: .hour, count: 6)) { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let date = value.as(Date.self) {
-                        Text(axisLabel(date, first: points.first?.date))
                     }
+                    .padding(.vertical, 2)
                 }
             }
         }
-        .chartYAxis {
-            AxisMarks { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let temp = value.as(Double.self) {
-                        Text("\(Int(temp.rounded()))°")
-                    }
-                }
-            }
-        }
-        .frame(height: 172)
     }
 
-    /// 按住/滑动时显示气泡（取消待执行的淡出）。
-    private func showBubble() {
-        hideBubbleTask?.cancel()
-        hideBubbleTask = nil
-        if bubbleOpacity < 1 {
-            withAnimation(.easeOut(duration: 0.15)) { bubbleOpacity = 1 }
-        }
-    }
-
-    /// 松手后延迟淡出气泡并清除选中，界面回到只有当前点。
-    private func scheduleHideBubble(after delay: Double) {
-        hideBubbleTask?.cancel()
-        hideBubbleTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeIn(duration: 0.35)) { bubbleOpacity = 0 }
-            try? await Task.sleep(for: .seconds(0.4))
-            guard !Task.isCancelled else { return }
-            selectedIndex = nil
-        }
-    }
-
-    /// 把手指位置换算成最近的小时点并选中。
-    private func updateSelection(at location: CGPoint, proxy: ChartProxy,
-                                 geometry: GeometryProxy, points: [HourlyPoint]) {
-        guard let plotFrame = proxy.plotFrame else { return }
-        let origin = geometry[plotFrame].origin
-        let x = location.x - origin.x
-        guard let date = proxy.value(atX: x, as: Date.self) else { return }
-        let nearest = points.indices.min {
-            abs(points[$0].date.timeIntervalSince(date))
-                < abs(points[$1].date.timeIntervalSince(date))
-        }
-        if let nearest, nearest != selectedIndex {
-            selectedIndex = nearest
-        }
-    }
-
-    /// 气泡对齐：靠左时向右展开、靠右时向左展开，避免出卡片。
-    private func bubbleAlignment(index: Int, count: Int) -> Alignment {
-        if index < count / 4 { return .leading }
-        if index > count * 3 / 4 { return .trailing }
-        return .center
-    }
-
-    private func selectionBubble(_ point: HourlyPoint) -> some View {
-        VStack(spacing: 1) {
-            Text("\(APIDate.hourLabel(point.date, timeZone: bundle.timeZone)) \(Format.temp(point.temperature))")
-                .font(.caption.weight(.bold))
+    private func hourColumn(_ point: HourlyPoint, index: Int,
+                            amount: Double?, probability: Double?) -> some View {
+        VStack(spacing: 7) {
+            Text(index == 0 ? "现在"
+                 : APIDate.hourLabel(point.date, timeZone: bundle.timeZone))
+                .font(.system(size: 15, weight: index == 0 ? .semibold : .regular))
                 .foregroundStyle(AppTheme.ink)
-            Text(bubbleDetail(point))
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(AppTheme.secondaryInk)
+                .lineLimit(1)
+            WeatherIcon(code: point.weatherCode, isDay: point.isDay, size: 22)
+                .frame(height: 26)
+            // 降水行始终占位，列与列对齐；有量标 mm，无量高概率标 %。
+            Text(precipitationLabel(amount: amount, probability: probability))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color(red: 0.55, green: 0.85, blue: 1.0))
+                .lineLimit(1)
+                .frame(height: 15)
+            Text(Format.temp(point.temperature))
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(AppTheme.ink)
+                .monospacedDigit()
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(Color.black.opacity(0.45),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.35), lineWidth: 0.8))
-        .shadow(color: Color.black.opacity(0.25), radius: 4, y: 2)
-        .fixedSize()
+        .frame(width: 58)
     }
 
-    private func bubbleDetail(_ point: HourlyPoint) -> String {
-        var parts = [WeatherCodeInfo.text(point.weatherCode)]
-        if let probability = point.precipitationProbability {
-            parts.append("降水 \(Format.percent(probability))")
-        }
-        return parts.joined(separator: " · ")
+    private func precipitationLabel(amount: Double?, probability: Double?) -> String {
+        if let amount, amount > 0 { return Format.mm(amount) }
+        if let probability, probability >= 30 { return Format.percent(probability) }
+        return " "
     }
 
-    private func axisLabel(_ date: Date, first: Date?) -> String {
-        if let first, abs(date.timeIntervalSince(first)) < 1800 { return "现在" }
-        return APIDate.hourLabel(date, timeZone: bundle.timeZone)
+    /// 卡顶描述句：彩云一句话预报优先，否则按未来 24 小时状况变化生成。
+    private func description(_ points: [HourlyPoint]) -> String {
+        if let keypoint = bundle.forecastKeypoint?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !keypoint.isEmpty {
+            return keypoint
+        }
+        guard let first = points.first else { return "" }
+        let current = WeatherCodeInfo.text(first.weatherCode)
+        for index in points.indices.dropFirst() {
+            let category = WeatherCodeInfo.text(points[index].weatherCode)
+            guard category != current, category != "—" else { continue }
+            let next = index + 1 < points.count
+                ? WeatherCodeInfo.text(points[index + 1].weatherCode) : category
+            guard next == category else { continue }
+            let hour = APIDate.hourLabel(points[index].date, timeZone: bundle.timeZone)
+            return "\(hour)后转\(category)，其余时间以\(current)为主。"
+        }
+        return "未来 24 小时以\(current)为主。"
     }
 }

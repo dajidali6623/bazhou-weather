@@ -150,6 +150,9 @@ struct ContentView: View {
                 if let notice = viewModel.notice {
                     noticeBanner(notice)
                 }
+                if !bundle.caiyunConfigured {
+                    caiyunTokenBanner
+                }
                 currentCard(bundle)
                     .cardEntrance(0, appeared: appeared, enabled: !entranceFinished)
                 // 首页卡片按用户自定义配置（顺序 + 显示/隐藏）渲染；
@@ -186,7 +189,7 @@ struct ContentView: View {
                 }
                 footer(bundle)
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 16)
             .padding(.top, 10)
             // 底部留白给悬浮玻璃按钮栏，最后一张卡不被遮挡。
             .padding(.bottom, 106)
@@ -322,6 +325,25 @@ struct ContentView: View {
         return Self.pairGroups.contains { $0.contains(card) && $0.contains(previous) }
     }
 
+    /// 未填彩云 Token 提示：当前走回退数据源，点按钮去设置填自己的 Token。
+    private var caiyunTokenBanner: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "key.fill").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("还没填彩云 Token")
+                    .font(.footnote.weight(.semibold))
+                Text("现在显示的是回退数据源。填上你自己的彩云 Token 后，实时、逐小时、逐日和分钟降水都以彩云为准。")
+                    .font(.footnote)
+                    .foregroundStyle(AppTheme.secondaryInk)
+            }
+            Spacer(minLength: 0)
+            Button("去填写") { showSettings = true }
+                .font(.footnote.weight(.semibold))
+        }
+        .padding(12)
+        .glassCard(cornerRadius: 16)
+    }
+
     private func noticeBanner(_ notice: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "info.circle.fill").foregroundStyle(.orange)
@@ -450,153 +472,48 @@ struct ContentView: View {
         .accessibilityLabel(label)
     }
 
-    /// 当前天气头部（居中排版）：定位城市小字、大温度、状况+AQI 同行、
-    /// 一句预报总结、体感/最高/最低一行。
+    /// 当前天气头部（苹果天气式居中）：城市、大温度、状况、最高/最低。
     private func currentCard(_ bundle: WeatherBundle) -> some View {
         let current = bundle.main.current
         let today = bundle.main.daily
-        let isDay = currentIsDay // 夜晚模式头部图标切月亮
         let low = today?.temperatureMin?[safe: 0] ?? nil
         let high = today?.temperatureMax?[safe: 0] ?? nil
         let condition = WeatherCodeInfo.text(current?.weatherCode)
 
-        return VStack(spacing: 8) {
-            HStack(spacing: 5) {
-                Image(systemName: bundle.place.isCurrentLocation
-                      ? "location.fill" : "mappin.and.ellipse")
-                    .font(.subheadline.weight(.semibold))
-                Text(bundle.place.subtitle.isEmpty
-                     ? bundle.place.name
-                     : "\(bundle.place.name) · \(bundle.place.subtitle)")
-                    .font(.body.weight(.medium))
-            }
-            .foregroundStyle(AppTheme.secondaryInk)
-
+        return VStack(spacing: 2) {
+            Text(bundle.place.name)
+                .font(.system(size: 34, weight: .regular))
+                .foregroundStyle(AppTheme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             Text(Format.temp(current?.temperature))
-                .font(.system(size: 104, weight: .thin, design: .rounded))
+                .font(.system(size: 96, weight: .thin))
                 .monospacedDigit()
                 .foregroundStyle(AppTheme.ink)
                 .contentTransition(.numericText())
                 .animation(.spring(response: 0.6, dampingFraction: 0.85),
                            value: current?.temperature)
-                .padding(.vertical, -14)
-
-            HStack(spacing: 8) {
-                WeatherIcon(code: current?.weatherCode, isDay: isDay, size: 24)
-                Text(condition)
-                    .font(.title2.weight(.semibold))
-                if let aqi = bundle.airQuality?.usAQI {
-                    // 标清口径：US AQI 模型估算，不等同当地发布的中国 AQI。
-                    Text("US AQI \(Int(aqi.rounded())) \(Format.aqiLevel(aqi))")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(AppTheme.secondaryInk)
-                    if aqi >= 200 {
-                        // 重度污染时背景已切雾霾场景，头部同步提示。
-                        Text("雾霾")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color(red: 0.72, green: 0.52, blue: 0.28)
-                                .opacity(0.9), in: Capsule())
-                    }
-                }
-            }
-            .foregroundStyle(AppTheme.ink)
-
-            Text(forecastSummary(bundle))
-                .font(.subheadline)
-                .foregroundStyle(AppTheme.secondaryInk)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text("体感 \(Format.temp(current?.apparentTemperature))，最高 \(Format.temp(high))，最低 \(Format.temp(low))")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(AppTheme.secondaryInk)
+                .padding(.vertical, -12)
+                .padding(.leading, 14)  // 抵消 ° 占位，大温度视觉居中
+            Text(condition)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(AppTheme.ink)
+            Text("最高\(Format.temp(high))  最低\(Format.temp(low))")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(AppTheme.ink)
+                .monospacedDigit()
         }
         .frame(maxWidth: .infinity)
         .multilineTextAlignment(.center)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
-        .shadow(color: Color.black.opacity(0.25), radius: 6, y: 2)
-    }
-
-    /// 一句预报总结：基于未来 24 小时逐小时天气代码的变化生成，
-    /// 如「今晚 20 点后转晴，其后多云」；无明显变化时概括当前状况与降水。
-    private func forecastSummary(_ bundle: WeatherBundle) -> String {
-        let points = viewModel.hourlyPoints(for: bundle)
-        func category(_ code: Int?) -> String { WeatherCodeInfo.text(code) }
-        guard let first = points.first else { return summarySentence(bundle) }
-        let currentCategory = category(first.weatherCode)
-        // 找第一个持续至少 2 小时的状况变化，避免单小时抖动误报。
-        var change: (index: Int, category: String)?
-        for index in points.indices.dropFirst() {
-            let cat = category(points[index].weatherCode)
-            guard cat != currentCategory, cat != "—" else { continue }
-            let nextCat = index + 1 < points.count
-                ? category(points[index + 1].weatherCode) : cat
-            if nextCat == cat { change = (index, cat); break }
-        }
-        guard let change else {
-            if let rain = viewModel.rainOutlook(for: bundle), rain.expectsRain {
-                if rain.isCurrentlyPrecipitating {
-                    return "未来 24 小时以\(currentCategory)为主"
-                }
-                return "未来 24 小时留意\(rain.kindText)，其余时间\(currentCategory)"
-            }
-            return "未来 24 小时以\(currentCategory)为主，基本无雨雪"
-        }
-        let changeDate = points[change.index].date
-        var calendar = Calendar.current
-        calendar.timeZone = bundle.timeZone
-        let hour = calendar.component(.hour, from: changeDate)
-        let daypart: String
-        let isTomorrow = !calendar.isDate(changeDate, inSameDayAs: first.date)
-        if isTomorrow {
-            daypart = hour < 6 ? "明天凌晨" : (hour < 12 ? "明天上午" : "明天")
-        } else {
-            switch hour {
-            case ..<6: daypart = "凌晨"
-            case ..<12: daypart = "上午"
-            case ..<18: daypart = "下午"
-            default: daypart = "今晚"
-            }
-        }
-        var sentence = "\(daypart) \(hour) 点后转\(change.category)"
-        // 变化之后若再变一次，补一句「其后…」。
-        for index in points.indices where index > change.index + 1 {
-            let cat = category(points[index].weatherCode)
-            if cat != change.category, cat != "—" {
-                sentence += "，其后\(cat)"
-                break
-            }
-        }
-        return sentence
-    }
-
-    /// 一句话总结：状况、体感、空气质量与降水提示，全部基于现有数据。
-    private func summarySentence(_ bundle: WeatherBundle) -> String {
-        let current = bundle.main.current
-        let condition = WeatherCodeInfo.text(current?.weatherCode)
-        var parts = ["当前\(condition)，体感 \(Format.tempDecimal(current?.apparentTemperature))"]
-        if let aqi = bundle.airQuality?.usAQI {
-            parts.append("空气\(Format.aqiLevel(aqi))")
-        }
-        if let rain = viewModel.rainOutlook(for: bundle), rain.expectsRain {
-            parts.append(rain.isCurrentlyPrecipitating
-                         ? "当前有\(rain.kindText)"
-                         : "未来 24 小时留意\(rain.kindText)")
-        } else if let probability = bundle.main.daily?.precipitationProbabilityMax?[safe: 0] ?? nil,
-                  probability < 20 {
-            parts.append("今天基本不下雨")
-        }
-        return parts.joined(separator: "，") + "。"
+        .padding(.top, 18)
+        .padding(.bottom, 14)
+        .shadow(color: Color.black.opacity(0.22), radius: 6, y: 2)
     }
 
     private func footer(_ bundle: WeatherBundle) -> some View {
         VStack(spacing: 4) {
-            Text("更新于 \(bundle.fetchedAt.formatted(date: .omitted, time: .shortened)) · 已自动选择最接近共识的数据源")
-            Text("智能预报由多数据源共识合成，不是官方预报；重要出行请以当地气象部门发布为准。")
+            Text("更新于 \(bundle.fetchedAt.formatted(date: .omitted, time: .shortened)) · 数据来源：\(bundle.dataSourceName)")
+            Text("预报仅供参考，重要出行请以当地气象部门发布为准。")
         }
         .font(.caption)
         .foregroundStyle(AppTheme.tertiaryInk)

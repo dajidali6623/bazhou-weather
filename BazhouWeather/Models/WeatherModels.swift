@@ -224,6 +224,12 @@ struct WeatherBundle {
     /// 彩云分钟级降水（用户填 Token 且接口返回 minutely 时才有）；
     /// 未配置/无权限/解析失败为 nil，降水卡回退逐小时提示。
     var minutePrecipitation: MinutePrecipitation? = nil
+    /// 主数据源名称（界面页脚标注）：彩云为主，无 Token/失败时为回退源。
+    var dataSourceName: String = "Open-Meteo 多模型"
+    /// 是否已填彩云 Token（未填时首页提示去设置填写，数据走回退源）。
+    var caiyunConfigured: Bool = false
+    /// 彩云一句话预报（forecast_keypoint），有则作头部总结句。
+    var forecastKeypoint: String? = nil
     var fetchedAt: Date
 }
 
@@ -425,6 +431,9 @@ struct CachedWeatherBundle: Codable {
     var consensusSourceCount: Int
     var airQuality: AirQualityCurrent?
     var minutePrecipitation: MinutePrecipitation?
+    var dataSourceName: String?
+    var caiyunConfigured: Bool?
+    var forecastKeypoint: String?
     var fetchedAt: Date
 
     init(bundle: WeatherBundle) {
@@ -435,6 +444,9 @@ struct CachedWeatherBundle: Codable {
         consensusSourceCount = bundle.consensus.sourceCount
         airQuality = bundle.airQuality
         minutePrecipitation = bundle.minutePrecipitation
+        dataSourceName = bundle.dataSourceName
+        caiyunConfigured = bundle.caiyunConfigured
+        forecastKeypoint = bundle.forecastKeypoint
         fetchedAt = bundle.fetchedAt
     }
 
@@ -450,6 +462,9 @@ struct CachedWeatherBundle: Codable {
             domesticToday: [],
             airQuality: airQuality,
             minutePrecipitation: minutePrecipitation,
+            dataSourceName: dataSourceName ?? "Open-Meteo 多模型",
+            caiyunConfigured: caiyunConfigured ?? false,
+            forecastKeypoint: forecastKeypoint,
             fetchedAt: fetchedAt
         )
     }

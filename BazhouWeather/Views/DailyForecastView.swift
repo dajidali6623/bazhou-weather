@@ -1,30 +1,30 @@
 import SwiftUI
 
-/// 7 日预报（智能预报合成结果）：星期、多色图标、蓝到橙温度区间渐变条、
-/// 低/高温度两列；今天的区间条上带当前温度圆点。
+/// 10 日预报（苹果天气式）：星期、多色图标、低温、温度区间渐变条、高温；
+/// 今天的区间条上带当前温度圆点。
 struct DailyForecastView: View {
     var bundle: WeatherBundle
 
     var body: some View {
-        Card(title: "7 日预报", systemImage: "calendar", tint: .indigo) {
+        Card(title: "10 日预报", systemImage: "calendar", tint: .indigo) {
             if let daily = bundle.main.daily {
                 let weekLow = (daily.temperatureMin ?? []).compactMap { $0 }.min() ?? 0
                 let weekHigh = (daily.temperatureMax ?? []).compactMap { $0 }.max() ?? 1
                 let dates = daily.time.map { APIDate.parse($0, timeZone: bundle.timeZone) }
                 VStack(spacing: 0) {
-                    ForEach(Array(daily.time.enumerated()), id: \.offset) { index, _ in
+                    ForEach(Array(daily.time.prefix(10).enumerated()), id: \.offset) { index, _ in
                         if let date = dates[index] {
                             dayRow(daily: daily, index: index, date: date,
                                    weekLow: weekLow, weekHigh: weekHigh)
                                 .padding(.vertical, 7)
-                            if index < daily.time.count - 1 {
-                                Divider().opacity(0.5)
+                            if index < min(daily.time.count, 10) - 1 {
+                                Divider().opacity(0.45)
                             }
                         }
                     }
                 }
             } else {
-                Text("暂无 7 日预报").foregroundStyle(.secondary)
+                Text("暂无 10 日预报").foregroundStyle(AppTheme.secondaryInk)
             }
         }
     }
@@ -49,14 +49,14 @@ struct DailyForecastView: View {
                 }
             }
             .frame(width: 34)
-            temperatureBar(low: low, high: high, weekLow: weekLow, weekHigh: weekHigh,
-                           current: index == 0 ? bundle.main.current?.temperature : nil)
             Text(Format.temp(low))
                 .foregroundStyle(AppTheme.secondaryInk)
-                .frame(width: 38, alignment: .trailing)
+                .frame(width: 36, alignment: .trailing)
+            temperatureBar(low: low, high: high, weekLow: weekLow, weekHigh: weekHigh,
+                           current: index == 0 ? bundle.main.current?.temperature : nil)
             Text(Format.temp(high))
                 .fontWeight(.semibold)
-                .frame(width: 38, alignment: .trailing)
+                .frame(width: 36, alignment: .trailing)
         }
         .font(.subheadline)
         .monospacedDigit()
@@ -98,8 +98,8 @@ struct DailyForecastView: View {
     }
 }
 
-/// 今日详情：双列小格——体感/湿度/风速/今日降水/气压/能见度/云量/紫外线。
-/// 风与日出日落有各自的卡片（WindCardView / SunCardView），这里只给风速数值。
+/// 详情网格（苹果天气式双列方块）：紫外线 / 日出日落 / 风 / 降水 /
+/// 体感 / 湿度 / 能见度 / 气压 / 空气质量。无外层大卡，每块独立玻璃。
 struct WeatherDetailsView: View {
     var bundle: WeatherBundle
     @ObservedObject var viewModel: WeatherViewModel
@@ -111,42 +111,81 @@ struct WeatherDetailsView: View {
         let uv = viewModel.currentUV(for: bundle)
         let uvMax = daily?.uvIndexMax?[safe: 0] ?? nil
         let visibility = viewModel.currentHourlyValue(hourly?.visibility, for: bundle)
-        let cloudCover = current?.cloudCover
-            ?? viewModel.currentHourlyValue(hourly?.cloudCover, for: bundle)
         let pressure = current?.surfacePressure
             ?? viewModel.currentHourlyValue(hourly?.surfacePressure, for: bundle)
+        let sunrise = (daily?.sunrise?[safe: 0] ?? nil)
+            .flatMap { APIDate.parse($0, timeZone: bundle.timeZone) }
+        let sunset = (daily?.sunset?[safe: 0] ?? nil)
+            .flatMap { APIDate.parse($0, timeZone: bundle.timeZone) }
+        let now = Date()
+        let isDaytime = sunrise != nil && sunset != nil && now >= sunrise! && now <= sunset!
+        let outlook = viewModel.rainOutlook(for: bundle)
         let precipProbability = daily?.precipitationProbabilityMax?[safe: 0] ?? nil
 
-        Card(title: "今日详情", systemImage: "list.bullet.rectangle", tint: .teal) {
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .top),
-                                GridItem(.flexible(), alignment: .top)],
-                      alignment: .leading, spacing: 10) {
-                DetailCell(systemImage: "thermometer.medium", label: "体感",
-                           value: Format.temp(current?.apparentTemperature),
-                           subValue: "实际 \(Format.temp(current?.temperature))",
-                           tint: .orange)
-                DetailCell(systemImage: "humidity.fill", label: "湿度",
-                           value: Format.percent(current?.humidity), tint: .blue)
-                DetailCell(systemImage: "wind", label: "风速",
-                           value: current?.windSpeed.map { "\(Int($0.rounded())) km/h" } ?? "—",
-                           subValue: "\(Format.windDirection(current?.windDirection)) \(Format.beaufortText(kmh: current?.windSpeed))",
-                           tint: .teal)
-                DetailCell(systemImage: "cloud.rain.fill", label: "今日降水",
-                           value: Format.percent(precipProbability),
-                           subValue: "降水概率", tint: .blue)
-                DetailCell(systemImage: "gauge.medium", label: "气压",
-                           value: pressure.map { "\(Int($0.rounded())) hPa" } ?? "—",
-                           tint: .purple)
-                DetailCell(systemImage: "eye.fill", label: "能见度",
-                           value: visibility.map { "\(Int(($0 / 1000).rounded())) km" } ?? "—",
+        LazyVGrid(columns: [GridItem(.flexible(), alignment: .top),
+                            GridItem(.flexible(), alignment: .top)],
+                  alignment: .leading, spacing: 12) {
+            DetailCell(systemImage: "sun.max.fill", label: "紫外线指数",
+                       value: uv.map { "\(Int($0.rounded()))" } ?? "—",
+                       subValue: uv.map { Format.uvLevel($0) }
+                           ?? "今日最高 \(uvMax.map { "\(Int($0.rounded()))" } ?? "—")",
+                       tint: .yellow)
+            DetailCell(systemImage: isDaytime ? "sunset.fill" : "sunrise.fill",
+                       label: isDaytime ? "日落" : "日出",
+                       value: APIDate.timeLabel(isDaytime ? sunset : sunrise,
+                                                timeZone: bundle.timeZone),
+                       subValue: "日出 \(APIDate.timeLabel(sunrise, timeZone: bundle.timeZone)) · 日落 \(APIDate.timeLabel(sunset, timeZone: bundle.timeZone))",
+                       tint: .orange)
+            DetailCell(systemImage: "wind", label: "风",
+                       value: current?.windSpeed.map { "\(Int($0.rounded())) km/h" } ?? "—",
+                       subValue: "\(Format.windDirection(current?.windDirection)) \(Format.beaufortText(kmh: current?.windSpeed)) · 阵风 \(current?.windGusts.map { "\(Int($0.rounded())) km/h" } ?? "—")",
+                       tint: .teal)
+            DetailCell(systemImage: "drop.fill", label: "降水",
+                       value: outlook.map { Format.mm($0.totalAmount) } ?? "—",
+                       subValue: "未来 24 小时累计 · 概率 \(Format.percent(precipProbability))",
+                       tint: .blue)
+            DetailCell(systemImage: "thermometer.medium", label: "体感温度",
+                       value: Format.temp(current?.apparentTemperature),
+                       subValue: "实际 \(Format.temp(current?.temperature))",
+                       tint: .orange)
+            DetailCell(systemImage: "humidity.fill", label: "湿度",
+                       value: Format.percent(current?.humidity),
+                       subValue: dewPointText,
+                       tint: .blue)
+            DetailCell(systemImage: "eye.fill", label: "能见度",
+                       value: visibility.map { "\(Int(($0 / 1000).rounded())) km" } ?? "—",
+                       subValue: visibilityText(visibility),
+                       tint: .green)
+            DetailCell(systemImage: "gauge.medium", label: "气压",
+                       value: pressure.map { "\(Int($0.rounded()))" } ?? "—",
+                       subValue: "百帕 hPa",
+                       tint: .purple)
+            if let air = bundle.airQuality, let aqi = air.usAQI {
+                DetailCell(systemImage: "aqi.medium", label: "空气质量",
+                           value: "\(Int(aqi.rounded()))",
+                           subValue: "\(Format.aqiLevel(aqi)) · PM2.5 \(air.pm25.map { "\(Int($0.rounded()))" } ?? "—") µg/m³",
                            tint: .green)
-                DetailCell(systemImage: "cloud.fill", label: "云量",
-                           value: Format.percent(cloudCover), tint: .grayBlue)
-                DetailCell(systemImage: "sun.max.fill", label: "紫外线",
-                           value: uv.map { "\(Int($0.rounded())) · \(Format.uvLevel($0))" } ?? "—",
-                           subValue: "今日最高 \(uvMax.map { "\(Int($0.rounded()))" } ?? "—")",
-                           tint: .yellow)
             }
+            DetailCell(systemImage: "cloud.fill", label: "云量",
+                       value: Format.percent(current?.cloudCover
+                           ?? viewModel.currentHourlyValue(hourly?.cloudCover, for: bundle)),
+                       subValue: WeatherCodeInfo.text(current?.weatherCode),
+                       tint: .grayBlue)
+        }
+    }
+
+    private var dewPointText: String {
+        let dew = viewModel.currentHourlyValue(bundle.main.hourly?.dewPoint, for: bundle)
+        return dew.map { "露点 \(Format.temp($0))" } ?? " "
+    }
+
+    private func visibilityText(_ meters: Double?) -> String {
+        guard let meters else { return " " }
+        switch meters {
+        case ..<1000: return "能见度很低"
+        case ..<5000: return "能见度较差"
+        case ..<10000: return "能见度一般"
+        default: return "能见度良好"
         }
     }
 }

@@ -40,7 +40,7 @@ struct SmartForecastView: View {
                 .foregroundStyle(AppTheme.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("已自动选择最接近共识的数据源，并以多数据源中位数合成最终预报。")
+            Text("数据源：\(bundle.dataSourceName)。填了彩云 Token 时以彩云为准，没填或失败时回退 Open-Meteo 多模型。")
                 .font(.caption)
                 .foregroundStyle(AppTheme.tertiaryInk)
                 .fixedSize(horizontal: false, vertical: true)

@@ -134,8 +134,8 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
     var interactive: Bool = false
     /// 底色渐变（近不透明实色）：默认极淡蓝灰到近白，
     /// 给卡片一点色彩又不花；染色卡传各自的淡色。
-    var fillColors: [Color] = [Color.white.opacity(0.44),
-                               Color.white.opacity(0.35)]
+    var fillColors: [Color] = [Color.white.opacity(0.20),
+                               Color.white.opacity(0.14)]
     /// 内层小格子/图标底不投阴影：阴影要离屏渲染，十几处叠加拖滚动。
     var castsShadow: Bool = true
     /// 夜晚模式（跟随系统深色）：玻璃底加一层深蓝压暗，白字更立体。
@@ -158,8 +158,8 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
             content
                 .background {
                     shape.fill(LinearGradient(
-                        colors: [Color.white.opacity(0.44),
-                                 Color.white.opacity(0.35)],
+                        colors: [Color.white.opacity(0.28),
+                                 Color.white.opacity(0.20)],
                         startPoint: .topLeading, endPoint: .bottomTrailing))
                     nightOverlay
                     shape.fill(highlight)
@@ -194,9 +194,9 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
 
     private var borderOverlay: some View {
         shape.strokeBorder(
-            LinearGradient(colors: [Color.white.opacity(isNight ? 0.38 : 0.55),
-                                    Color.white.opacity(isNight ? 0.20 : 0.28),
-                                    Color.white.opacity(0.12)],
+            LinearGradient(colors: [Color.white.opacity(isNight ? 0.30 : 0.36),
+                                    Color.white.opacity(isNight ? 0.16 : 0.20),
+                                    Color.white.opacity(0.08)],
                            startPoint: .top, endPoint: .bottom),
             lineWidth: 0.9)
     }
@@ -205,16 +205,16 @@ struct LiquidGlass<S: InsettableShape>: ViewModifier {
 extension View {
     /// 玻璃卡片。tint 给卡片淡淡染色；strongTint 用于详情小格子，
     /// 染色略深一档，与外层大卡拉开层次。
-    func glassCard(cornerRadius: CGFloat = 24, castsShadow: Bool = true,
+    func glassCard(cornerRadius: CGFloat = 18, castsShadow: Bool = true,
                    tint: CardTint? = nil, strongTint: Bool = false) -> some View {
         let colors: [Color]
         if let tint {
-            // 透明玻璃 + 同色系淡淡染色：详情格子染色略深，与大卡拉开层次。
+            // 苹果天气式半透明卡：只留极淡同色染色，背景透出来但不发奶白。
             colors = strongTint
-                ? [tint.accent.opacity(0.38), Color.white.opacity(0.36)]
-                : [tint.accent.opacity(0.30), Color.white.opacity(0.35)]
+                ? [tint.accent.opacity(0.20), Color.white.opacity(0.16)]
+                : [tint.accent.opacity(0.14), Color.white.opacity(0.15)]
         } else {
-            colors = [Color.white.opacity(0.44), Color.white.opacity(0.35)]
+            colors = [Color.white.opacity(0.20), Color.white.opacity(0.14)]
         }
         return modifier(LiquidGlass(
             shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
@@ -226,17 +226,17 @@ extension View {
         let t = tint ?? .blue
         return modifier(LiquidGlass(shape: Capsule(style: .continuous),
                                     interactive: interactive,
-                                    fillColors: [t.accent.opacity(0.34),
-                                                 Color.white.opacity(0.34)]))
+                                    fillColors: [t.accent.opacity(0.22),
+                                                 Color.white.opacity(0.20)]))
     }
 
     /// 玻璃圆形（图标底 / 顶部按钮）。tint 时图标圆底同色系染色。
     func glassCircle(interactive: Bool = false, tint: CardTint? = nil) -> some View {
         let colors: [Color]
         if let tint {
-            colors = [tint.accent.opacity(0.40), Color.white.opacity(0.35)]
+            colors = [tint.accent.opacity(0.26), Color.white.opacity(0.20)]
         } else {
-            colors = [Color.white.opacity(0.42), Color.white.opacity(0.34)]
+            colors = [Color.white.opacity(0.28), Color.white.opacity(0.20)]
         }
         return modifier(LiquidGlass(shape: Circle(), interactive: interactive,
                                     fillColors: colors, castsShadow: interactive))
@@ -267,36 +267,33 @@ struct Card<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             if let title {
-                HStack(spacing: 10) {
+                // 苹果天气式卡头：小图标 + 小号半透明标签，不用大标题/彩色圆底。
+                HStack(spacing: 5) {
                     if let systemImage {
                         Image(systemName: systemImage)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(tint.accent)
-                            .frame(width: 34, height: 34)
-                            .glassCircle(tint: tint)
+                            .font(.system(size: 12, weight: .semibold))
                     }
                     Text(title)
-                        .font(.headline.weight(.semibold))
-                        .foregroundStyle(AppTheme.ink)
+                        .font(.system(size: 13, weight: .semibold))
                     Spacer(minLength: 0)
                     if let trailing {
                         Text(trailing)
-                            .font(.subheadline)
-                            .foregroundStyle(AppTheme.secondaryInk)
+                            .font(.system(size: 13))
                             .lineLimit(1)
                     }
                 }
+                .foregroundStyle(AppTheme.secondaryInk)
             }
             content
         }
         .frame(maxWidth: .infinity,
                maxHeight: fillsHeight ? CGFloat.infinity : nil,
                alignment: .topLeading)
-        .padding(18)
+        .padding(16)
         .foregroundStyle(AppTheme.ink)
-        .glassCard(cornerRadius: 24, tint: tint)
+        .glassCard(cornerRadius: 18, tint: tint)
     }
 }
 
@@ -311,23 +308,20 @@ struct DetailCell: View {
     var tint: CardTint = .blue
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
                 Image(systemName: systemImage)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(tint.accent)
-                    .frame(width: 26, height: 26)
-                    .glassCircle(tint: tint)
                 Text(label)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(AppTheme.secondaryInk)
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
             }
+            .foregroundStyle(AppTheme.secondaryInk)
             Text(value)
-                .font(.title3.weight(.semibold))
+                .font(.system(size: 28, weight: .medium))
                 .foregroundStyle(AppTheme.ink)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.7)
             // 副行始终占位：有无 subValue 格子都等高，网格整齐对齐。
             Text(subValue ?? " ")
                 .font(.caption)
@@ -337,11 +331,10 @@ struct DetailCell: View {
                 .opacity(subValue == nil ? 0 : 1)
         }
         // minHeight 定死内容区高度：副行占位 + 最小高度双保险，八个格子严格等高。
-        .frame(maxWidth: .infinity, minHeight: 88, maxHeight: .infinity,
+        .frame(maxWidth: .infinity, minHeight: 104, maxHeight: .infinity,
                alignment: .topLeading)
         .padding(14)
-        // 内层格子不投阴影（外层卡片已有阴影），少一层离屏渲染。
-        .glassCard(cornerRadius: 20, castsShadow: false, tint: tint, strongTint: true)
+        .glassCard(cornerRadius: 18, castsShadow: false, tint: tint, strongTint: true)
     }
 }
 

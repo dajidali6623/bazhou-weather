@@ -173,9 +173,33 @@ enum CaiyunSkycon {
         case "DUST": return "浮尘"
         case "SAND": return "沙尘"
         case "WIND": return "大风"
-        case "HAZE": return "霾"
+        case "LIGHT_HAZE", "MODERATE_HAZE", "HEAVY_HAZE", "HAZE": return "霾"
         default: return value
         }
+    }
+
+    /// 彩云 skycon → WMO 天气代码，复用现有图标/背景/文案体系。
+    static func weatherCode(_ value: String?) -> Int? {
+        switch value {
+        case "CLEAR_DAY", "CLEAR_NIGHT": return 0
+        case "PARTLY_CLOUDY_DAY", "PARTLY_CLOUDY_NIGHT": return 2
+        case "CLOUDY": return 3
+        case "LIGHT_RAIN": return 61
+        case "MODERATE_RAIN": return 63
+        case "HEAVY_RAIN": return 65
+        case "STORM_RAIN": return 82
+        case "FOG", "LIGHT_HAZE", "MODERATE_HAZE", "HEAVY_HAZE", "HAZE",
+             "DUST", "SAND": return 45
+        case "LIGHT_SNOW": return 71
+        case "MODERATE_SNOW": return 73
+        case "HEAVY_SNOW", "STORM_SNOW": return 75
+        case "WIND": return 2
+        default: return nil
+        }
+    }
+
+    static func isNight(_ value: String?) -> Bool {
+        value?.hasSuffix("_NIGHT") == true
     }
 }
 
