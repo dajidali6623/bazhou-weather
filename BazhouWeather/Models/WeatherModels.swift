@@ -239,13 +239,11 @@ struct WeatherBundle {
     var forecastKeypoint: String? = nil
     var fetchedAt: Date
 
-    /// 雾霾判定（纯彩云）：skycon 为 HAZE（代码 49），或 US AQI ≥101
-    /// 且非降水。苹果天气在 AQI 轻度污染时就显示雾霾，阈值与之对齐。
+    /// 雾霾判定：只有彩云 skycon 真报 HAZE（代码 49）才算雾霾
+    /// （da 2026-12-28：没有雾霾就不要用雾霾背景）。AQI 高只在
+    /// 空气质量卡体现，不切雾霾背景/雾霾词。
     var isHaze: Bool {
-        let code = main.current?.weatherCode
-        if code == 49 { return true }
-        return (airQuality?.usAQI ?? 0) >= 101
-            && !WeatherSceneResolver.isPrecipitation(code)
+        main.current?.weatherCode == 49
     }
 
     /// 头部状况词：雾霾时显示「雾霾」，不显示大部晴朗/多云。

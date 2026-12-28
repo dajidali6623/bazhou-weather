@@ -64,9 +64,8 @@ private enum WidgetScene {
             self = phase
             return
         }
-        // 雾霾：彩云 skycon HAZE（代码 49）或 US AQI ≥101，灰调背景。
-        if code == 49 || ((entry.usAQI ?? 0) >= 101),
-           !WeatherSceneResolver.isPrecipitation(code) {
+        // 雾霾：只有彩云 skycon 真报 HAZE（代码 49）才用灰调背景。
+        if code == 49 {
             self = .haze
             return
         }
@@ -587,8 +586,6 @@ private struct ConditionBlock: View {
 
     private var isHaze: Bool {
         entry.weatherCode == 49
-            || ((entry.usAQI ?? 0) >= 101
-                && !WeatherSceneResolver.isPrecipitation(entry.weatherCode))
     }
 
     var body: some View {

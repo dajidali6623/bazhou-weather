@@ -94,11 +94,9 @@ enum WeatherSceneResolver {
                 return (temperature ?? 10) <= 1 ? 73 : 63
             }
         }
-        // 雾霾：US AQI ≥101（轻度污染起，苹果天气口径）切雾霾场景，
-        // 即使状况是多云/晴。
-        if let usAQI, usAQI >= 101 {
-            return 49
-        }
+        // 雾霾只认彩云 skycon HAZE（代码 49，上面已处理）；
+        // AQI 高不切雾霾背景，背景跟实际天气走。
+        _ = usAQI
         return currentCode
     }
 }
