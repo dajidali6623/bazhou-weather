@@ -23,9 +23,21 @@ struct WeatherWidgetEntry: TimelineEntry {
     var sceneCode: Int? = nil
     /// 当前风速 km/h（中尺寸右下显示），取不到为 nil。
     var windSpeed: Double? = nil
-    /// 今日日出/日落 "HH:mm"（中尺寸右下显示），取不到为 nil。
+    /// 今日日出/日落 "HH:mm"（晨昏背景判定用），取不到为 nil。
     var sunrise: String? = nil
     var sunset: String? = nil
+    /// 未来 5 日预报（大尺寸逐日温度条用），取不到为空。
+    var daily: [DailyItem] = []
+
+    struct DailyItem: Identifiable {
+        var id: String { label }
+        var label: String
+        var isToday: Bool
+        var weatherCode: Int?
+        var low: Double?
+        var high: Double?
+        var precipitationProbability: Double?
+    }
 
     struct HourlyItem: Identifiable {
         var id: String { label }
@@ -114,7 +126,19 @@ struct WeatherWidgetEntry: TimelineEntry {
                 RainItem(label: "\(12 + offset)时", precipitation: 0, probability: 10)
             },
             usAQI: 68,
-            windSpeed: 6, sunrise: "07:49", sunset: "17:53"
+            windSpeed: 6, sunrise: "07:49", sunset: "17:53",
+            daily: [
+                DailyItem(label: "今天", isToday: true, weatherCode: 2,
+                          low: 2, high: 11, precipitationProbability: 10),
+                DailyItem(label: "周二", isToday: false, weatherCode: 1,
+                          low: 4, high: 13, precipitationProbability: 0),
+                DailyItem(label: "周三", isToday: false, weatherCode: 3,
+                          low: 5, high: 12, precipitationProbability: 20),
+                DailyItem(label: "周四", isToday: false, weatherCode: 61,
+                          low: 6, high: 10, precipitationProbability: 70),
+                DailyItem(label: "周五", isToday: false, weatherCode: 2,
+                          low: 3, high: 12, precipitationProbability: 10)
+            ]
         )
     }
 }
@@ -203,7 +227,8 @@ enum WidgetWeatherFetcher {
             sceneCode: sceneCode,
             windSpeed: main.current?.windSpeed,
             sunrise: timeSuffix(main.daily?.sunrise?.first ?? nil),
-            sunset: timeSuffix(main.daily?.sunset?.first ?? nil)
+            sunset: timeSuffix(main.daily?.sunset?.first ?? nil),
+            daily: dailyItems(from: main, models: models, timeZone: timeZone)
         )
     }
 
@@ -225,6 +250,29 @@ enum WidgetWeatherFetcher {
                 }) ?? (hourly.temperature?[safe: index] ?? nil),
                 weatherCode: hourly.weatherCode?[safe: index] ?? nil,
                 isDay: (hourly.isDay?[safe: index] ?? 1) == 1
+            )
+        }
+    }
+
+    /// 今天起 5 日预报：星期/图标/高低温/降水概率，高低温取多模型中位数。
+    private static func dailyItems(from response: WidgetForecastResponse,
+                                   models: [WidgetForecastResponse],
+                                   timeZone: TimeZone) -> [WeatherWidgetEntry.DailyItem] {
+        guard let daily = response.daily, let times = daily.time else { return [] }
+        return (0..<5).compactMap { index -> WeatherWidgetEntry.DailyItem? in
+            guard let dateKey = times[safe: index],
+                  let date = APIDate.parse(dateKey, timeZone: timeZone) else { return nil }
+            return WeatherWidgetEntry.DailyItem(
+                label: APIDate.weekdayLabel(date, timeZone: timeZone, isToday: index == 0),
+                isToday: index == 0,
+                weatherCode: daily.weatherCode?[safe: index] ?? nil,
+                low: median(models.compactMap { $0.daily?.temperatureMin?[safe: index] ?? nil })
+                    ?? (daily.temperatureMin?[safe: index] ?? nil),
+                high: median(models.compactMap { $0.daily?.temperatureMax?[safe: index] ?? nil })
+                    ?? (daily.temperatureMax?[safe: index] ?? nil),
+                precipitationProbability: median(models.compactMap {
+                    $0.daily?.precipitationProbabilityMax?[safe: index] ?? nil
+                }) ?? (daily.precipitationProbabilityMax?[safe: index] ?? nil)
             )
         }
     }
@@ -262,12 +310,12 @@ enum WidgetWeatherFetcher {
             URLQueryItem(name: "latitude", value: String(place.latitude)),
             URLQueryItem(name: "longitude", value: String(place.longitude)),
             URLQueryItem(name: "timezone", value: "auto"),
-            URLQueryItem(name: "forecast_days", value: "2"),
+            URLQueryItem(name: "forecast_days", value: "7"),
             URLQueryItem(name: "current", value: "temperature_2m,is_day,weather_code,wind_speed_10m"),
             URLQueryItem(name: "hourly",
                          value: "temperature_2m,weather_code,is_day,precipitation,precipitation_probability"),
             URLQueryItem(name: "daily",
-                         value: "temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset")
+                         value: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset")
         ]
         guard let url = components?.url else { return nil }
         return try? await get(url)
@@ -294,12 +342,12 @@ enum WidgetWeatherFetcher {
             URLQueryItem(name: "latitude", value: String(place.latitude)),
             URLQueryItem(name: "longitude", value: String(place.longitude)),
             URLQueryItem(name: "timezone", value: "auto"),
-            URLQueryItem(name: "forecast_days", value: "2"),
+            URLQueryItem(name: "forecast_days", value: "7"),
             URLQueryItem(name: "current", value: "temperature_2m,is_day,weather_code"),
             URLQueryItem(name: "hourly",
                          value: "temperature_2m,weather_code,is_day,precipitation,precipitation_probability"),
             URLQueryItem(name: "daily",
-                         value: "temperature_2m_max,temperature_2m_min,precipitation_probability_max"),
+                         value: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"),
             URLQueryItem(name: "models", value: model)
         ]
         guard let url = components?.url else { return nil }
@@ -395,6 +443,8 @@ private struct WidgetForecastResponse: Decodable {
     }
 
     struct Daily: Decodable {
+        var time: [String]?
+        var weatherCode: [Int?]?
         var temperatureMax: [Double?]?
         var temperatureMin: [Double?]?
         var precipitationProbabilityMax: [Double?]?
@@ -402,6 +452,8 @@ private struct WidgetForecastResponse: Decodable {
         var sunset: [String?]?
 
         enum CodingKeys: String, CodingKey {
+            case time
+            case weatherCode = "weather_code"
             case temperatureMax = "temperature_2m_max"
             case temperatureMin = "temperature_2m_min"
             case precipitationProbabilityMax = "precipitation_probability_max"

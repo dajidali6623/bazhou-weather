@@ -1,7 +1,7 @@
 import SwiftUI
 import WidgetKit
 
-/// 巴州天气小组件：桌面 systemSmall / systemMedium，
+/// 巴州天气小组件：桌面 systemSmall / systemMedium / systemLarge（苹果天气式），
 /// 锁屏 accessoryCircular / accessoryRectangular。
 /// 数据在小组件内直接请求 Open-Meteo（免费、无需 Key），每 30 分钟刷新一次。
 struct BazhouWeatherWidget: Widget {
@@ -17,6 +17,7 @@ struct BazhouWeatherWidget: Widget {
         .supportedFamilies([
             .systemSmall,
             .systemMedium,
+            .systemLarge,
             .accessoryCircular,
             .accessoryRectangular
         ])
