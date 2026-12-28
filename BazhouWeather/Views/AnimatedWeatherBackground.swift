@@ -1,20 +1,18 @@
 import SwiftUI
 
-/// 动态天气背景：参考苹果天气——写实云层集中在上半屏、下半屏深色渐变干净托住卡片。
-/// 夜：深蓝夜空 + 真实云层 + 月亮藏云后 + 稀疏星星；各天气同为苹果式写实图 + 动态层。
-/// - 所有场景：天空图缓慢缩放呼吸 + 微小横移（不整图拉动）+ 两层半透明云雾无缝飘移（远慢近快，视差）
-/// - 晴：太阳光晕呼吸；夜：星星闪烁 + 月光晕呼吸
-/// - 多云：蓝天多白云图（与晴的太阳蓝天、阴的满天灰云区分）
-/// - 阴：满天灰云图；雾/雾霾：灰黄雾图 + 多层雾带横向漂移
-/// - 雨：深灰蓝雨幕图 + 远近两层斜雨丝，按天气代码分强度；雷雨同图加深色罩 + 闪电
-/// - 雪：冷白蓝灰雪景图 + 三层雪花飘落（远雪点/多数小雪花/少量稍大雪花，大小混搭飘摆自转）
-/// - 夜：深蓝星月图；夜间雨/雪/雾在各自图上加深蓝罩压暗
+/// 动态天气背景：照苹果天气学——干净的场景渐变 + 太阳/月亮光晕 + 镜头光斑
+/// + 柔和羽化云团，不用写实照片云（用户 2026-12-28 对比截图指出照片背景没学到）。
+/// - 晴：蓝渐变（上深下浅）+ 左上角太阳光晕呼吸 + 沿对角线的 faint 光斑，画面干净无云
+/// - 多云：灰蓝渐变 + 左上被云层柔化的太阳光 + 大团羽化云；阴：灰蓝渐变 + 层叠云带
+/// - 雨/雷：深灰蓝渐变 + 顶部云团压顶，雨丝/闪电粒子照旧；雪：冷蓝灰渐变 + 雪花
+/// - 雾：灰渐变 + 雾带漂移；夜：深蓝渐变 + 月光晕 + 星星闪烁 + faint 云团
+/// - 云雾飘移层保留两层视差（晴天压到几乎看不见，保持干净）
 ///
 /// 降水层可拆到前景（见 Mode）：雪花/雨丝飘在卡片上方才有临场感，
 /// 雾带和闪电仍留在背景，避免糊住文字。前景层不挡触摸、整体略降透明度。
 ///
-/// 性能：云层/光晕/星星全部是系统动画的变换与透明度（合成器处理，零逐帧重绘），
-/// 只有雨/雪/雾粒子走 Canvas TimelineView 且数量封顶，滚动不抢帧。
+/// 性能：渐变/光晕/云团是静态层（drawingGroup 栅格化），动画只有变换与透明度
+/// （合成器处理，零逐帧重绘），雨/雪/雾粒子走 Canvas TimelineView 且数量封顶。
 /// 系统开启「减弱动态效果」时降级为静态画面（固定时刻的一帧，不跑动画）。
 struct AnimatedWeatherBackground: View {
     /// 绘制模式：启动页无卡片用 full；首页背景用 backgroundOnly，
@@ -33,12 +31,6 @@ struct AnimatedWeatherBackground: View {
     var mode: Mode = .full
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// 天空图微移偏移：幅度只 ±7pt，配合缩放呼吸营造缓慢流动感，
-    /// 不再整张图从右拉到左（用户反馈像拉图片、且边缘易露接缝）。
-    @State private var drift: CGFloat = -7
-    /// 天空图缩放呼吸开关：1.06 ↔ 1.11，单程 24 秒。
-    /// 放大余量保证微移时四边始终盖满屏幕，不露底、不露边。
-    @State private var breathe = false
     /// 太阳/月亮光晕呼吸开关。
     @State private var glowPulse = false
 
@@ -95,20 +87,10 @@ struct AnimatedWeatherBackground: View {
     private var backgroundBody: some View {
         GeometryReader { geometry in
             ZStack {
-                // 全屏场景渐变打底（图加载/边缘兜底），随天气+昼夜变色。
-                LinearGradient(colors: scene.gradientColors(isDay: isDay),
-                               startPoint: .top, endPoint: .bottom)
+                skyLayer(size: geometry.size)
 
-                skyImage(size: geometry.size)
-
-                // 光晕层：晴天太阳呼吸、夜晚月光呼吸（变换+透明度动画，合成器处理）。
-                if scene == .clearDay {
-                    sunGlow(size: geometry.size)
-                } else if scene == .night {
-                    moonGlow(size: geometry.size)
-                    if !reduceMotion {
-                        StarTwinkleLayer(size: geometry.size)
-                    }
+                if scene == .night && !reduceMotion {
+                    StarTwinkleLayer(size: geometry.size)
                 }
 
                 // 云雾飘移层：远/近两层单向循环横移，制造云层流动的视差。
@@ -130,51 +112,206 @@ struct AnimatedWeatherBackground: View {
         .animation(.easeInOut(duration: 0.9), value: isDay)
         .ignoresSafeArea()
         .accessibilityHidden(true)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 5).repeatForever(autoreverses: true)) {
+                glowPulse = true
+            }
+        }
     }
 
-    /// 全屏写实天空图：铺满整个屏幕缓慢横移，叠场景色罩与压暗渐变，
-    /// 透明玻璃卡片透出背景的同时保证白字可读（雪/雾等浅场景压暗更强）。
-    private func skyImage(size: CGSize) -> some View {
+    /// 苹果式天空层：场景渐变打底 + 太阳/月亮光晕与光斑 + 羽化云团 + 可读性压暗。
+    /// 全部静态绘制栅格化成一层纹理，只有光晕呼吸是透明度/缩放动画。
+    private func skyLayer(size: CGSize) -> some View {
         ZStack {
-            Image(scene.imageName(isDay: isDay))
-                .resizable()
-                .scaledToFill()
-                .frame(width: size.width, height: size.height)
-                // 缩放呼吸 + ±7pt 微移：放大余量盖住微移，四边不露底；
-                // 动感来自缓慢推近/拉远，不再整图横向拉动。
-                .scaleEffect(reduceMotion ? 1.08 : (breathe ? 1.11 : 1.06))
-                .offset(x: drift)
-                .clipped()
+            LinearGradient(stops: scene.gradientStops(isDay: isDay),
+                           startPoint: .top, endPoint: .bottom)
 
-            // 场景色罩：强化区分并压暗浅场景（雪冷蓝灰/雾灰黄压暗保白字）。
-            Rectangle().fill(scene.tint(isDay: isDay))
+            softClouds(size: size)
+
+            if scene == .clearDay {
+                sunGlow(size: size, strength: 1.0)
+                lensFlare(size: size)
+            } else if scene == .cloudy {
+                // 多云的太阳被云层柔化：只剩一团 diffused 光，不出光斑。
+                sunGlow(size: size, strength: 0.45)
+            } else if scene == .night || (!isDay && scene == .overcast) {
+                moonGlow(size: size)
+            }
 
             // 可读性压暗：顶部与底部略深，中部透亮，卡片区白字清晰。
             LinearGradient(
                 stops: [
-                    .init(color: Color.black.opacity(0.14), location: 0),
-                    .init(color: Color.black.opacity(0.04), location: 0.35),
-                    .init(color: Color.black.opacity(0.10), location: 0.75),
-                    .init(color: Color.black.opacity(0.22), location: 1)
+                    .init(color: Color.black.opacity(0.10), location: 0),
+                    .init(color: Color.black.opacity(0.0), location: 0.35),
+                    .init(color: Color.black.opacity(0.06), location: 0.75),
+                    .init(color: Color.black.opacity(0.18), location: 1)
                 ],
                 startPoint: .top, endPoint: .bottom)
         }
         .frame(width: size.width, height: size.height)
         .clipped()
-        // 图片+色罩+压暗合成单层纹理，滚动时少几层全屏混合。
-        .compositingGroup()
-        .onAppear {
-            guard !reduceMotion else { drift = 0; return }
-            withAnimation(.easeInOut(duration: 30).repeatForever(autoreverses: true)) {
-                drift = 7
-            }
-            withAnimation(.easeInOut(duration: 24).repeatForever(autoreverses: true)) {
-                breathe = true
-            }
-            withAnimation(.easeInOut(duration: 5).repeatForever(autoreverses: true)) {
-                glowPulse = true
+    }
+
+    /// 一团羽化云：宽扁椭圆 + 大半径模糊，边缘完全化开，没有照片云的硬轮廓。
+    private struct CloudBlob: Identifiable {
+        var id: Int
+        var x: CGFloat       // 相对宽度的中心位置
+        var y: CGFloat       // 相对高度的中心位置
+        var width: CGFloat   // 相对宽度的倍数
+        var opacity: Double
+        var tint: Color
+    }
+
+    /// 各场景的静态云团布局：晴天一团都没有（干净），多云大团白云压上半屏，
+    /// 阴/雨/雷云带层叠压顶，雪/雾/夜只留 faint 云影。
+    private func softClouds(size: CGSize) -> some View {
+        let white = Color.white
+        let blobs: [CloudBlob]
+        switch scene {
+        case .clearDay:
+            blobs = []
+        case .cloudy:
+            blobs = [
+                CloudBlob(id: 0, x: 0.18, y: 0.06, width: 1.15, opacity: 0.50, tint: white),
+                CloudBlob(id: 1, x: 0.82, y: 0.13, width: 1.05, opacity: 0.44, tint: white),
+                CloudBlob(id: 2, x: 0.45, y: 0.24, width: 1.25, opacity: 0.34, tint: white),
+                CloudBlob(id: 3, x: 0.95, y: 0.34, width: 0.95, opacity: 0.26, tint: white),
+                CloudBlob(id: 4, x: 0.05, y: 0.42, width: 0.90, opacity: 0.20, tint: white)
+            ]
+        case .overcast:
+            let grey = isDay ? Color(red: 0.82, green: 0.86, blue: 0.90)
+                             : Color(red: 0.35, green: 0.42, blue: 0.55)
+            blobs = [
+                CloudBlob(id: 0, x: 0.25, y: 0.05, width: 1.30, opacity: 0.55, tint: grey),
+                CloudBlob(id: 1, x: 0.85, y: 0.16, width: 1.20, opacity: 0.48, tint: grey),
+                CloudBlob(id: 2, x: 0.40, y: 0.28, width: 1.35, opacity: 0.40, tint: grey),
+                CloudBlob(id: 3, x: 0.90, y: 0.42, width: 1.05, opacity: 0.30, tint: grey),
+                CloudBlob(id: 4, x: 0.10, y: 0.55, width: 1.00, opacity: 0.22, tint: grey)
+            ]
+        case .rain, .thunder:
+            let dark = scene == .thunder
+                ? Color(red: 0.30, green: 0.36, blue: 0.46)
+                : Color(red: 0.42, green: 0.50, blue: 0.60)
+            blobs = [
+                CloudBlob(id: 0, x: 0.30, y: 0.04, width: 1.35, opacity: 0.60, tint: dark),
+                CloudBlob(id: 1, x: 0.88, y: 0.14, width: 1.20, opacity: 0.52, tint: dark),
+                CloudBlob(id: 2, x: 0.45, y: 0.26, width: 1.30, opacity: 0.42, tint: dark),
+                CloudBlob(id: 3, x: 0.95, y: 0.40, width: 1.00, opacity: 0.30, tint: dark)
+            ]
+        case .snow:
+            blobs = [
+                CloudBlob(id: 0, x: 0.25, y: 0.07, width: 1.20, opacity: 0.36, tint: white),
+                CloudBlob(id: 1, x: 0.85, y: 0.18, width: 1.10, opacity: 0.30, tint: white),
+                CloudBlob(id: 2, x: 0.45, y: 0.32, width: 1.20, opacity: 0.22, tint: white)
+            ]
+        case .fog:
+            let fogTint = Color(red: 0.88, green: 0.88, blue: 0.84)
+            blobs = [
+                CloudBlob(id: 0, x: 0.30, y: 0.10, width: 1.30, opacity: 0.30, tint: fogTint),
+                CloudBlob(id: 1, x: 0.85, y: 0.30, width: 1.20, opacity: 0.26, tint: fogTint),
+                CloudBlob(id: 2, x: 0.40, y: 0.55, width: 1.35, opacity: 0.24, tint: fogTint)
+            ]
+        case .night:
+            let nightTint = Color(red: 0.55, green: 0.65, blue: 0.85)
+            blobs = [
+                CloudBlob(id: 0, x: 0.80, y: 0.10, width: 1.10, opacity: 0.16, tint: nightTint),
+                CloudBlob(id: 1, x: 0.25, y: 0.26, width: 1.20, opacity: 0.13, tint: nightTint),
+                CloudBlob(id: 2, x: 0.85, y: 0.44, width: 1.00, opacity: 0.10, tint: nightTint)
+            ]
+        }
+        return ZStack {
+            ForEach(blobs) { blob in
+                Ellipse()
+                    .fill(blob.tint.opacity(blob.opacity))
+                    .frame(width: size.width * blob.width,
+                           height: size.width * blob.width * 0.42)
+                    .blur(radius: 42)
+                    .position(x: size.width * blob.x, y: size.height * blob.y)
             }
         }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        // 模糊云团栅格化成静态纹理，滚动时零重绘。
+        .drawingGroup()
+        .allowsHitTesting(false)
+    }
+
+    /// 晴天太阳光晕：左上角（苹果天气晴天太阳位），白芯 + 暖黄大光晕呼吸。
+    private func sunGlow(size: CGSize, strength: Double) -> some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(
+                    colors: [Color(red: 1.0, green: 0.92, blue: 0.72)
+                                .opacity((glowPulse ? 0.62 : 0.48) * strength),
+                             Color(red: 1.0, green: 0.88, blue: 0.60)
+                                .opacity(0.22 * strength),
+                             Color.clear],
+                    center: .center, startRadius: 0, endRadius: 230))
+                .frame(width: 460, height: 460)
+                .scaleEffect(glowPulse ? 1.10 : 0.96)
+            Circle()
+                .fill(RadialGradient(
+                    colors: [Color.white.opacity((glowPulse ? 0.95 : 0.85) * strength),
+                             Color(red: 1.0, green: 0.95, blue: 0.82)
+                                .opacity(0.45 * strength),
+                             Color.clear],
+                    center: .center, startRadius: 0, endRadius: 85))
+                .frame(width: 170, height: 170)
+                .scaleEffect(glowPulse ? 1.08 : 0.95)
+        }
+        .position(x: size.width * 0.04, y: size.height * 0.10)
+        .allowsHitTesting(false)
+    }
+
+    /// 镜头光斑：沿太阳到画面中心偏下的对角线，几个 faint 光圈/光点，
+    /// 像苹果天气晴天背景里的 lens flare，克制不抢字。
+    private func lensFlare(size: CGSize) -> some View {
+        // (沿对角线位置 0=太阳 1=对角远端, 直径, 透明度)
+        let orbs: [(t: CGFloat, d: CGFloat, a: Double)] = [
+            (0.30, 26, 0.16), (0.48, 64, 0.10), (0.62, 40, 0.12),
+            (0.78, 88, 0.07), (0.94, 52, 0.09)
+        ]
+        let sun = CGPoint(x: size.width * 0.04, y: size.height * 0.10)
+        let far = CGPoint(x: size.width * 0.96, y: size.height * 0.58)
+        return ZStack {
+            ForEach(Array(orbs.enumerated()), id: \.offset) { _, orb in
+                Circle()
+                    .fill(RadialGradient(
+                        colors: [Color.white.opacity(orb.a),
+                                 Color(red: 0.75, green: 0.85, blue: 1.0)
+                                    .opacity(orb.a * 0.5),
+                                 Color.clear],
+                        center: .center, startRadius: 0, endRadius: orb.d / 2))
+                    .frame(width: orb.d, height: orb.d)
+                    .position(x: sun.x + (far.x - sun.x) * orb.t,
+                              y: sun.y + (far.y - sun.y) * orb.t)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .allowsHitTesting(false)
+    }
+
+    /// 夜晚月光晕：左上清冷微光，呼吸比太阳更慢更淡。
+    private func moonGlow(size: CGSize) -> some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(
+                    colors: [Color(red: 0.85, green: 0.90, blue: 1.0)
+                                .opacity(glowPulse ? 0.36 : 0.24),
+                             Color(red: 0.75, green: 0.84, blue: 1.0).opacity(0.10),
+                             Color.clear],
+                    center: .center, startRadius: 0, endRadius: 160))
+                .frame(width: 320, height: 320)
+                .scaleEffect(glowPulse ? 1.10 : 0.96)
+            Circle()
+                .fill(RadialGradient(
+                    colors: [Color.white.opacity(0.75), Color.clear],
+                    center: .center, startRadius: 0, endRadius: 34))
+                .frame(width: 68, height: 68)
+        }
+        .position(x: size.width * 0.16, y: size.height * 0.09)
+        .allowsHitTesting(false)
     }
 
     /// 两层云雾飘移：远层小而淡、飘得慢；近层大而稍实、飘得快。
@@ -250,7 +387,7 @@ struct AnimatedWeatherBackground: View {
         Canvas { context, size in
             switch scene {
             case .clearDay, .cloudy, .overcast, .night:
-                // 写实图片本身承担云层与光感，动态层保持克制、干净。
+                // 渐变+光晕+云团承担画面，动态层保持克制、干净。
                 break
             case .fog:
                 // 雾带只在背景：飘到卡片上方会糊住文字。
@@ -335,106 +472,50 @@ struct AnimatedWeatherBackground: View {
             }
         }
 
-        /// 每种天气一张专用图，不再借图：多云=蓝天多白云、阴=满天灰云、
-        /// 雪=冷白雪景、雾=灰黄雾、雨/雷=深灰蓝雨幕、晴=太阳蓝天、夜=星月。
-        /// 阴天夜里用夜图（灰云图是白天的，夜里会出现违和的亮灰）。
-        func imageName(isDay: Bool) -> String {
-            switch self {
-            case .clearDay:
-                return "bg-sunny"
-            case .cloudy:
-                return "bg-partly"
-            case .overcast:
-                return isDay ? "bg-overcast" : "bg-night"
-            case .fog:
-                return "bg-fog"
-            case .rain, .thunder:
-                return "bg-rain"
-            case .snow:
-                return "bg-snow"
-            case .night:
-                return "bg-night"
+        /// 苹果式场景渐变（上深下浅三段）：晴蓝、多云灰蓝、阴灰、雨深灰蓝、
+        /// 雪冷蓝灰、雾灰、夜深蓝；夜间降水/雾/阴整体压暗。
+        func gradientStops(isDay: Bool) -> [Gradient.Stop] {
+            func stops(_ top: (Double, Double, Double),
+                       _ mid: (Double, Double, Double),
+                       _ bottom: (Double, Double, Double)) -> [Gradient.Stop] {
+                [
+                    .init(color: Color(red: top.0, green: top.1, blue: top.2), location: 0),
+                    .init(color: Color(red: mid.0, green: mid.1, blue: mid.2), location: 0.45),
+                    .init(color: Color(red: bottom.0, green: bottom.1, blue: bottom.2), location: 1)
+                ]
             }
-        }
-
-        /// 图片色调罩：专用图本身已贴合天气，色罩只做强化区分——
-        /// 雨压深灰蓝、雷更深、雪冷白、雾灰黄；夜间降水/雾加深蓝罩压暗。
-        func tint(isDay: Bool) -> Color {
             if !isDay {
                 switch self {
                 case .snow:
-                    return Color(red: 0.05, green: 0.10, blue: 0.26).opacity(0.42)
+                    return stops((0.13, 0.20, 0.33), (0.22, 0.32, 0.46), (0.34, 0.44, 0.58))
                 case .fog:
-                    return Color(red: 0.06, green: 0.10, blue: 0.22).opacity(0.46)
-                case .rain, .thunder, .night, .overcast:
-                    break // 雨图/夜图本身已暗，走下面常规罩
-                case .clearDay, .cloudy:
-                    break // 夜里不会进这两个场景（已切夜场景）
-                }
-            }
-            switch self {
-            case .clearDay:
-                return Color(red: 0.10, green: 0.28, blue: 0.55).opacity(0.08)
-            case .cloudy:
-                return Color(red: 0.16, green: 0.30, blue: 0.48).opacity(0.14)
-            case .overcast:
-                return Color(red: 0.20, green: 0.28, blue: 0.40).opacity(0.22)
-            case .fog:
-                // 雾/雾霾灰黄但压暗，统一白字可读。
-                return Color(red: 0.34, green: 0.33, blue: 0.26).opacity(0.40)
-            case .rain:
-                return Color(red: 0.08, green: 0.16, blue: 0.30).opacity(0.20)
-            case .thunder:
-                return Color(red: 0.04, green: 0.07, blue: 0.18).opacity(0.38)
-            case .snow:
-                // 雪景冷白蓝灰压暗成蓝灰，雪花与白字都立得住。
-                return Color(red: 0.22, green: 0.34, blue: 0.50).opacity(0.30)
-            case .night:
-                return Color(red: 0.04, green: 0.08, blue: 0.24).opacity(0.12)
-            }
-        }
-
-        /// 全屏场景渐变（图片兜底/边缘）：晴蓝、多云灰蓝、阴灰、雨深灰蓝、
-        /// 雪冷蓝灰、雾霾灰黄、夜深蓝；昼夜区分。
-        func gradientColors(isDay: Bool) -> [Color] {
-            if !isDay {
-                switch self {
-                case .snow:
-                    return [Color(red: 0.16, green: 0.24, blue: 0.38),
-                            Color(red: 0.28, green: 0.38, blue: 0.52)]
-                case .fog:
-                    return [Color(red: 0.22, green: 0.23, blue: 0.24),
-                            Color(red: 0.34, green: 0.34, blue: 0.30)]
+                    return stops((0.16, 0.17, 0.19), (0.25, 0.26, 0.27), (0.36, 0.36, 0.34))
+                case .rain:
+                    return stops((0.09, 0.14, 0.23), (0.16, 0.23, 0.34), (0.26, 0.35, 0.47))
+                case .thunder:
+                    return stops((0.06, 0.09, 0.17), (0.12, 0.17, 0.27), (0.20, 0.27, 0.39))
                 default:
-                    return [Color(red: 0.03, green: 0.06, blue: 0.18),
-                            Color(red: 0.08, green: 0.14, blue: 0.32)]
+                    return stops((0.03, 0.07, 0.19), (0.07, 0.14, 0.33), (0.13, 0.23, 0.44))
                 }
             }
             switch self {
             case .clearDay:
-                return [Color(red: 0.16, green: 0.42, blue: 0.78),
-                        Color(red: 0.45, green: 0.68, blue: 0.92)]
+                // 苹果晴天：顶部深蓝、中部明蓝、底部浅蓝，干净通透。
+                return stops((0.13, 0.38, 0.72), (0.27, 0.55, 0.85), (0.50, 0.72, 0.92))
             case .cloudy:
-                return [Color(red: 0.30, green: 0.48, blue: 0.68),
-                        Color(red: 0.55, green: 0.68, blue: 0.82)]
+                return stops((0.20, 0.42, 0.66), (0.40, 0.60, 0.79), (0.62, 0.75, 0.86))
             case .overcast:
-                return [Color(red: 0.32, green: 0.40, blue: 0.50),
-                        Color(red: 0.52, green: 0.60, blue: 0.68)]
+                return stops((0.33, 0.42, 0.52), (0.50, 0.59, 0.68), (0.66, 0.73, 0.80))
             case .fog:
-                return [Color(red: 0.42, green: 0.42, blue: 0.36),
-                        Color(red: 0.58, green: 0.56, blue: 0.46)]
+                return stops((0.44, 0.46, 0.44), (0.58, 0.60, 0.56), (0.71, 0.72, 0.68))
             case .rain:
-                return [Color(red: 0.16, green: 0.26, blue: 0.38),
-                        Color(red: 0.34, green: 0.46, blue: 0.58)]
+                return stops((0.18, 0.27, 0.39), (0.32, 0.42, 0.55), (0.46, 0.57, 0.69))
             case .thunder:
-                return [Color(red: 0.10, green: 0.16, blue: 0.28),
-                        Color(red: 0.24, green: 0.34, blue: 0.48)]
+                return stops((0.12, 0.17, 0.28), (0.22, 0.30, 0.43), (0.34, 0.44, 0.57))
             case .snow:
-                return [Color(red: 0.36, green: 0.48, blue: 0.62),
-                        Color(red: 0.58, green: 0.68, blue: 0.80)]
+                return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.70, 0.79, 0.87))
             case .night:
-                return [Color(red: 0.03, green: 0.06, blue: 0.18),
-                        Color(red: 0.08, green: 0.14, blue: 0.32)]
+                return stops((0.03, 0.07, 0.19), (0.07, 0.14, 0.33), (0.13, 0.23, 0.44))
             }
         }
 
@@ -444,17 +525,17 @@ struct AnimatedWeatherBackground: View {
             switch self {
             case .clearDay:
                 return CloudStyle(farColor: .white, nearColor: .white,
-                                  farOpacity: 0.17, nearOpacity: 0.23,
+                                  farOpacity: 0.04, nearOpacity: 0.05,
                                   farDuration: 80, nearDuration: 52)
             case .cloudy:
                 return CloudStyle(farColor: .white,
                                   nearColor: Color(red: 0.94, green: 0.96, blue: 0.98),
-                                  farOpacity: 0.23, nearOpacity: 0.30,
+                                  farOpacity: 0.26, nearOpacity: 0.34,
                                   farDuration: 66, nearDuration: 42)
             case .overcast:
                 return CloudStyle(farColor: Color(red: 0.90, green: 0.93, blue: 0.96),
                                   nearColor: Color(red: 0.76, green: 0.82, blue: 0.88),
-                                  farOpacity: 0.26, nearOpacity: 0.32,
+                                  farOpacity: 0.30, nearOpacity: 0.36,
                                   farDuration: 60, nearDuration: 38)
             case .fog:
                 return CloudStyle(farColor: Color(red: 0.93, green: 0.92, blue: 0.87),
