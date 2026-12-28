@@ -34,6 +34,8 @@ struct WeatherWidgetEntry: TimelineEntry {
     struct DailyItem: Identifiable {
         var id: String { label }
         var label: String
+        /// 星期标签（今天也显示星期，苹果夜间小组件式）；空时回退 label。
+        var weekday: String = ""
         var isToday: Bool
         var weatherCode: Int?
         var low: Double?
@@ -91,6 +93,41 @@ struct WeatherWidgetEntry: TimelineEntry {
 
     var precipitationKindText: String { isSnow ? "降雪" : "降雨" }
 
+    /// 是否夜间（中号小组件夜间版判定）：按今日日出/日落时刻算，
+    /// 阴天/雨天 skycon 不分昼夜也不能误判白天；取不到时刻回退 isDay。
+    var isNightNow: Bool {
+        func minutes(_ text: String?) -> Int? {
+            guard let text else { return nil }
+            let parts = text.split(separator: ":")
+            guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1])
+            else { return nil }
+            return h * 60 + m
+        }
+        let now = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let nowMinutes = (now.hour ?? 0) * 60 + (now.minute ?? 0)
+        if let sunset = minutes(sunset), let sunrise = minutes(sunrise) {
+            return nowMinutes >= sunset || nowMinutes < sunrise
+        }
+        return !isDay
+    }
+
+    /// 夜间版左下一句话提示（苹果式）：跟明天最高温比今天，
+    /// 如「明天气温升高，最高气温11°」；明天大概率降水先说降水。
+    var tomorrowHint: String? {
+        guard daily.count > 1, let tomorrowHigh = daily[1].high else { return nil }
+        let highText = "\(Int(tomorrowHigh.rounded()))°"
+        if let probability = daily[1].precipitationProbability, probability >= 50 {
+            return "明天有降水，最高气温\(highText)"
+        }
+        guard let todayHigh = daily[0].high else {
+            return "明天最高气温\(highText)"
+        }
+        let diff = tomorrowHigh - todayHigh
+        if diff >= 2 { return "明天气温升高，最高气温\(highText)" }
+        if diff <= -2 { return "明天气温降低，最高气温\(highText)" }
+        return "明天气温与今天相近，最高气温\(highText)"
+    }
+
     /// 数据抓取时间「更新 HH:mm」；无数据（请求失败）时不显示，避免误导。
     var updatedText: String? {
         guard temperature != nil else { return nil }
@@ -138,15 +175,15 @@ struct WeatherWidgetEntry: TimelineEntry {
             usAQI: 68,
             windSpeed: 6, sunrise: "07:49", sunset: "17:53",
             daily: [
-                DailyItem(label: "今天", isToday: true, weatherCode: 2,
+                DailyItem(label: "今天", weekday: "周一", isToday: true, weatherCode: 2,
                           low: 2, high: 11, precipitationProbability: 10),
-                DailyItem(label: "周二", isToday: false, weatherCode: 1,
+                DailyItem(label: "周二", weekday: "周二", isToday: false, weatherCode: 1,
                           low: 4, high: 13, precipitationProbability: 0),
-                DailyItem(label: "周三", isToday: false, weatherCode: 3,
+                DailyItem(label: "周三", weekday: "周三", isToday: false, weatherCode: 3,
                           low: 5, high: 12, precipitationProbability: 20),
-                DailyItem(label: "周四", isToday: false, weatherCode: 61,
+                DailyItem(label: "周四", weekday: "周四", isToday: false, weatherCode: 61,
                           low: 6, high: 10, precipitationProbability: 70),
-                DailyItem(label: "周五", isToday: false, weatherCode: 2,
+                DailyItem(label: "周五", weekday: "周五", isToday: false, weatherCode: 2,
                           low: 3, high: 12, precipitationProbability: 10)
             ]
         )
@@ -392,6 +429,7 @@ enum WidgetWeatherFetcher {
             let day = String(raw.prefix(10))
             return WeatherWidgetEntry.DailyItem(
                 label: APIDate.weekdayLabel(date, timeZone: timeZone, isToday: index == 0),
+                weekday: APIDate.weekdayLabel(date, timeZone: timeZone, isToday: false),
                 isToday: index == 0,
                 weatherCode: CaiyunSkycon.weatherCode(skycons[day]?.value),
                 low: temp.min,

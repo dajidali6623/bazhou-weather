@@ -29,7 +29,15 @@ struct WeatherWidgetView: View {
                 }
             }
             .containerBackground(for: .widget) {
-                WidgetWeatherBackground(entry: entry, isSystemDark: colorScheme == .dark)
+                if family == .systemMedium, entry.isNightNow, !entry.daily.isEmpty {
+                    // 夜间版深色底（照苹果天气小组件夜间样式，da 2026-12-28 截图）。
+                    LinearGradient(
+                        colors: [Color(red: 0.12, green: 0.15, blue: 0.23),
+                                 Color(red: 0.19, green: 0.23, blue: 0.32)],
+                        startPoint: .top, endPoint: .bottom)
+                } else {
+                    WidgetWeatherBackground(entry: entry, isSystemDark: colorScheme == .dark)
+                }
             }
     }
 
@@ -653,6 +661,15 @@ struct MediumWidgetView: View {
     var entry: WeatherWidgetEntry
 
     var body: some View {
+        // 晚上切苹果夜间版（左当前+一句话、右 5 天预报），白天保持逐时版。
+        if entry.isNightNow, !entry.daily.isEmpty {
+            NightMediumWidgetView(entry: entry)
+        } else {
+            dayBody
+        }
+    }
+
+    private var dayBody: some View {
         // 中号高度有限（约 155pt，扣系统边距后可用约 135pt）：
         // 上排约 64pt + 间距 4 + 逐时约 66pt，完整落在安全区内，
         // 不再上下裁切（build-85 城市名/图标与逐时温度被切）。
@@ -689,6 +706,123 @@ struct MediumWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+// MARK: - 桌面中尺寸夜间版（照苹果天气小组件晚上样式，da 2026-12-28 截图）
+// 深色底；左：城市 / 大温度 / 温度计图标 + 一句话提示；
+// 右：5 天预报行（星期 / 图标 / 低温 / 温度条 / 高温，数字不带 °）。
+
+struct NightMediumWidgetView: View {
+    var entry: WeatherWidgetEntry
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 3) {
+                    Text(entry.placeName)
+                        .font(.system(size: 16, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Image(systemName: "location.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                Text(Format.temp(entry.temperature))
+                    .font(.system(size: 44, weight: .light).monospacedDigit())
+                    .lineLimit(1)
+                    .frame(height: 48)
+                Spacer(minLength: 2)
+                if let hint = entry.tomorrowHint {
+                    Image(systemName: "thermometer.medium")
+                        .font(.system(size: 15, weight: .medium))
+                        .padding(.bottom, 3)
+                    Text(hint)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .lineSpacing(2)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(width: 118, alignment: .leading)
+
+            VStack(spacing: 0) {
+                ForEach(Array(entry.daily.prefix(5).enumerated()), id: \.offset) { _, day in
+                    NightDailyRow(day: day, range: temperatureRange)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var temperatureRange: ClosedRange<Double> {
+        let lows = entry.daily.prefix(5).compactMap(\.low)
+        let highs = entry.daily.prefix(5).compactMap(\.high)
+        let low = lows.min() ?? 0
+        let high = highs.max() ?? low + 1
+        return low...max(high, low + 1)
+    }
+}
+
+private struct NightDailyRow: View {
+    var day: WeatherWidgetEntry.DailyItem
+    var range: ClosedRange<Double>
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(day.weekday.isEmpty ? day.label : day.weekday)
+                .font(.system(size: 14, weight: .medium))
+                .lineLimit(1)
+                .frame(width: 32, alignment: .leading)
+            WeatherIcon(code: day.weatherCode, isDay: false, size: 17)
+                .frame(width: 26, height: 20)
+            Text(number(day.low))
+                .font(.system(size: 14).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.75))
+                .lineLimit(1)
+                .frame(width: 26, alignment: .trailing)
+            temperatureBar
+            Text(number(day.high))
+                .font(.system(size: 14, weight: .medium).monospacedDigit())
+                .lineLimit(1)
+                .frame(width: 26, alignment: .trailing)
+        }
+        .frame(height: 27)
+    }
+
+    private func number(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return "\(Int(value.rounded()))"
+    }
+
+    private var temperatureBar: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let start = fraction(day.low) * width
+            let end = fraction(day.high) * width
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(0.18))
+                    .frame(height: 4)
+                Capsule()
+                    .fill(LinearGradient(
+                        colors: [Color(red: 0.35, green: 0.75, blue: 0.85),
+                                 Color(red: 0.45, green: 0.85, blue: 0.80)],
+                        startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(end - start, 6), height: 4)
+                    .offset(x: start)
+            }
+            .frame(height: geometry.size.height, alignment: .center)
+        }
+        .frame(height: 12)
+    }
+
+    private func fraction(_ value: Double?) -> CGFloat {
+        guard let value else { return 0 }
+        let span = range.upperBound - range.lowerBound
+        guard span > 0 else { return 0 }
+        return CGFloat(min(max((value - range.lowerBound) / span, 0), 1))
     }
 }
 
