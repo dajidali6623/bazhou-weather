@@ -237,17 +237,17 @@ final class WeatherViewModel: ObservableObject {
                 return
             }
             // 逐日第一行不得是过去日期（源偶发回昨天起算时剔掉）。
-            let bundle = Self.trimmingPastDays(bundle)
-            state = .loaded(bundle)
+            let trimmed = Self.trimmingPastDays(bundle)
+            state = .loaded(trimmed)
             isShowingCache = false
             notice = nil
-            saveSnapshot(bundle)
-            saveCachedBundle(bundle)
+            saveSnapshot(trimmed)
+            saveCachedBundle(trimmed)
             // 当前城市摘要顺手更新，城市列表里这张卡不用再等批量刷新。
-            citySummaries[bundle.place.favoriteKey] = CitySummary(bundle: bundle)
+            citySummaries[trimmed.place.favoriteKey] = CitySummary(bundle: trimmed)
             persistSummaries()
             // 小组件与主 App 同一份数据：写共享快照并立刻刷新小组件。
-            SharedPlaceStore.save(bundle.place)
+            SharedPlaceStore.save(trimmed.place)
             SharedPlaceStore.saveDataSource(ForecastService.selectedSource)
             WidgetCenter.shared.reloadAllTimelines()
         } catch {
@@ -313,12 +313,13 @@ final class WeatherViewModel: ObservableObject {
                 isSunrise: !candidate.isSunset)))
             break
         }
-        let days: [SharedWeatherSnapshot.Day] = (0..<min(daily?.time.count ?? 0, 7))
-            .compactMap { index in
-                guard let raw = daily?.time[safe: index],
-                      let date = APIDate.parse(raw, timeZone: bundle.timeZone)
-                else { return nil }
-                return .init(
+        let dayCount = min(daily?.time.count ?? 0, 7)
+        var days: [SharedWeatherSnapshot.Day] = []
+        for index in 0..<dayCount {
+            guard let raw = daily?.time[safe: index],
+                  let date = APIDate.parse(raw, timeZone: bundle.timeZone)
+            else { continue }
+            let day = SharedWeatherSnapshot.Day(
                     label: APIDate.weekdayLabel(date, timeZone: bundle.timeZone,
                                                  isToday: index == 0),
                     weekday: APIDate.weekdayLabel(date, timeZone: bundle.timeZone,
@@ -330,7 +331,8 @@ final class WeatherViewModel: ObservableObject {
                     high: daily?.temperatureMax?[safe: index] ?? nil,
                     precipitationProbability:
                         daily?.precipitationProbabilityMax?[safe: index] ?? nil)
-            }
+            days.append(day)
+        }
         func sunTime(_ raw: String?) -> String? {
             guard let raw, let date = APIDate.parse(raw, timeZone: bundle.timeZone)
             else { return nil }
