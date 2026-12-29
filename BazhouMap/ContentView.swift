@@ -32,7 +32,8 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
 
     /// 导航时持续定位（后台也报位置，Info.plist 已声明 location 后台模式）。
     func startContinuous() {
-        manager.distanceFilter = 5
+        manager.distanceFilter = kCLDistanceFilterNone
+        manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         manager.allowsBackgroundLocationUpdates = true
         manager.pausesLocationUpdatesAutomatically = false
         manager.startUpdatingLocation()
@@ -125,6 +126,14 @@ final class ProviderTileOverlay: MKTileOverlay {
     let style: MapStyleOption
     let kind: TileKind
 
+    private static let cache = NSCache<NSString, NSData>()
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 12
+        config.httpMaximumConnectionsPerHost = 6
+        return URLSession(configuration: config)
+    }()
+
     init(provider: MapProvider, style: MapStyleOption, kind: TileKind) {
         self.provider = provider
         self.style = style
@@ -136,36 +145,94 @@ final class ProviderTileOverlay: MKTileOverlay {
         maximumZ = provider == .tencent ? 18 : 19
     }
 
-    override func url(forTilePath path: MKTileOverlayPath) -> URL {
+    /// 同一瓦片的候选地址（不同子域名），一个失败自动换下一个。
+    /// 底图严格跟随所选数据源：选腾讯只请求腾讯瓦片，选高德只请求高德瓦片。
+    private func candidateURLs(forTilePath path: MKTileOverlayPath) -> [URL] {
         let z = path.z, x = path.x, y = path.y
         let reverseY = (1 << z) - 1 - y // 腾讯瓦片 y 轴是 TMS 方向，要翻转
         if kind == .traffic {
-            // 实时路况瓦片（高德路况层，腾讯底图时也叠这一层）
+            // 实时路况只有高德有瓦片层；腾讯模式下不叠高德层（见 updateUIView）
             let stamp = Int(Date().timeIntervalSince1970 / 60)
-            return URL(string: "https://tm.amap.com/trafficengine/mapabc/traffictile?v=1.0&t=1&x=\(x)&y=\(y)&z=\(z)&t=\(stamp)")!
+            return [URL(string: "https://tm.amap.com/trafficengine/mapabc/traffictile?v=1.0&t=1&x=\(x)&y=\(y)&z=\(z)&t=\(stamp)")!]
         }
         switch (provider, style, kind) {
         case (.amap, .standard, _):
-            let host = 1 + (x + y) % 4
-            return URL(string: "https://webrd0\(host).is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=\(x)&y=\(y)&z=\(z)")!
+            return (0..<4).map { offset in
+                let host = 1 + (x + y + offset) % 4
+                return URL(string: "https://webrd0\(host).is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x=\(x)&y=\(y)&z=\(z)")!
+            }
         case (.amap, .satellite, .base):
-            let host = 1 + (x + y) % 4
-            return URL(string: "https://webst0\(host).is.autonavi.com/appmaptile?style=6&x=\(x)&y=\(y)&z=\(z)")!
+            return (0..<4).map { offset in
+                let host = 1 + (x + y + offset) % 4
+                return URL(string: "https://webst0\(host).is.autonavi.com/appmaptile?style=6&x=\(x)&y=\(y)&z=\(z)")!
+            }
         case (.amap, .satellite, .labelOverlay):
-            let host = 1 + (x + y) % 4
-            return URL(string: "https://webst0\(host).is.autonavi.com/appmaptile?style=8&x=\(x)&y=\(y)&z=\(z)")!
+            return (0..<4).map { offset in
+                let host = 1 + (x + y + offset) % 4
+                return URL(string: "https://webst0\(host).is.autonavi.com/appmaptile?style=8&x=\(x)&y=\(y)&z=\(z)")!
+            }
         case (.tencent, .standard, _):
-            let host = (x + y) % 4
-            return URL(string: "https://rt\(host).map.gtimg.com/tile?z=\(z)&x=\(x)&y=\(reverseY)&type=vector&styleid=3")!
+            return (0..<4).map { offset in
+                let host = (x + y + offset) % 4
+                return URL(string: "https://rt\(host).map.gtimg.com/tile?z=\(z)&x=\(x)&y=\(reverseY)&type=vector&styleid=3")!
+            }
         case (.tencent, .satellite, .base):
-            let host = (x + y) % 4
-            return URL(string: "https://p\(host).map.gtimg.com/sateTiles/\(z)/\(x >> 4)/\(reverseY >> 4)/\(x)_\(reverseY).jpg")!
+            return (0..<4).map { offset in
+                let host = (x + y + offset) % 4
+                return URL(string: "https://p\(host).map.gtimg.com/sateTiles/\(z)/\(x >> 4)/\(reverseY >> 4)/\(x)_\(reverseY).jpg")!
+            }
         case (.tencent, .satellite, .labelOverlay):
-            let host = (x + y) % 4
-            return URL(string: "https://rt\(host).map.gtimg.com/tile?z=\(z)&x=\(x)&y=\(reverseY)&styleid=2")!
+            return (0..<4).map { offset in
+                let host = (x + y + offset) % 4
+                return URL(string: "https://rt\(host).map.gtimg.com/tile?z=\(z)&x=\(x)&y=\(reverseY)&styleid=2")!
+            }
         case (_, _, .traffic):
-            return URL(string: "https://tm.amap.com/trafficengine/mapabc/traffictile?v=1.0&t=1&x=\(x)&y=\(y)&z=\(z)")!
+            return []
         }
+    }
+
+    override func url(forTilePath path: MKTileOverlayPath) -> URL {
+        candidateURLs(forTilePath: path).first
+            ?? URL(string: "https://webrd01.is.autonavi.com/appmaptile?style=7&x=0&y=0&z=3")!
+    }
+
+    /// 自己请求瓦片（带浏览器 UA / Referer、换子域名重试、校验是图片），
+    /// 不走 MapKit 默认加载——默认加载在真机上整屏网格空白。
+    override func loadTile(at path: MKTileOverlayPath,
+                           result: @escaping (Data?, Error?) -> Void) {
+        let urls = candidateURLs(forTilePath: path)
+        guard let first = urls.first else {
+            result(nil, URLError(.badURL))
+            return
+        }
+        let cacheKey = first.absoluteString as NSString
+        if kind != .traffic, let cached = Self.cache.object(forKey: cacheKey) {
+            result(cached as Data, nil)
+            return
+        }
+        func attempt(_ index: Int) {
+            guard index < urls.count else {
+                result(nil, URLError(.cannotLoadFromNetwork))
+                return
+            }
+            var request = URLRequest(url: urls[index])
+            request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+                             forHTTPHeaderField: "User-Agent")
+            request.setValue(provider == .tencent ? "https://map.qq.com/" : "https://www.amap.com/",
+                             forHTTPHeaderField: "Referer")
+            Self.session.dataTask(with: request) { data, response, _ in
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if status == 200, let data, !data.isEmpty, UIImage(data: data) != nil {
+                    if self.kind != .traffic {
+                        Self.cache.setObject(data as NSData, forKey: cacheKey)
+                    }
+                    result(data, nil)
+                } else {
+                    attempt(index + 1)
+                }
+            }.resume()
+        }
+        attempt(0)
     }
 }
 
@@ -207,11 +274,12 @@ struct ProviderMapView: UIViewRepresentable {
             coordinator.tileOverlays = []
             var kinds: [TileKind] = [.base]
             if mapStyle == .satellite { kinds.append(.labelOverlay) }
-            if showTraffic { kinds.append(.traffic) }
+            // 路况瓦片只有高德有；选腾讯时不叠高德层，底图严格跟随数据源
+            if showTraffic, provider == .amap { kinds.append(.traffic) }
             for kind in kinds {
                 let tile = ProviderTileOverlay(provider: provider, style: mapStyle, kind: kind)
                 coordinator.tileOverlays.append(tile)
-                mapView.addOverlay(tile, level: .aboveLabels)
+                mapView.addOverlay(tile, level: kind == .base ? .aboveRoads : .aboveLabels)
             }
             coordinator.polylineKey = "" // 强制路线重画到新底图之上
         }
@@ -251,24 +319,25 @@ struct ProviderMapView: UIViewRepresentable {
             }
         }
 
-        // 导航跟随
-        if navigating, let followCoordinate {
-            let moved = coordinator.lastFollow.map {
-                CLLocation(latitude: $0.latitude, longitude: $0.longitude)
-                    .distance(from: CLLocation(latitude: followCoordinate.latitude,
-                                               longitude: followCoordinate.longitude))
-            } ?? .greatestFiniteMagnitude
-            if moved > 5 {
-                coordinator.lastFollow = followCoordinate
-                let camera = MKMapCamera(lookingAtCenter: followCoordinate,
-                                         fromDistance: followDistance,
-                                         pitch: 45,
-                                         heading: followHeading >= 0 ? followHeading : mapView.camera.heading)
-                mapView.setCamera(camera, animated: true)
+        // 导航跟随：用系统 followWithHeading，定位箭头跟着人走、地图跟着转。
+        // 之前手动 setCamera 在定位更新时经常被 SwiftUI 刷新吞掉，看起来不走。
+        if navigating {
+            if !coordinator.isTracking {
+                coordinator.isTracking = true
+                if let followCoordinate {
+                    let camera = MKMapCamera(lookingAtCenter: followCoordinate,
+                                             fromDistance: followDistance,
+                                             pitch: 45,
+                                             heading: followHeading >= 0 ? followHeading : 0)
+                    mapView.setCamera(camera, animated: false)
+                }
+                mapView.userTrackingMode = .followWithHeading
             }
-        } else {
-            coordinator.lastFollow = nil
+        } else if coordinator.isTracking {
+            coordinator.isTracking = false
+            mapView.userTrackingMode = .none
         }
+        coordinator.lastFollow = followCoordinate
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
@@ -280,6 +349,7 @@ struct ProviderMapView: UIViewRepresentable {
         var selectedID: String?
         var lastRegionToken = -1
         var lastFollow: CLLocationCoordinate2D?
+        var isTracking = false
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let tile = overlay as? MKTileOverlay {
@@ -347,6 +417,7 @@ struct ContentView: View {
     @FocusState private var searchFocused: Bool
 
     // 导航状态
+    @State private var hasCenteredOnce = false
     @State private var navigating = false
     @State private var navStepIndex = 0
     @State private var preAnnounced = false
@@ -392,6 +463,21 @@ struct ContentView: View {
                             followHeading: location.heading,
                             followDistance: mode == .driving ? 900 : 450)
                 .ignoresSafeArea()
+
+            // 来源标识跟随所选数据源（右下角苹果自带的高德字样是系统归属，不代表当前底图）
+            VStack {
+                Spacer()
+                HStack {
+                    Text(provider == .tencent ? "腾讯地图" : "高德地图")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(.ultraThinMaterial, in: Capsule())
+                    Spacer()
+                }
+            }
+            .padding(.leading, 14)
+            .padding(.bottom, 86)
 
             VStack(spacing: 10) {
                 if navigating {
@@ -908,7 +994,9 @@ struct ContentView: View {
     private func handleLocationUpdate() {
         guard let coordinate = location.coordinate else { return }
         if !navigating {
-            if selected == nil, route == nil {
+            // 只在第一次定位时居中一次；每次定位都 setRegion 会让瓦片反复重载、整屏网格
+            if !hasCenteredOnce, selected == nil, route == nil {
+                hasCenteredOnce = true
                 moveCamera(to: coordinate, span: 0.03)
             }
             return
