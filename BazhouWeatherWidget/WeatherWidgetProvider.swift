@@ -202,17 +202,13 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
             return .placeholder()
         }
         return await WidgetWeatherFetcher.fetchEntry(
-            configuredToken: configuration.caiyunToken,
-            configuredTencentKey: configuration.tencentKey,
-            configuredAmapKey: configuration.amapKey)
+            configuredKey: configuration.caiyunToken)
     }
 
     func timeline(for configuration: WeatherWidgetConfigurationIntent,
                   in context: Context) async -> Timeline<WeatherWidgetEntry> {
         let entry = await WidgetWeatherFetcher.fetchEntry(
-            configuredToken: configuration.caiyunToken,
-            configuredTencentKey: configuration.tencentKey,
-            configuredAmapKey: configuration.amapKey)
+            configuredKey: configuration.caiyunToken)
         // 成功 30 分钟后刷新；失败（横线）5 分钟后重试，
         // 别让一次网络抖动把小组件晾半小时（build-87 da 实测）。
         let minutes = entry.temperature == nil ? 5 : 30
@@ -223,29 +219,33 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
 }
 
 /// 小组件数据源跟随主 App 设置切换彩云/腾讯/高德（da 2026-12-29 定版，心知已去掉），
-/// 选哪个调哪个，不混源。Key 两条通道，任一有值即可：
-/// 1. 「编辑小组件」里填的（系统存小组件配置，不依赖 App Group，
-///    自签剥离 entitlements 也能读——da 实测共享区不通后加的兜底）；
-/// 2. App Group 共享区（主 App 设置里填、同步过来，只存本机）。
+/// 选哪个调哪个，不混源。「编辑小组件」里只填当前源的那一个 Key，
+/// 不再三个源各填一个（da 2026-12-29 纠正）。
+/// Key 两条通道：
+/// 1. App Group 共享区（主 App 设置里填、同步过来，只存本机）优先——
+///    切换数据源时共享区里就是新源的 Key，不会误用编辑里留着的旧源 Key；
+/// 2. 「编辑小组件」里填的当前源 Key（系统存小组件配置，不依赖
+///    App Group，自签剥离 entitlements 也能读——共享区不通时的兜底；
+///    切换数据源后要把这里换成新源的 Key）。
 /// 城市从 App Group 共享区读主 App 当前城市，读不到回退默认巴州区。
 enum WidgetWeatherFetcher {
-    static func fetchEntry(configuredToken: String? = nil,
-                           configuredTencentKey: String? = nil,
-                           configuredAmapKey: String? = nil) async -> WeatherWidgetEntry {
+    static func fetchEntry(configuredKey: String? = nil) async -> WeatherWidgetEntry {
         let place = SharedPlaceStore.load()
-        if SharedPlaceStore.loadDataSource() == .tencent {
+        switch SharedPlaceStore.loadDataSource() {
+        case .tencent:
             return await fetchTencentEntry(place: place,
-                                           configuredKey: configuredTencentKey)
-        }
-        if SharedPlaceStore.loadDataSource() == .amap {
+                                           configuredKey: configuredKey)
+        case .amap:
             return await fetchAmapEntry(place: place,
-                                        configuredKey: configuredAmapKey)
+                                        configuredKey: configuredKey)
+        case .caiyun:
+            break
         }
         // 粘贴的 Token 可能带首尾/中间空白，全部去掉再用。
-        let configured = configuredToken?
+        let configured = configuredKey?
             .components(separatedBy: .whitespacesAndNewlines).joined()
-        let token = (configured?.isEmpty == false ? configured : nil)
-            ?? SharedPlaceStore.loadCaiyunToken()
+        let token = SharedPlaceStore.loadCaiyunToken()
+            ?? (configured?.isEmpty == false ? configured : nil)
         guard let token else {
             return WeatherWidgetEntry(
                 date: Date(), placeName: place.name,
@@ -525,13 +525,14 @@ private struct WidgetCaiyunResponse: Decodable {
 
 extension WidgetWeatherFetcher {
     /// 腾讯版小组件：实况（带空气质量）+ 未来 7 天 + 未来 24 小时。
-    /// Key 通道同彩云：编辑小组件里填的优先，其次 App Group 共享区。
+    /// Key 通道同彩云：共享区同步的腾讯 Key 优先，
+    /// 编辑小组件里填的当前源 Key 兜底。
     static func fetchTencentEntry(place: Place,
                                   configuredKey: String?) async -> WeatherWidgetEntry {
         let configured = configuredKey?
             .components(separatedBy: .whitespacesAndNewlines).joined()
-        let key = (configured?.isEmpty == false ? configured : nil)
-            ?? SharedPlaceStore.loadTencentKey()
+        let key = SharedPlaceStore.loadTencentKey()
+            ?? (configured?.isEmpty == false ? configured : nil)
         func emptyEntry(needsKey: Bool) -> WeatherWidgetEntry {
             WeatherWidgetEntry(
                 date: Date(), placeName: place.name,
@@ -758,8 +759,8 @@ extension WidgetWeatherFetcher {
                                configuredKey: String?) async -> WeatherWidgetEntry {
         let configured = configuredKey?
             .components(separatedBy: .whitespacesAndNewlines).joined()
-        let key = (configured?.isEmpty == false ? configured : nil)
-            ?? SharedPlaceStore.loadAmapKey()
+        let key = SharedPlaceStore.loadAmapKey()
+            ?? (configured?.isEmpty == false ? configured : nil)
         func emptyEntry(needsKey: Bool) -> WeatherWidgetEntry {
             WeatherWidgetEntry(
                 date: Date(), placeName: place.name,
