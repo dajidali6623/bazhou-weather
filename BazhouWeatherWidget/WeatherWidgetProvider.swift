@@ -245,7 +245,7 @@ enum WidgetWeatherFetcher {
            snapshot.sourceRaw == source.rawValue,
            snapshot.place.favoriteKey == SharedPlaceStore.load().favoriteKey,
            Date().timeIntervalSince(snapshot.fetchedAt) <= 50 * 60 {
-            return entry(from: snapshot)
+            return snapshotEntry(snapshot)
         }
         let place = SharedPlaceStore.loadSnapshot()?.place ?? SharedPlaceStore.load()
         let fetched: WeatherWidgetEntry
@@ -270,13 +270,13 @@ enum WidgetWeatherFetcher {
                snapshot.sourceRaw == source.rawValue,
            snapshot.place.favoriteKey == SharedPlaceStore.load().favoriteKey,
                Date().timeIntervalSince(snapshot.fetchedAt) <= 6 * 3600 {
-                return entry(from: snapshot)
+                return snapshotEntry(snapshot)
             }
         }
         return entry
     }
 
-    private static func entry(from snapshot: SharedWeatherSnapshot) -> WeatherWidgetEntry {
+    private static func snapshotEntry(_ snapshot: SharedWeatherSnapshot) -> WeatherWidgetEntry {
         WeatherWidgetEntry(
             date: snapshot.fetchedAt,
             placeName: snapshot.place.name,
