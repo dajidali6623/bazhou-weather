@@ -16,6 +16,7 @@ struct ContentView: View {
     @State private var splashReady = false
     /// 系统深色模式（根视图未强制 colorScheme，这里读到的是 iOS 系统设定）。
     @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.scenePhase) private var scenePhase
     /// 外观模式：默认跟随系统深色，设置里可改始终浅/深。
     @AppStorage(SettingsKeys.appearanceMode)
     private var appearanceModeRaw = AppearanceMode.system.rawValue
@@ -172,6 +173,14 @@ struct ContentView: View {
                 dismissSplashIfReady()
             }
             .onChange(of: isSettled) { _, _ in dismissSplashIfReady() }
+            .onChange(of: scenePhase) { _, phase in
+                // 回前台且数据超过 15 分钟自动刷新，不看旧天气。
+                guard phase == .active,
+                      case .loaded(let bundle) = viewModel.state,
+                      Date().timeIntervalSince(bundle.fetchedAt) > 900
+                else { return }
+                Task { await viewModel.refresh() }
+            }
         }
         .environment(\.colorScheme, isNight ? .dark : .light)
         .environment(\.isNightAppearance, isNight)

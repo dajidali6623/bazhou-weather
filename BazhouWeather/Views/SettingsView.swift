@@ -136,9 +136,12 @@ struct SettingsView: View {
                     dataSourceRaw = WeatherDataSource.caiyun.rawValue
                     SharedPlaceStore.saveDataSource(.caiyun)
                 }
-                caiyunKey = KeychainStore.read(.caiyun) ?? ""
-                tencentKey = KeychainStore.read(.tencent) ?? ""
-                amapKey = KeychainStore.read(.amap) ?? ""
+                caiyunKey = KeychainStore.read(.caiyun)
+                    ?? SharedPlaceStore.loadCaiyunToken() ?? ""
+                tencentKey = KeychainStore.read(.tencent)
+                    ?? SharedPlaceStore.loadTencentKey() ?? ""
+                amapKey = KeychainStore.read(.amap)
+                    ?? SharedPlaceStore.loadAmapKey() ?? ""
             }
         }
         .environment(\.colorScheme, .light)

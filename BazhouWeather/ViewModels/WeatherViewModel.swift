@@ -20,6 +20,7 @@ final class WeatherViewModel: ObservableObject {
     /// 再批量刷新；持久化到 UserDefaults，重启不白屏。
     @Published private(set) var citySummaries: [String: CitySummary] = [:]
     @Published private(set) var isRefreshingSummaries = false
+    private var summariesFetchedAt: Date?
     @Published private(set) var isRefreshing = false
     /// 定位失败等一次性提示，界面以横幅显示，可关闭。
     @Published var notice: String?
@@ -37,6 +38,7 @@ final class WeatherViewModel: ObservableObject {
     /// 切到新地点则放行，并用代次号丢弃旧地点的迟到结果。
     private var refreshGeneration = 0
     private var inFlightPlaceKey: String?
+    private var fetchTask: Task<WeatherBundle, Error>?
 
     private static let placeKey = "weather.selectedPlace"
     private static let favoritesKey = "weather.favorites"
@@ -148,12 +150,20 @@ final class WeatherViewModel: ObservableObject {
                 isRefreshing = false
             }
         }
+        fetchTask?.cancel()
+        let task = Task { try await service.fetchBundle(for: targetPlace) }
+        fetchTask = task
         do {
-            let bundle = try await service.fetchBundle(for: targetPlace)
+            let bundle = try await task.value
             // 期间已切到新地点：旧结果丢弃，不覆盖新地点的界面。
             guard generation == refreshGeneration else { return }
             state = .loaded(bundle)
             isShowingCache = false
+            notice = nil
+            // 空包（没填 Key）不覆盖好缓存/快照/摘要。
+            guard bundle.main.current != nil || bundle.main.daily != nil else {
+                return
+            }
             saveSnapshot(bundle)
             saveCachedBundle(bundle)
             // 当前城市摘要顺手更新，城市列表里这张卡不用再等批量刷新。
@@ -167,10 +177,8 @@ final class WeatherViewModel: ObservableObject {
             guard generation == refreshGeneration else { return }
             if Self.isCancellation(error) { return }
             if case .loaded = state {
-                // 有缓存/旧数据在显示时刷新失败不打扰，只在无缓存时才提示。
-                if !isShowingCache {
-                    notice = "刷新失败：\(error.localizedDescription)"
-                }
+                notice = "刷新失败：\(error.localizedDescription)"
+                isShowingCache = false
             } else {
                 state = .failed(error.localizedDescription)
             }
@@ -335,6 +343,9 @@ final class WeatherViewModel: ObservableObject {
     }
 
     private func persistFavorites() {
+        let keys = Set(citySequence.map(\.favoriteKey) + [place.favoriteKey])
+        citySummaries = citySummaries.filter { keys.contains($0.key) }
+        persistSummaries()
         if let data = try? JSONEncoder().encode(favorites) {
             UserDefaults.standard.set(data, forKey: Self.favoritesKey)
         }
@@ -372,6 +383,9 @@ final class WeatherViewModel: ObservableObject {
     /// 打开城市页时批量刷新全部卡片摘要（一次请求），失败保留缓存。
     func refreshCitySummaries() async {
         guard !isRefreshingSummaries else { return }
+        if let summariesFetchedAt,
+           Date().timeIntervalSince(summariesFetchedAt) < 600,
+           !citySummaries.isEmpty { return }
         var places = citySequence
         if !places.contains(where: { $0.favoriteKey == place.favoriteKey }) {
             places.append(place)
@@ -381,6 +395,7 @@ final class WeatherViewModel: ObservableObject {
         defer { isRefreshingSummaries = false }
         let fresh = await service.fetchSummaries(for: places)
         guard !fresh.isEmpty else { return }
+        summariesFetchedAt = Date()
         for (key, summary) in fresh { citySummaries[key] = summary }
         persistSummaries()
     }

@@ -12,7 +12,12 @@ enum ForecastServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .badURL: return "请求地址拼装失败。"
-        case .http(let code): return "数据源返回错误（HTTP \(code)），请稍后重试。"
+        case .http(let code):
+            switch code {
+            case 401, 403: return "Key 无效或没有权限，请在设置里检查。"
+            case 429: return "请求太频繁或额度用完，请稍后再试。"
+            default: return "数据源返回错误（HTTP \(code)），请稍后重试。"
+            }
         case .emptyResponse: return "数据源没有返回数据。"
         case .caiyun(let message): return message
         case .tencent(let message): return message
@@ -976,6 +981,7 @@ struct ForecastService {
                                    timeout: TimeInterval = 10) async throws -> T {
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         let (data, response) = try await session.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw ForecastServiceError.http(http.statusCode)

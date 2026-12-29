@@ -9,9 +9,9 @@ enum LocationError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .denied:
-            return "定位权限未开启，已显示默认地点巴州区。可在系统设置里允许定位，或手动搜索城市。"
+            return "定位权限未开启。可在系统设置里允许定位，或手动搜索城市。"
         case .unavailable(let message):
-            return "定位失败（\(message)），已显示默认地点巴州区。"
+            return "定位失败（\(message)）。"
         }
     }
 }
@@ -51,6 +51,10 @@ final class LocationManager: NSObject, ObservableObject {
     }
 
     private func requestLocation() async throws -> CLLocation {
+        // 已有定位在飞时不覆盖 continuation，避免前一个永久挂起。
+        if continuation != nil {
+            throw LocationError.unavailable("正在定位")
+        }
         switch manager.authorizationStatus {
         case .denied, .restricted:
             throw LocationError.denied
@@ -59,6 +63,7 @@ final class LocationManager: NSObject, ObservableObject {
             // 等待用户在系统弹窗里选择，结果在 delegate 回调里继续。
             return try await withCheckedThrowingContinuation { cont in
                 continuation = cont
+                scheduleTimeout(seconds: 30)
             }
         default:
             return try await withCheckedThrowingContinuation { cont in
@@ -93,7 +98,7 @@ final class LocationManager: NSObject, ObservableObject {
         return mark.subLocality ?? mark.locality ?? mark.administrativeArea ?? mark.name
     }
 
-    private func scheduleTimeout() {
+    private func scheduleTimeout(seconds: Double = 8) {
         timeoutWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             Task { @MainActor in
@@ -102,7 +107,7 @@ final class LocationManager: NSObject, ObservableObject {
             }
         }
         timeoutWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
     private func resume(with result: Result<CLLocation, Error>) {
@@ -131,7 +136,8 @@ extension LocationManager: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor in
-            if let location = locations.last {
+            if let location = locations.last,
+               abs(location.timestamp.timeIntervalSinceNow) < 600 {
                 resume(with: .success(location))
             } else {
                 resume(with: .failure(LocationError.unavailable("没有返回坐标")))

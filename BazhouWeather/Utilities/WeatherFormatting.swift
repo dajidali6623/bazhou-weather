@@ -295,7 +295,7 @@ enum USAQI {
 enum Format {
     /// 温度：四舍五入到整数，如 12°；nil 显示 —。
     static func temp(_ value: Double?) -> String {
-        guard let value else { return "—" }
+        guard let value, value.isFinite, abs(value) < 100 else { return "—" }
         return "\(Int(value.rounded()))°"
     }
 
@@ -312,14 +312,14 @@ enum Format {
     }
 
     static func percent(_ value: Double?) -> String {
-        guard let value else { return "—" }
-        return "\(Int(value.rounded()))%"
+        guard let value, value.isFinite else { return "—" }
+        return "\(Int(min(max(value, 0), 100).rounded()))%"
     }
 
     /// 降水量 mm，如 0.9mm；微量（<0.1mm）保留两位小数如 0.03mm，
     /// 不写成 0mm，避免毛毛雨看着像没下。
     static func mm(_ value: Double?) -> String {
-        guard let value else { return "—" }
+        guard let value, value.isFinite else { return "—" }
         if value <= 0 { return "0mm" }
         if value < 0.1 { return String(format: "%.2fmm", value) }
         return String(format: "%.1fmm", value)
@@ -336,7 +336,7 @@ enum Format {
 
     /// 风向角度 → 十六方位中文。
     static func windDirection(_ degrees: Double?) -> String {
-        guard let degrees else { return "—" }
+        guard let degrees, degrees.isFinite else { return "—" }
         let names = ["北", "北东北", "东北", "东东北", "东", "东东南", "东南", "南东南",
                      "南", "南西南", "西南", "西西南", "西", "西西北", "西北", "北西北"]
         let index = Int((degrees.truncatingRemainder(dividingBy: 360) + 360 + 11.25) / 22.5) % 16

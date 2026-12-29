@@ -204,9 +204,11 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
         if context.isPreview {
             return .placeholder()
         }
-        return await WidgetWeatherFetcher.fetchEntry(
-            configuredKey: configuration.caiyunToken,
-            configuredSource: configuration.dataSource.source)
+        // snapshot 不拉网络，避免与 timeline 背靠背双倍请求。
+        if let snapshot = SharedPlaceStore.loadSnapshot() {
+            return WidgetWeatherFetcher.snapshotEntry(snapshot)
+        }
+        return .placeholder()
     }
 
     func timeline(for configuration: WeatherWidgetConfigurationIntent,
@@ -276,7 +278,7 @@ enum WidgetWeatherFetcher {
         return entry
     }
 
-    private static func snapshotEntry(_ snapshot: SharedWeatherSnapshot) -> WeatherWidgetEntry {
+    static func snapshotEntry(_ snapshot: SharedWeatherSnapshot) -> WeatherWidgetEntry {
         WeatherWidgetEntry(
             date: snapshot.fetchedAt,
             placeName: snapshot.place.name,
@@ -379,12 +381,12 @@ enum WidgetWeatherFetcher {
         guard let url = components?.url else { return nil }
         // 重试 3 次：小组件进程刚被唤醒时网络可能还没就绪，
         // 一次失败就显示横线太脆（build-87 da 实测没数据）。
-        for attempt in 0..<3 {
+        for attempt in 0..<2 {
             if attempt > 0 {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
             var request = URLRequest(url: url)
-            request.timeoutInterval = 15
+            request.timeoutInterval = 8
             request.cachePolicy = .reloadIgnoringLocalCacheData
             guard let (data, response) = try? await URLSession.shared.data(for: request),
                   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
@@ -621,12 +623,12 @@ extension WidgetWeatherFetcher {
                 URLQueryItem(name: "output", value: "json")
             ] + extra
             guard let url = components?.url else { return nil }
-            for attempt in 0..<3 {
+            for attempt in 0..<2 {
                 if attempt > 0 {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                 }
                 var request = URLRequest(url: url)
-                request.timeoutInterval = 15
+                request.timeoutInterval = 8
                 request.cachePolicy = .reloadIgnoringLocalCacheData
                 // 串行限速闸：不并发打腾讯（每秒请求量上限）。
                 await TencentRequestGate.shared.acquire()
@@ -840,12 +842,12 @@ extension WidgetWeatherFetcher {
         guard let key else { return emptyEntry(needsKey: true) }
 
         func fetch<T: Decodable>(_ type: T.Type, url: URL) async -> T? {
-            for attempt in 0..<3 {
+            for attempt in 0..<2 {
                 if attempt > 0 {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                 }
                 var request = URLRequest(url: url)
-                request.timeoutInterval = 15
+                request.timeoutInterval = 8
                 request.cachePolicy = .reloadIgnoringLocalCacheData
                 guard let (data, response) = try? await URLSession.shared.data(for: request),
                       (response as? HTTPURLResponse)
