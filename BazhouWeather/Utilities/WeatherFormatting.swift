@@ -117,6 +117,9 @@ struct WeatherIcon: View {
             .font(.system(size: size))
             .symbolRenderingMode(.palette)
             .foregroundStyle(primary, secondary, tertiary)
+            // 雾霾淡灰底上图标加一层轻阴影描边，避免太阳/雾线融进背景
+            .shadow(color: code == 49 ? Color.black.opacity(0.28) : .clear,
+                    radius: code == 49 ? 1 : 0, y: code == 49 ? 0.5 : 0)
             .accessibilityHidden(true)
     }
 
@@ -133,7 +136,8 @@ struct WeatherIcon: View {
     /// palette 第一层：多数符号是云体，晴/夜是日/月本体。
     private var primary: Color {
         switch code {
-        case 49: return sun
+        // sun.haze/moon.haze 第一层是雾线：深橙，淡灰底上也要看得清
+        case 49: return Color(red: 0.85, green: 0.45, blue: 0.05)
         case 0, 1: return isDay ? sun : Color(red: 0.98, green: 0.85, blue: 0.45)
         case 45, 48: return onLightBackground ? Color(red: 0.45, green: 0.50, blue: 0.55) : Color(red: 0.80, green: 0.83, blue: 0.86)
         default: return cloud
@@ -145,7 +149,8 @@ struct WeatherIcon: View {
         switch code {
         case 0, 1: return isDay ? Color(red: 1.0, green: 0.55, blue: 0.10)
                                  : Color(red: 0.85, green: 0.80, blue: 0.55)
-        case 49: return Color(red: 0.78, green: 0.78, blue: 0.76)
+        // 第二层是太阳/月亮：饱和琥珀，不能用白/浅灰（会融进淡雾霾底）
+        case 49: return Color(red: 1.0, green: 0.62, blue: 0.0)
         case 2: return isDay ? sun : Color(red: 0.98, green: 0.85, blue: 0.45)
         case 45, 48: return onLightBackground ? Color(red: 0.38, green: 0.43, blue: 0.48) : Color(red: 0.78, green: 0.81, blue: 0.84)
         case 71, 73, 75, 77, 85, 86: return onLightBackground ? Color(red: 0.15, green: 0.55, blue: 0.90) : Color(red: 0.55, green: 0.82, blue: 0.98)
