@@ -120,6 +120,11 @@ struct SettingsView: View {
                 }
             }
             .onAppear {
+                // 旧版选过心知（已去掉）：自动回彩云，避免切换器空白。
+                if WeatherDataSource(rawValue: dataSourceRaw) == nil {
+                    dataSourceRaw = WeatherDataSource.caiyun.rawValue
+                    SharedPlaceStore.saveDataSource(.caiyun)
+                }
                 caiyunKey = KeychainStore.read(.caiyun) ?? ""
                 tencentKey = KeychainStore.read(.tencent) ?? ""
             }
