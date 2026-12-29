@@ -539,8 +539,8 @@ struct AnimatedWeatherBackground: View {
             case .snow:
                 return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.70, 0.79, 0.87))
             case .haze:
-                // 雾霾：苹果式灰底（da 对比截图），中性灰渐变。
-                return stops((0.60, 0.61, 0.62), (0.70, 0.71, 0.72), (0.80, 0.81, 0.82))
+                // 雾霾：照苹果截图中灰底（上浅下深微暖灰），白字/白雾线/金黄太阳对比清楚。
+                return stops((0.66, 0.65, 0.62), (0.62, 0.61, 0.59), (0.57, 0.56, 0.54))
             case .dawn:
                 // 日出：顶部靛蓝、中部粉紫、底部暖橙。
                 return stops((0.16, 0.24, 0.48), (0.52, 0.42, 0.58), (0.96, 0.60, 0.36))
@@ -593,7 +593,7 @@ struct AnimatedWeatherBackground: View {
             case .haze:
                 return CloudStyle(farColor: Color(red: 0.94, green: 0.94, blue: 0.93),
                                   nearColor: Color(red: 0.92, green: 0.92, blue: 0.91),
-                                  farOpacity: 0.13, nearOpacity: 0.17,
+                                  farOpacity: 0.07, nearOpacity: 0.09,
                                   farDuration: 80, nearDuration: 55)
             case .dawn, .dusk:
                 return CloudStyle(farColor: Color(red: 1.0, green: 0.82, blue: 0.70),

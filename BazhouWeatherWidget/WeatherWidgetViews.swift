@@ -160,7 +160,7 @@ private enum WidgetScene {
         case .snow:
             return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.70, 0.79, 0.87))
         case .haze:
-            return stops((0.60, 0.61, 0.62), (0.70, 0.71, 0.72), (0.80, 0.81, 0.82))
+            return stops((0.66, 0.65, 0.62), (0.62, 0.61, 0.59), (0.57, 0.56, 0.54))
         case .dawn:
             return stops((0.16, 0.24, 0.48), (0.52, 0.42, 0.58), (0.96, 0.60, 0.36))
         case .dusk:
@@ -278,9 +278,9 @@ struct WidgetWeatherBackground: View {
         case .haze:
             let tint = Color(red: 0.93, green: 0.93, blue: 0.92)
             blobs = [
-                Blob(x: 0.30, y: 0.10, width: 1.30, opacity: 0.20, tint: tint),
-                Blob(x: 0.85, y: 0.32, width: 1.20, opacity: 0.17, tint: tint),
-                Blob(x: 0.40, y: 0.58, width: 1.35, opacity: 0.15, tint: tint)
+                Blob(x: 0.30, y: 0.10, width: 1.30, opacity: 0.08, tint: tint),
+                Blob(x: 0.85, y: 0.32, width: 1.20, opacity: 0.06, tint: tint),
+                Blob(x: 0.40, y: 0.58, width: 1.35, opacity: 0.05, tint: tint)
             ]
         case .dawn, .dusk:
             let tint = Color(red: 1.0, green: 0.78, blue: 0.66)
@@ -602,11 +602,9 @@ private struct ConditionBlock: View {
                 Image(systemName: "sun.haze.fill")
                     .font(.system(size: iconSize))
                     .symbolRenderingMode(.palette)
-                    // 第一层雾线深橙、第二层太阳饱和琥珀+轻阴影，
-                    // 淡灰雾霾底上不融色（背景保持淡，不动）
-                    .foregroundStyle(Color(red: 0.85, green: 0.45, blue: 0.05),
-                                     Color(red: 1.0, green: 0.62, blue: 0.0))
-                    .shadow(color: Color.black.opacity(0.28), radius: 1, y: 0.5)
+                    // 照苹果：第一层雾线白色、第二层太阳金黄，中灰底对比清楚
+                    .foregroundStyle(Color.white,
+                                     Color(red: 1.0, green: 0.75, blue: 0.05))
             } else {
                 WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: iconSize)
             }
