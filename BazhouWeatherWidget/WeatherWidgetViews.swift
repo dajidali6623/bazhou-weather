@@ -34,7 +34,10 @@ struct WeatherWidgetView: View {
                 }
             }
             .containerBackground(for: .widget) {
-                if family == .systemMedium, colorScheme == .dark, !entry.daily.isEmpty {
+                // 真报霾（代码 49）时夜间版也用雾霾中灰底（照苹果），
+                // 不被夜间版深蓝底盖掉（da 2026-12-29：小组件没有雾霾颜色）。
+                if family == .systemMedium, colorScheme == .dark, !entry.daily.isEmpty,
+                   (entry.sceneCode ?? entry.weatherCode) != 49 {
                     // 夜间版深色底（照苹果天气小组件夜间样式，da 2026-12-28 截图）。
                     LinearGradient(
                         colors: [Color(red: 0.12, green: 0.15, blue: 0.23),
@@ -182,7 +185,9 @@ private enum WidgetScene {
             case .fog:
                 return stops((0.16, 0.17, 0.19), (0.25, 0.26, 0.27), (0.36, 0.36, 0.34))
             case .haze:
-                return stops((0.24, 0.25, 0.27), (0.34, 0.35, 0.37), (0.44, 0.45, 0.47))
+                // 夜间雾霾照苹果小组件：中性中灰（不偏蓝、不压成深蓝夜底），
+                // 只比白天雾霾略深，白字/白雾线仍清楚。
+                return stops((0.42, 0.42, 0.41), (0.38, 0.38, 0.37), (0.34, 0.34, 0.33))
             case .dust:
                 return stops((0.26, 0.24, 0.21), (0.37, 0.34, 0.30), (0.47, 0.43, 0.38))
             case .rain:
@@ -274,7 +279,8 @@ struct WidgetWeatherBackground: View {
                     startPoint: .top, endPoint: .bottom)
 
                 // 系统深色：保留场景色相整体压暗（夜景本身已深，只轻压）。
-                if isSystemDark {
+                // 雾霾中灰已按夜间定值，不再叠黑压暗，否则又变回深色无雾霾感。
+                if isSystemDark, scene != .haze {
                     Color.black.opacity(scene == .night ? 0.15 : 0.34)
                 }
             }
