@@ -210,36 +210,98 @@ enum CaiyunSkycon {
     }
 }
 
-/// 心知天气现象代码 → WMO 天气代码，复用现有图标/背景/文案体系。
-/// 代码表：0晴 1多云 2阴 3阵雨 4雷阵雨 5雷阵雨伴冰雹 6雨夹雪
-/// 7小雨 8中雨 9大雨 10暴雨 11大暴雨 12特大暴雨 13阵雪 14小雪
-/// 15中雪 16大雪 17暴雪 18雾 19冻雨 20沙尘暴 21小到中雨 22中到大雨
-/// 23大到暴雨 24暴雨到大暴雨 25大暴雨到特大暴雨 26小到中雪
-/// 27中到大雪 28大到暴雪 29浮尘 30扬沙 31强沙尘暴 32霾 99未知。
-enum SeniverseCode {
-    static func weatherCode(_ value: String?) -> Int? {
-        guard let value, let code = Int(value) else { return nil }
-        switch code {
-        case 0: return 0
-        case 1: return 2
-        case 2: return 3
-        case 3: return 80
-        case 4: return 95
-        case 5: return 96
-        case 6: return 66
-        case 7, 21: return 61
-        case 8, 22: return 63
-        case 9, 23: return 65
-        case 10, 11, 12, 24, 25: return 82
-        case 13: return 85
-        case 14, 26: return 71
-        case 15, 27: return 73
-        case 16, 17, 28: return 75
-        case 18: return 45
-        case 19: return 66
-        case 20, 29, 30, 31, 32: return 49
+/// 腾讯位置天气描述文字 → WMO 天气代码，复用现有图标/背景/文案体系。
+/// 描述表见腾讯位置服务天气文档（晴/多云/阴/阵雨/雷阵雨/小雨…/雾/霾等）。
+enum TencentWeather {
+    static func weatherCode(_ text: String?) -> Int? {
+        guard let text else { return nil }
+        switch text {
+        case "晴", "晴天": return 0
+        case "多云": return 2
+        case "阴": return 3
+        case "阵雨": return 80
+        case "雷阵雨": return 95
+        case "雷阵雨伴有冰雹": return 96
+        case "雨夹雪", "冻雨": return 66
+        case "小雨", "小到中雨": return 61
+        case "中雨", "中到大雨": return 63
+        case "大雨", "大到暴雨": return 65
+        case "暴雨", "大暴雨", "特大暴雨",
+             "暴雨到大暴雨", "大暴雨到特大暴雨": return 82
+        case "阵雪": return 85
+        case "小雪", "小到中雪": return 71
+        case "中雪", "中到大雪": return 73
+        case "大雪", "暴雪", "大到暴雪": return 75
+        case "雾", "浓雾", "强浓雾", "大雾", "特强浓雾": return 45
+        case "霾", "中度霾", "重度霾", "严重霾",
+             "浮尘", "扬沙", "沙尘暴", "强沙尘暴": return 49
+        case "雨": return 61
+        case "雪": return 73
         default: return nil
         }
+    }
+
+    /// 风向描述（如「东北风」）→ 角度；无持续风向/旋转风为 nil。
+    static func windDirectionDegrees(_ text: String?) -> Double? {
+        switch text {
+        case "北风": return 0
+        case "东北风": return 45
+        case "东风": return 90
+        case "东南风": return 135
+        case "南风": return 180
+        case "西南风": return 225
+        case "西风": return 270
+        case "西北风": return 315
+        default: return nil
+        }
+    }
+
+    /// 风力描述（如「4-5级」「4级」「微风」）→ 近似风速 km/h（蒲福等级中值）。
+    static func windSpeedKmh(_ text: String?) -> Double? {
+        guard let text else { return nil }
+        if text.contains("微风") || text.contains("无风") { return 2 }
+        let levels = text.split(whereSeparator: { !$0.isNumber })
+            .compactMap { Double($0) }
+        guard let first = levels.first else { return nil }
+        let level = levels.count > 1 ? (first + levels[1]) / 2 : first
+        // 蒲福等级 → km/h 中值（0~12 级）
+        let mids: [Double] = [0, 3, 8, 15, 24, 33, 44, 55, 68, 81, 95, 110, 125]
+        let index = min(max(Int(level.rounded()), 0), mids.count - 1)
+        return mids[index]
+    }
+}
+
+/// PM 浓度 → US AQI（EPA 断点）。界面标的是 US AQI，
+/// 国内源给的国标 AQI 数值不能直接套，按 PM2.5/PM10 浓度换算。
+enum USAQI {
+    static func fromPM(pm25: Double?, pm10: Double?) -> Double? {
+        [pm25.flatMap(fromPM25), pm10.flatMap(fromPM10)]
+            .compactMap { $0 }.max()
+    }
+
+    private static func fromPM25(_ c: Double) -> Double? {
+        interpolate(c, [(0, 12.0, 0, 50), (12.1, 35.4, 51, 100),
+                        (35.5, 55.4, 101, 150), (55.5, 150.4, 151, 200),
+                        (150.5, 250.4, 201, 300), (250.5, 350.4, 301, 400),
+                        (350.5, 500.4, 401, 500)])
+    }
+
+    private static func fromPM10(_ c: Double) -> Double? {
+        interpolate(c, [(0, 54, 0, 50), (55, 154, 51, 100),
+                        (155, 254, 101, 150), (255, 354, 151, 200),
+                        (355, 424, 201, 300), (425, 504, 301, 400),
+                        (505, 604, 401, 500)])
+    }
+
+    private static func interpolate(
+        _ c: Double,
+        _ breakpoints: [(Double, Double, Double, Double)]) -> Double? {
+        guard c >= 0 else { return nil }
+        for (low, high, aqiLow, aqiHigh) in breakpoints where c <= high {
+            guard high > low else { return aqiHigh }
+            return aqiLow + (aqiHigh - aqiLow) * (c - low) / (high - low)
+        }
+        return 500
     }
 }
 

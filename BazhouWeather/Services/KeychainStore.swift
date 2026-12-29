@@ -9,7 +9,7 @@ enum KeychainStore {
     enum Account: String {
         case qweather = "qweather-api-key"
         case caiyun = "caiyun-api-key"
-        case seniverse = "seniverse-api-key"
+        case tencent = "tencent-api-key"
     }
 
     static func read(_ account: Account) -> String? {
@@ -35,8 +35,8 @@ enum KeychainStore {
         if account == .caiyun {
             SharedPlaceStore.saveCaiyunToken(trimmed.isEmpty ? nil : trimmed)
         }
-        if account == .seniverse {
-            SharedPlaceStore.saveSeniverseKey(trimmed.isEmpty ? nil : trimmed)
+        if account == .tencent {
+            SharedPlaceStore.saveTencentKey(trimmed.isEmpty ? nil : trimmed)
         }
         guard !trimmed.isEmpty else { return }
         let query: [String: Any] = [

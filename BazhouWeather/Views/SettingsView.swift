@@ -6,8 +6,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var caiyunKey = ""
-    @State private var seniverseKey = ""
-    /// 数据源切换：彩云 / 心知，选中后同步共享区，小组件跟随。
+    @State private var tencentKey = ""
+    /// 数据源切换：彩云 / 腾讯，选中后同步共享区，小组件跟随。
     @AppStorage(SettingsKeys.dataSource)
     private var dataSourceRaw = WeatherDataSource.caiyun.rawValue
     /// 外观模式：默认跟随 iOS 系统深色（夜晚模式），可手动始终浅/深。
@@ -76,11 +76,11 @@ struct SettingsView: View {
                             .foregroundStyle(Color(white: 0.38))
                     }
                 } else {
-                    Section("心知天气") {
-                        SecureField("心知 Key（私钥，自己申请的）", text: $seniverseKey)
+                    Section("腾讯位置") {
+                        SecureField("腾讯 Key（WebServiceAPI，自己申请的）", text: $tencentKey)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        Text("填心知控制台里 API 产品的私钥（key）。Key 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。如果小组件还是没数据（自签时 App Group 可能没带上），长按桌面小组件 →「编辑小组件」，把同一个 Key 粘贴到「心知 Key」里即可。免费用户只有实况和未来 3 天预报，逐小时、空气质量和更长逐日需要付费产品；不足 10 天的逐日会自动补齐。注册申请在心知天气官网（seniverse.com）。")
+                        Text("填腾讯位置服务控制台里「巴中天气」应用的 Key，创建时只勾 WebServiceAPI、域名白名单留空。Key 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。如果小组件还是没数据（自签时 App Group 可能没带上），长按桌面小组件 →「编辑小组件」，把同一个 Key 粘贴到「腾讯 Key」里即可。腾讯预报 7 天、逐小时 24 小时，带空气质量；不足 10 天的逐日会自动补齐。注册申请在腾讯位置服务（lbs.qq.com）。")
                             .font(.footnote)
                             .foregroundStyle(Color(white: 0.38))
                     }
@@ -121,7 +121,7 @@ struct SettingsView: View {
             }
             .onAppear {
                 caiyunKey = KeychainStore.read(.caiyun) ?? ""
-                seniverseKey = KeychainStore.read(.seniverse) ?? ""
+                tencentKey = KeychainStore.read(.tencent) ?? ""
             }
         }
         .environment(\.colorScheme, .light)
@@ -130,7 +130,7 @@ struct SettingsView: View {
 
     private func save() {
         KeychainStore.save(caiyunKey, for: .caiyun)
-        KeychainStore.save(seniverseKey, for: .seniverse)
+        KeychainStore.save(tencentKey, for: .tencent)
         if let source = WeatherDataSource(rawValue: dataSourceRaw) {
             SharedPlaceStore.saveDataSource(source)
         }
