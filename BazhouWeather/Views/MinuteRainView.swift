@@ -150,8 +150,9 @@ struct MinuteRainView: View {
                             let wet = isWet(hour, index: index, outlook: outlook)
                             // 微量也画矮柱（最低 16pt、宽 8pt），不再是圆点；
                             // 干小时不画填充，避免底部一条虚线。
-                            let barHeight = wet
-                                ? max(16, CGFloat(hour.amount / ceiling) * barMaxHeight)
+                            // 量为 0 不画假柱（概率高≠下了）；微量最低 6pt。
+                            let barHeight = hour.amount > 0
+                                ? max(6, CGFloat(hour.amount / ceiling) * barMaxHeight)
                                 : 0
                             ZStack(alignment: .bottom) {
                                 // 淡色轨道衬底，柱子更醒目、列宽更清楚。
@@ -176,8 +177,8 @@ struct MinuteRainView: View {
                                                 .foregroundStyle(AppTheme.secondaryInk)
                                                 .lineLimit(1)
                                                 .fixedSize()
-                                                .offset(x: index == 0 ? 14
-                                                        : (index == hours.count - 1 ? -14 : 0),
+                                                .offset(x: index <= 1 ? 14
+                                                        : (index >= hours.count - 2 ? -14 : 0),
                                                         y: -(barHeight + 3))
                                         }
                                 }

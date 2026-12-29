@@ -23,7 +23,9 @@ struct HourlyChartView: View {
                     HStack(alignment: .top, spacing: 0) {
                         ForEach(Array(points.enumerated()), id: \.element.id) { index, point in
                             hourColumn(point, index: index,
-                                       amount: precipitation[safe: index]?.amount,
+                                       amount: precipitation.first {
+                                           $0.date == point.date
+                                       }?.amount,
                                        probability: point.precipitationProbability)
                         }
                     }
@@ -70,6 +72,7 @@ struct HourlyChartView: View {
            !keypoint.isEmpty {
             return keypoint
         }
+        let points = Array(points.prefix(25))
         guard let first = points.first else { return "" }
         let current = WeatherCodeInfo.text(first.weatherCode)
         for index in points.indices.dropFirst() {

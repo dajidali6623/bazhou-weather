@@ -134,10 +134,10 @@ final class WeatherViewModel: ObservableObject {
         return Task.isCancelled
     }
 
-    func refresh() async {
+    func refresh(force: Bool = false) async {
         let targetPlace = place
-        // 同一地点重复触发（连点、下拉+按钮并发）直接忽略，避免互相取消。
-        if inFlightPlaceKey == targetPlace.favoriteKey { return }
+        // 同一地点重复触发直接忽略；force 用于改数据源/Key 后必须重拉。
+        if !force, inFlightPlaceKey == targetPlace.favoriteKey { return }
         refreshGeneration += 1
         let generation = refreshGeneration
         inFlightPlaceKey = targetPlace.favoriteKey
@@ -159,6 +159,10 @@ final class WeatherViewModel: ObservableObject {
             // 当前城市摘要顺手更新，城市列表里这张卡不用再等批量刷新。
             citySummaries[bundle.place.favoriteKey] = CitySummary(bundle: bundle)
             persistSummaries()
+            // 小组件与主 App 同一份数据：写共享快照并立刻刷新小组件。
+            SharedPlaceStore.save(bundle.place)
+            SharedPlaceStore.saveDataSource(ForecastService.selectedSource)
+            WidgetCenter.shared.reloadAllTimelines()
         } catch {
             guard generation == refreshGeneration else { return }
             if Self.isCancellation(error) { return }
@@ -181,6 +185,84 @@ final class WeatherViewModel: ObservableObject {
         UserDefaults.standard.set(data, forKey: Self.snapshotKey)
         UserDefaults(suiteName: SharedPlaceStore.appGroupID)?
             .set(data, forKey: Self.snapshotKey)
+        SharedPlaceStore.saveSnapshot(sharedSnapshot(bundle))
+    }
+
+    /// 给小组件的完整快照：与首页同一 bundle 组装，温度/状况/高低温/
+    /// 逐小时/逐日全部同源同值，小组件不再自己另查一遍对不上。
+    private func sharedSnapshot(_ bundle: WeatherBundle) -> SharedWeatherSnapshot {
+        let points = hourlyPoints(for: bundle)
+        var hours: [(date: Date, hour: SharedWeatherSnapshot.Hour)] = []
+        for point in points.dropFirst().prefix(5) {
+            hours.append((point.date, .init(
+                label: APIDate.hourLabel(point.date, timeZone: bundle.timeZone),
+                temperature: point.temperature,
+                weatherCode: point.weatherCode, isDay: point.isDay,
+                precipitationProbability: point.precipitationProbability)))
+        }
+        // 日落/日出格：未来 6 小时内插入，与小组件原版式一致。
+        let daily = bundle.main.daily
+        let sunCandidates: [(index: Int, isSunset: Bool)] = [(0, true), (1, false)]
+        for candidate in sunCandidates {
+            let raw = candidate.isSunset
+                ? (daily?.sunset?[safe: candidate.index] ?? nil)
+                : (daily?.sunrise?[safe: candidate.index] ?? nil)
+            guard let raw,
+                  let sunDate = APIDate.parse(raw, timeZone: bundle.timeZone),
+                  sunDate > Date(),
+                  sunDate.timeIntervalSinceNow <= 6 * 3600 else { continue }
+            let nearest = points.min {
+                abs($0.date.timeIntervalSince(sunDate))
+                    < abs($1.date.timeIntervalSince(sunDate))
+            }
+            hours.append((sunDate, .init(
+                label: APIDate.timeLabel(sunDate, timeZone: bundle.timeZone),
+                temperature: nearest?.temperature, weatherCode: nil,
+                isDay: candidate.isSunset,
+                precipitationProbability: nil,
+                isSunset: candidate.isSunset,
+                isSunrise: !candidate.isSunset)))
+            break
+        }
+        let days: [SharedWeatherSnapshot.Day] = (0..<min(daily?.time.count ?? 0, 7))
+            .compactMap { index in
+                guard let raw = daily?.time[safe: index],
+                      let date = APIDate.parse(raw, timeZone: bundle.timeZone)
+                else { return nil }
+                return .init(
+                    label: APIDate.weekdayLabel(date, timeZone: bundle.timeZone,
+                                                 isToday: index == 0),
+                    weekday: APIDate.weekdayLabel(date, timeZone: bundle.timeZone,
+                                                   isToday: false),
+                    isToday: index == 0,
+                    weatherCode: daily?.weatherCode?[safe: index] ?? nil,
+                    low: daily?.temperatureMin?[safe: index] ?? nil,
+                    high: daily?.temperatureMax?[safe: index] ?? nil,
+                    precipitationProbability:
+                        daily?.precipitationProbabilityMax?[safe: index] ?? nil)
+            }
+        func sunTime(_ raw: String?) -> String? {
+            guard let raw, let date = APIDate.parse(raw, timeZone: bundle.timeZone)
+            else { return nil }
+            return APIDate.timeLabel(date, timeZone: bundle.timeZone)
+        }
+        return SharedWeatherSnapshot(
+            place: bundle.place,
+            sourceRaw: ForecastService.selectedSource.rawValue,
+            fetchedAt: bundle.fetchedAt,
+            temperature: bundle.main.current?.temperature,
+            weatherCode: bundle.main.current?.weatherCode,
+            isDay: (bundle.main.current?.isDay ?? 1) == 1,
+            high: daily?.temperatureMax?[safe: 0] ?? nil,
+            low: daily?.temperatureMin?[safe: 0] ?? nil,
+            precipitationProbability:
+                daily?.precipitationProbabilityMax?[safe: 0] ?? nil,
+            hourly: hours.sorted { $0.date < $1.date }.prefix(6).map(\.hour),
+            daily: days,
+            usAQI: bundle.airQuality?.usAQI,
+            windSpeed: bundle.main.current?.windSpeed,
+            sunrise: sunTime(daily?.sunrise?[safe: 0] ?? nil),
+            sunset: sunTime(daily?.sunset?[safe: 0] ?? nil))
     }
 
     func select(_ newPlace: Place) async {
@@ -358,7 +440,7 @@ final class WeatherViewModel: ObservableObject {
         guard let hourly = bundle.main.hourly,
               let currentTime = bundle.main.current?.time else { return [] }
         let startIndex = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
-        return (0..<24).compactMap { offset -> HourlyPoint? in
+        return (0..<72).compactMap { offset -> HourlyPoint? in
             let index = startIndex + offset
             guard let timeKey = hourly.time[safe: index],
                   let date = APIDate.parse(timeKey, timeZone: bundle.timeZone),
@@ -383,7 +465,7 @@ final class WeatherViewModel: ObservableObject {
         guard let hourly = bundle.main.hourly,
               let currentTime = bundle.main.current?.time else { return [] }
         let startIndex = hourly.time.firstIndex { $0 >= String(currentTime.prefix(13)) } ?? 0
-        return (0..<24).compactMap { offset -> (date: Date, probability: Double, amount: Double)? in
+        return (0..<72).compactMap { offset -> (date: Date, probability: Double, amount: Double)? in
             let index = startIndex + offset
             guard let timeKey = hourly.time[safe: index],
                   let date = APIDate.parse(timeKey, timeZone: bundle.timeZone)

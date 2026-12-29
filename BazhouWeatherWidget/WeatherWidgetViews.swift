@@ -18,8 +18,11 @@ struct WeatherWidgetView: View {
     var body: some View {
         content
             .overlay(alignment: .bottom) {
-                if entry.needsToken {
-                    Text("长按小组件 → 编辑小组件 → 填当前数据源 Key")
+                if entry.needsToken || entry.isFailed {
+                    Text(entry.needsToken
+                         ? (family == .systemSmall ? "长按编辑填 Key"
+                            : "长按小组件 → 编辑小组件 → 选数据源并填 Key")
+                         : "暂无数据 · 点开 App 刷新")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
@@ -36,13 +39,21 @@ struct WeatherWidgetView: View {
                                  Color(red: 0.19, green: 0.23, blue: 0.32)],
                         startPoint: .top, endPoint: .bottom)
                 } else {
-                    WidgetWeatherBackground(entry: entry, isSystemDark: colorScheme == .dark)
+                    WidgetWeatherBackground(entry: adjustedEntry, isSystemDark: colorScheme == .dark)
                 }
             }
     }
 
+    private var adjustedEntry: WeatherWidgetEntry {
+        var copy = entry
+        if colorScheme == .dark { copy.isDay = false }
+        return copy
+    }
+
     @ViewBuilder
     private var content: some View {
+        // 系统深色统一夜晚：小/大号当前图标与场景也切夜，不再白天太阳。
+        let entry = adjustedEntry
         switch family {
         case .systemMedium:
             MediumWidgetView(entry: entry)
@@ -146,19 +157,19 @@ private enum WidgetScene {
         }
         switch self {
         case .clear:
-            return stops((0.13, 0.38, 0.72), (0.27, 0.55, 0.85), (0.50, 0.72, 0.92))
+            return stops((0.13, 0.38, 0.72), (0.27, 0.55, 0.85), (0.36, 0.58, 0.82))
         case .cloudy:
-            return stops((0.20, 0.42, 0.66), (0.40, 0.60, 0.79), (0.62, 0.75, 0.86))
+            return stops((0.20, 0.42, 0.66), (0.40, 0.60, 0.79), (0.45, 0.60, 0.74))
         case .overcast:
-            return stops((0.33, 0.42, 0.52), (0.50, 0.59, 0.68), (0.66, 0.73, 0.80))
+            return stops((0.33, 0.42, 0.52), (0.50, 0.59, 0.68), (0.48, 0.56, 0.65))
         case .fog:
-            return stops((0.44, 0.46, 0.44), (0.58, 0.60, 0.56), (0.71, 0.72, 0.68))
+            return stops((0.44, 0.46, 0.44), (0.58, 0.60, 0.56), (0.52, 0.53, 0.50))
         case .rain:
             return stops((0.18, 0.27, 0.39), (0.32, 0.42, 0.55), (0.46, 0.57, 0.69))
         case .thunder:
             return stops((0.12, 0.17, 0.28), (0.22, 0.30, 0.43), (0.34, 0.44, 0.57))
         case .snow:
-            return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.70, 0.79, 0.87))
+            return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.52, 0.63, 0.74))
         case .haze:
             return stops((0.66, 0.65, 0.62), (0.62, 0.61, 0.59), (0.57, 0.56, 0.54))
         case .dawn:
@@ -193,6 +204,8 @@ struct WidgetWeatherBackground: View {
                     lensFlare(size: size)
                 case .cloudy:
                     sunGlow(size: size, strength: 0.45)
+                case .haze:
+                    if entry.isDay { sunGlow(size: size, strength: 0.55) }
                 case .dawn, .dusk:
                     horizonGlow(size: size)
                 case .night:
@@ -503,8 +516,10 @@ private struct CurrentWeatherBlock: View {
                     .font(.system(size: 17, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                Image(systemName: "location.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                if entry.isCurrentLocation {
+                    Image(systemName: "location.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                }
             }
             Text(Format.temp(entry.temperature))
                 .font(.system(size: tempSize, weight: .light).monospacedDigit())
@@ -672,6 +687,13 @@ struct MediumWidgetView: View {
         }
     }
 
+    private var dailyRange: ClosedRange<Double> {
+        let lows = entry.daily.prefix(5).compactMap(\.low)
+        let highs = entry.daily.prefix(5).compactMap(\.high)
+        let low = lows.min() ?? 0
+        return low...max(highs.max() ?? low + 1, low + 1)
+    }
+
     private var dayBody: some View {
         // 中号高度有限（约 155pt，扣系统边距后可用约 135pt）：
         // 上排约 64pt + 间距 4 + 逐时约 66pt，完整落在安全区内，
@@ -684,8 +706,10 @@ struct MediumWidgetView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                        Image(systemName: "location.fill")
-                            .font(.system(size: 10, weight: .semibold))
+                        if entry.isCurrentLocation {
+                            Image(systemName: "location.fill")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
                     }
                     .frame(height: 17)
                     Text(Format.temp(entry.temperature))
@@ -706,6 +730,14 @@ struct MediumWidgetView: View {
             .foregroundStyle(.white)
             if !entry.hourly.isEmpty {
                 HourlyRow(entry: entry, compact: true)
+            } else if !entry.daily.isEmpty {
+                // 高德无逐小时：下半截用 5 天行，不留空白。
+                VStack(spacing: 0) {
+                    ForEach(Array(entry.daily.prefix(3).enumerated()), id: \.offset) { _, day in
+                        NightDailyRow(day: day, range: dailyRange)
+                            .frame(maxHeight: .infinity)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -727,8 +759,10 @@ struct NightMediumWidgetView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    Image(systemName: "location.fill")
-                        .font(.system(size: 11, weight: .semibold))
+                    if entry.isCurrentLocation {
+                        Image(systemName: "location.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
                 }
                 Text(Format.temp(entry.temperature))
                     .font(.system(size: 50, weight: .light).monospacedDigit())
@@ -740,13 +774,13 @@ struct NightMediumWidgetView: View {
                         .font(.system(size: 15, weight: .medium))
                         .padding(.bottom, 3)
                     Text(hint)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 13, weight: .medium))
                         .lineSpacing(2)
-                        .lineLimit(2)
+                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(width: 118, alignment: .leading)
+            .frame(width: 126, alignment: .leading)
 
             VStack(spacing: 0) {
                 ForEach(Array(entry.daily.prefix(5).enumerated()), id: \.offset) { _, day in
@@ -779,7 +813,7 @@ private struct NightDailyRow: View {
                 .font(.system(size: 14, weight: .medium))
                 .lineLimit(1)
                 .frame(width: 32, alignment: .leading)
-            WeatherIcon(code: day.weatherCode, isDay: !day.isToday, size: 16)
+            WeatherIcon(code: day.weatherCode, isDay: true, size: 16)
                 .frame(width: 26, height: 18)
             Text(number(day.low))
                 .font(.system(size: 14).monospacedDigit())
@@ -814,7 +848,7 @@ private struct NightDailyRow: View {
                         colors: [Color(red: 0.35, green: 0.75, blue: 0.85),
                                  Color(red: 0.45, green: 0.85, blue: 0.80)],
                         startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(end - start, 6), height: 4)
+                    .frame(width: min(max(end - start, 6), max(width - start, 0)), height: 4)
                     .offset(x: start)
             }
             .frame(height: geometry.size.height, alignment: .center)
@@ -836,18 +870,20 @@ struct LargeWidgetView: View {
     var entry: WeatherWidgetEntry
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 3) {
                         Text(entry.placeName)
                             .font(.system(size: 17, weight: .semibold))
                             .lineLimit(1)
-                        Image(systemName: "location.fill")
-                            .font(.system(size: 12, weight: .semibold))
+                        if entry.isCurrentLocation {
+                            Image(systemName: "location.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
                     }
                     Text(Format.temp(entry.temperature))
-                        .font(.system(size: 54, weight: .light).monospacedDigit())
+                        .font(.system(size: 44, weight: .light).monospacedDigit())
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -856,7 +892,7 @@ struct LargeWidgetView: View {
             .foregroundStyle(.white)
 
             if !entry.hourly.isEmpty {
-                HourlyRow(entry: entry)
+                HourlyRow(entry: entry, compact: true)
             }
 
             if !entry.daily.isEmpty {
@@ -925,7 +961,7 @@ private struct DailyRow: View {
                 .frame(width: 34, alignment: .leading)
         }
         .foregroundStyle(.white)
-        .frame(height: 36)
+        .frame(height: 30)
     }
 
     private var precipText: String {
@@ -951,7 +987,7 @@ private struct DailyRow: View {
                                  Color(red: 0.98, green: 0.75, blue: 0.30),
                                  Color(red: 0.98, green: 0.52, blue: 0.25)],
                         startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(end - start, 6), height: 4)
+                    .frame(width: min(max(end - start, 6), max(width - start, 0)), height: 4)
                     .offset(x: start)
                 if day.isToday, let current {
                     Circle()
@@ -1013,11 +1049,8 @@ struct RectangularWidgetView: View {
     }
 
     private var rectangularDetail: String {
-        var parts = [WeatherCodeInfo.text(entry.weatherCode),
-                     "最高 \(Format.temp(entry.high)) 最低 \(Format.temp(entry.low))"]
-        if let probability = entry.precipitationProbability {
-            parts.append("\(entry.precipitationKindText) \(Format.percent(probability))")
-        }
+        let parts = [WeatherCodeInfo.text(entry.weatherCode),
+                     "\(Format.temp(entry.high))/\(Format.temp(entry.low))"]
         return parts.joined(separator: " · ")
     }
 }

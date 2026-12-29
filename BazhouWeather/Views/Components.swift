@@ -282,6 +282,7 @@ struct Card<Content: View>: View {
                         Text(trailing)
                             .font(.system(size: 13))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                 }
                 .foregroundStyle(AppTheme.secondaryInk)
@@ -326,12 +327,12 @@ struct DetailCell: View {
             Text(subValue ?? " ")
                 .font(.caption)
                 .foregroundStyle(AppTheme.secondaryInk)
-                .lineLimit(1)
+                .lineLimit(2)
                 .minimumScaleFactor(0.85)
                 .opacity(subValue == nil ? 0 : 1)
         }
         // minHeight 定死内容区高度：副行占位 + 最小高度双保险，八个格子严格等高。
-        .frame(maxWidth: .infinity, minHeight: 104, maxHeight: .infinity,
+        .frame(maxWidth: .infinity, minHeight: 88, maxHeight: .infinity,
                alignment: .topLeading)
         .padding(14)
         .glassCard(cornerRadius: 20, castsShadow: false, tint: tint, strongTint: true)

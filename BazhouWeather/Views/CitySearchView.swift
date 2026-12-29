@@ -147,6 +147,12 @@ struct CityListView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 8)
+        .background {
+            LinearGradient(colors: [Color.black.opacity(0.28),
+                                    Color.black.opacity(0)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .top)
+        }
     }
 
     /// 城市卡片：左城市名/天气/更新时间，右图标 + 大温度。

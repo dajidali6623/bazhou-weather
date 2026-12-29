@@ -11,6 +11,7 @@ enum WeatherCodeInfo {
         case 3: return "阴"
         case 45, 48: return "雾"
         case 49: return "雾霾"
+        case 50: return "浮尘"
         case 51, 53, 55: return "毛毛雨"
         case 56, 57: return "冻毛毛雨"
         case 61: return "小雨"
@@ -39,6 +40,7 @@ enum WeatherCodeInfo {
         case 3: return "cloud.fill"
         case 45, 48: return "cloud.fog.fill"
         case 49: return isDay ? "sun.haze.fill" : "moon.haze.fill"
+        case 50: return "sun.dust.fill"
         case 51, 53, 55, 56, 57: return "cloud.drizzle.fill"
         case 61, 63, 66, 67, 80, 81: return "cloud.rain.fill"
         case 65, 82: return "cloud.heavyrain.fill"
@@ -75,28 +77,9 @@ enum WeatherSceneResolver {
                               upcomingProbabilities: [Double?] = [],
                               upcomingTemperatures: [Double?] = [],
                               usAQI: Double? = nil) -> Int? {
-        // 当前已在降水/雾中，直接用当前场景。
-        if isPrecipitation(currentCode) || currentCode == 45 || currentCode == 48
-            || currentCode == 49 {
-            return currentCode
-        }
-        // 未来 6 小时明显降水：降水代码且概率 ≥50%（无概率数据时以代码为准），
-        // 或概率 ≥70%（代码还没转降水也提前切，类型按温度区分雨/雪）。
-        for index in 0..<min(6, max(upcomingCodes.count, upcomingProbabilities.count)) {
-            let code = upcomingCodes[safe: index] ?? nil
-            let probability = upcomingProbabilities[safe: index] ?? nil
-            if isPrecipitation(code), (probability ?? 100) >= 50 {
-                return code
-            }
-            if let probability, probability >= 70 {
-                if isPrecipitation(code) { return code }
-                let temperature = upcomingTemperatures[safe: index] ?? nil
-                return (temperature ?? 10) <= 1 ? 73 : 63
-            }
-        }
-        // 雾霾只认彩云 skycon HAZE（代码 49，上面已处理）；
-        // AQI 高不切雾霾背景，背景跟实际天气走。
-        _ = usAQI
+        // 背景跟随实际天气（da 定版）：只看当前状况，
+        // 未来降水/AQI 高都不提前切场景，头部词与背景永远一致。
+        _ = (upcomingCodes, upcomingProbabilities, upcomingTemperatures, usAQI)
         return currentCode
     }
 }
@@ -135,6 +118,7 @@ struct WeatherIcon: View {
         switch code {
         // sun.haze/moon.haze 第一层是雾线：照苹果白色，中灰底上对比清楚
         case 49: return .white
+        case 50: return sun
         case 0, 1: return isDay ? sun : Color(red: 0.98, green: 0.85, blue: 0.45)
         case 45, 48: return onLightBackground ? Color(red: 0.45, green: 0.50, blue: 0.55) : Color(red: 0.80, green: 0.83, blue: 0.86)
         default: return cloud
@@ -148,6 +132,7 @@ struct WeatherIcon: View {
                                  : Color(red: 0.85, green: 0.80, blue: 0.55)
         // 第二层是太阳/月亮：照苹果金黄
         case 49: return Color(red: 1.0, green: 0.75, blue: 0.05)
+        case 50: return Color(red: 0.85, green: 0.70, blue: 0.45)
         case 2: return isDay ? sun : Color(red: 0.98, green: 0.85, blue: 0.45)
         case 45, 48: return onLightBackground ? Color(red: 0.38, green: 0.43, blue: 0.48) : Color(red: 0.78, green: 0.81, blue: 0.84)
         case 71, 73, 75, 77, 85, 86: return onLightBackground ? Color(red: 0.15, green: 0.55, blue: 0.90) : Color(red: 0.55, green: 0.82, blue: 0.98)
@@ -196,7 +181,7 @@ enum CaiyunSkycon {
         case "STORM_RAIN": return 82
         case "FOG": return 45
         case "LIGHT_HAZE", "MODERATE_HAZE", "HEAVY_HAZE", "HAZE",
-             "DUST", "SAND": return 49
+             "DUST", "SAND": return 50
         case "LIGHT_SNOW": return 71
         case "MODERATE_SNOW": return 73
         case "HEAVY_SNOW", "STORM_SNOW": return 75
@@ -234,7 +219,7 @@ enum TencentWeather {
         case "大雪", "暴雪", "大到暴雪": return 75
         case "雾", "浓雾", "强浓雾", "大雾", "特强浓雾": return 45
         case "霾", "中度霾", "重度霾", "严重霾",
-             "浮尘", "扬沙", "沙尘暴", "强沙尘暴": return 49
+             "浮尘", "扬沙", "沙尘暴", "强沙尘暴": return 50
         case "雨": return 61
         case "雪": return 73
         default: return nil

@@ -96,14 +96,29 @@ struct ContentView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .failed(let message):
-                    ContentUnavailableView {
-                        Label("获取天气失败", systemImage: "cloud.slash")
-                    } description: {
+                    VStack(spacing: 16) {
+                        Image(systemName: "cloud.slash")
+                            .font(.system(size: 44))
+                        Text("获取天气失败").font(.title3.weight(.semibold))
                         Text(message)
-                    } actions: {
-                        Button("重试") { Task { await viewModel.refresh() } }
+                            .font(.subheadline)
+                            .foregroundStyle(AppTheme.secondaryInk)
+                            .multilineTextAlignment(.center)
+                        HStack(spacing: 12) {
+                            Button("重试") {
+                                Task { await viewModel.refresh(force: true) }
+                            }
                             .buttonStyle(.borderedProminent)
+                            Button("城市") { showCitySearch = true }
+                                .buttonStyle(.bordered)
+                            Button("设置") { showSettings = true }
+                                .buttonStyle(.bordered)
+                        }
+                        .tint(.white)
                     }
+                    .foregroundStyle(AppTheme.ink)
+                    .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .loaded(let bundle):
                     loadedView(bundle)
                 }
@@ -128,7 +143,7 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showSettings, onDismiss: {
                 // 设置里改了 Key / Host 后自动刷新对比数据
-                Task { await viewModel.refresh() }
+                Task { await viewModel.refresh(force: true) }
             }) {
                 SettingsView(cardStore: cardStore)
                     // 设置页整页强制浅色底+黑字，不跟随外观
@@ -179,6 +194,20 @@ struct ContentView: View {
                 if !bundle.caiyunConfigured {
                     caiyunTokenBanner
                 }
+                if bundle.main.current == nil, bundle.main.daily == nil {
+                    VStack(spacing: 10) {
+                        Text(bundle.place.name)
+                            .font(.system(size: 32))
+                        Text("填好数据源 Key 后显示天气")
+                            .foregroundStyle(AppTheme.secondaryInk)
+                        Button("去设置填写") { showSettings = true }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.white)
+                            .foregroundStyle(.black)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 60)
+                } else {
                 currentCard(bundle)
                     .cardEntrance(0, appeared: appeared, enabled: !entranceFinished)
                 // 首页卡片按用户自定义配置（顺序 + 显示/隐藏）渲染；
@@ -212,6 +241,7 @@ struct ContentView: View {
                             .cardEntrance(index + 1, appeared: appeared,
                                           enabled: !entranceFinished)
                     }
+                }
                 }
                 footer(bundle)
             }
@@ -509,11 +539,17 @@ struct ContentView: View {
         let condition = bundle.conditionText
 
         return VStack(spacing: 1) {
-            Text(bundle.place.name)
-                .font(.system(size: 32, weight: .regular))
-                .foregroundStyle(AppTheme.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+            HStack(spacing: 4) {
+                Text(bundle.place.name)
+                    .font(.system(size: 32, weight: .regular))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if bundle.place.isCurrentLocation {
+                    Image(systemName: "location.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+            }
+            .foregroundStyle(AppTheme.ink)
             Text(Format.temp(current?.temperature))
                 .font(.system(size: 96, weight: .thin))
                 .monospacedDigit()
@@ -522,7 +558,7 @@ struct ContentView: View {
                 .animation(.spring(response: 0.6, dampingFraction: 0.85),
                            value: current?.temperature)
                 .padding(.vertical, -12)
-                .padding(.leading, 14)  // 抵消 ° 占位，大温度视觉居中
+                .offset(x: 10)  // 抵消 ° 占位，大温度视觉居中
             Text(condition)
                 .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(AppTheme.ink)
@@ -544,9 +580,15 @@ struct ContentView: View {
         .shadow(color: Color.black.opacity(0.22), radius: 6, y: 2)
     }
 
+    private func updatedText(_ bundle: WeatherBundle) -> String {
+        Calendar.current.isDateInToday(bundle.fetchedAt)
+            ? bundle.fetchedAt.formatted(date: .omitted, time: .shortened)
+            : bundle.fetchedAt.formatted(date: .abbreviated, time: .shortened)
+    }
+
     private func footer(_ bundle: WeatherBundle) -> some View {
         VStack(spacing: 4) {
-            Text("更新于 \(bundle.fetchedAt.formatted(date: .omitted, time: .shortened)) · 数据来源：\(bundle.dataSourceName)")
+            Text("更新于 \(updatedText(bundle)) · 数据来源：\(bundle.dataSourceName)")
             Text("预报仅供参考，重要出行请以当地气象部门发布为准。")
         }
         .font(.caption)

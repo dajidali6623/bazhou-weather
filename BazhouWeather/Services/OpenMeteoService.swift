@@ -298,7 +298,7 @@ struct ForecastService {
                 },
                 windSpeedMax: days.map { winds[$0]?.max?.speed },
                 windDirectionDominant: days.map { winds[$0]?.avg?.direction },
-                usAQI: days.map { aqis[$0]?.avg?.usa ?? aqis[$0]?.avg?.chn }
+                usAQI: days.map { aqis[$0]?.avg?.usa }
             )
         }
 
@@ -314,7 +314,7 @@ struct ForecastService {
             time: nil, pm10: aq.pm10, pm25: aq.pm25,
             carbonMonoxide: aq.co.map { $0 * 1000 },
             nitrogenDioxide: aq.no2, sulphurDioxide: aq.so2, ozone: aq.o3,
-            usAQI: aq.aqi?.usa ?? aq.aqi?.chn,
+            usAQI: aq.aqi?.usa,
             europeanAQI: nil)
     }
 

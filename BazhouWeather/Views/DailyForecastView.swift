@@ -14,7 +14,7 @@ struct DailyForecastView: View {
     }
 
     var body: some View {
-        Card(title: "10 日预报", systemImage: "calendar", tint: .indigo) {
+        Card(title: "\(min(bundle.main.daily?.time.count ?? 10, 10)) 日预报", systemImage: "calendar", tint: .indigo) {
             if let daily = bundle.main.daily {
                 let weekLow = (daily.temperatureMin ?? []).compactMap { $0 }.min() ?? 0
                 let weekHigh = (daily.temperatureMax ?? []).compactMap { $0 }.max() ?? 1
@@ -63,13 +63,13 @@ struct DailyForecastView: View {
                 .frame(width: 46, alignment: .leading)
             VStack(spacing: 0) {
                 WeatherIcon(code: code, size: 24)
-                if let precip, precip >= 20 {
-                    Text(Format.percent(precip))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color(red: 0.55, green: 0.82, blue: 1.0))
-                }
+                    .frame(height: 26)
+                Text((precip ?? 0) >= 20 ? Format.percent(precip) : " ")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color(red: 0.55, green: 0.82, blue: 1.0))
+                    .frame(height: 13)
             }
-            .frame(width: 34)
+            .frame(width: 34, height: 39)
             Text(Format.temp(low))
                 .foregroundStyle(AppTheme.secondaryInk)
                 .frame(width: 36, alignment: .trailing)
@@ -84,6 +84,16 @@ struct DailyForecastView: View {
         }
         .font(.subheadline)
         .monospacedDigit()
+    }
+
+    static func tempColor(_ temp: Double) -> Color {
+        switch temp {
+        case ..<0: return Color(red: 0.30, green: 0.55, blue: 0.95)
+        case ..<10: return Color(red: 0.35, green: 0.75, blue: 0.85)
+        case ..<20: return Color(red: 0.45, green: 0.85, blue: 0.55)
+        case ..<28: return Color(red: 0.98, green: 0.75, blue: 0.30)
+        default: return Color(red: 0.96, green: 0.45, blue: 0.25)
+        }
     }
 
     /// 温度区间条：本周最低~最高为标尺，区间用蓝→橙渐变；
@@ -101,17 +111,19 @@ struct DailyForecastView: View {
                     .frame(height: 6)
                 Capsule()
                     .fill(LinearGradient(
-                        colors: [Color(red: 0.35, green: 0.62, blue: 0.92),
-                                 Color(red: 0.98, green: 0.72, blue: 0.35),
-                                 Color(red: 0.96, green: 0.45, blue: 0.25)],
+                        colors: [Self.tempColor(low ?? weekLow),
+                                 Self.tempColor(high ?? weekHigh)],
                         startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(geometry.size.width * (end - start), 8), height: 6)
+                    .frame(width: min(max(geometry.size.width * (end - start), 8),
+                                      max(geometry.size.width
+                                          - geometry.size.width * start, 0)),
+                           height: 6)
                     .offset(x: geometry.size.width * start)
                 if let current {
                     let fraction = min(max((current - weekLow) / span, 0), 1)
                     Circle()
                         .fill(AppTheme.ink)
-                        .overlay(Circle().strokeBorder(Color.white, lineWidth: 2))
+                        .overlay(Circle().strokeBorder(Color.black.opacity(0.35), lineWidth: 1.5))
                         .frame(width: 11, height: 11)
                         .offset(x: geometry.size.width * fraction - 5.5)
                 }
@@ -184,12 +196,6 @@ struct WeatherDetailsView: View {
                        value: pressure.map { "\(Int($0.rounded()))" } ?? "—",
                        subValue: "百帕 hPa",
                        tint: .purple)
-            if let air = bundle.airQuality, let aqi = air.usAQI {
-                DetailCell(systemImage: "aqi.medium", label: "空气质量",
-                           value: "\(Int(aqi.rounded()))",
-                           subValue: "\(Format.aqiLevel(aqi)) · PM2.5 \(air.pm25.map { "\(Int($0.rounded()))" } ?? "—") µg/m³",
-                           tint: .green)
-            }
             DetailCell(systemImage: "cloud.fill", label: "云量",
                        value: Format.percent(current?.cloudCover
                            ?? viewModel.currentHourlyValue(hourly?.cloudCover, for: bundle)),
@@ -234,7 +240,7 @@ struct AirQualityView: View {
                 }
             } else {
                 Text("暂无空气质量数据")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppTheme.secondaryInk)
                     .font(compact ? .caption : .body)
             }
         }
@@ -263,7 +269,7 @@ struct AirQualityView: View {
                 .minimumScaleFactor(0.85)
             Text("US AQI 口径 · 模型估算")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(AppTheme.secondaryInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
         }
@@ -321,16 +327,21 @@ struct AirQualityView: View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(LinearGradient(
-                        colors: [.green, .yellow, .orange, .red, .purple,
-                                 Color(red: 0.45, green: 0.10, blue: 0.15)],
+                    .fill(LinearGradient(stops: [
+                        .init(color: .green, location: 0),
+                        .init(color: .yellow, location: 50.0 / 300),
+                        .init(color: .orange, location: 100.0 / 300),
+                        .init(color: .red, location: 150.0 / 300),
+                        .init(color: .purple, location: 200.0 / 300),
+                        .init(color: Color(red: 0.45, green: 0.10, blue: 0.15),
+                              location: 1)],
                         startPoint: .leading, endPoint: .trailing))
                     .frame(height: 8)
                 Circle()
                     .fill(.white)
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.7), lineWidth: 1))
                     .frame(width: 14, height: 14)
-                    .offset(x: max(0, min(aqi, 300) / 300 * geometry.size.width - 7))
+                    .offset(x: min(max(0, min(aqi, 300) / 300 * geometry.size.width - 7), max(geometry.size.width - 14, 0)))
             }
         }
         .frame(height: 14)
@@ -377,7 +388,7 @@ struct WindCardView: View {
                     .monospacedDigit()
                 Text("km/h")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppTheme.secondaryInk)
                 Text(Format.beaufortText(kmh: current?.windSpeed))
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
@@ -394,7 +405,7 @@ struct WindCardView: View {
                 }
                 Text("\(Format.windDirection(current?.windDirection)) · 阵风 \(current?.windGusts.map { "\(Int($0.rounded())) km/h" } ?? "—")")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppTheme.secondaryInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
@@ -409,7 +420,7 @@ struct WindCardView: View {
                                        height: barHeight(item.speed, maxSpeed: maxSpeed) * 0.62)
                             Text(item.shortLabel)
                                 .font(.system(size: 9))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(AppTheme.secondaryInk)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                         }
@@ -432,7 +443,7 @@ struct WindCardView: View {
                         Text(current?.windSpeed.map { "\(Int($0.rounded()))" } ?? "—")
                             .font(.system(size: 44, weight: .light))
                         Text("km/h")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(AppTheme.secondaryInk)
                         Text(Format.beaufortText(kmh: current?.windSpeed))
                             .font(.headline)
                             .padding(.horizontal, 8)
@@ -441,7 +452,7 @@ struct WindCardView: View {
                     }
                     Text("\(Format.windDirection(current?.windDirection)) · 阵风 \(current?.windGusts.map { "\(Int($0.rounded())) km/h（\(Format.beaufortText(kmh: $0))）" } ?? "—")")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppTheme.secondaryInk)
                 }
                 Spacer(minLength: 0)
             }
@@ -449,7 +460,7 @@ struct WindCardView: View {
                 Divider()
                 Text("未来几小时风速")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppTheme.secondaryInk)
                 let maxSpeed = windItems.map(\.speed).max() ?? 0
                 HStack(alignment: .bottom, spacing: 0) {
                     ForEach(windItems) { item in
@@ -463,7 +474,7 @@ struct WindCardView: View {
                                        height: barHeight(item.speed, maxSpeed: maxSpeed))
                             Text(item.label)
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(AppTheme.secondaryInk)
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -479,16 +490,16 @@ struct WindCardView: View {
                 .strokeBorder(AppTheme.hairline, lineWidth: 1.5)
                 .frame(width: 86, height: 86)
             Text("北").font(.caption2.weight(.bold)).offset(y: -32)
-            Text("南").font(.caption2).foregroundStyle(.secondary).offset(y: 32)
-            Text("西").font(.caption2).foregroundStyle(.secondary).offset(x: -32)
-            Text("东").font(.caption2).foregroundStyle(.secondary).offset(x: 32)
+            Text("南").font(.caption2).foregroundStyle(AppTheme.secondaryInk).offset(y: 32)
+            Text("西").font(.caption2).foregroundStyle(AppTheme.secondaryInk).offset(x: -32)
+            Text("东").font(.caption2).foregroundStyle(AppTheme.secondaryInk).offset(x: 32)
             if let direction {
                 Image(systemName: "arrow.up")
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.cyan)
                     .rotationEffect(.degrees(direction + 180))
             } else {
-                Text("—").foregroundStyle(.secondary)
+                Text("—").foregroundStyle(AppTheme.secondaryInk)
             }
         }
         .frame(width: 92, height: 92)
@@ -577,7 +588,7 @@ struct SunCardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Text("暂无日出日落数据")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppTheme.secondaryInk)
             }
         }
     }
@@ -759,18 +770,13 @@ struct DayDetailView: View {
                 .font(.title3.weight(.medium))
                 .foregroundStyle(AppTheme.secondaryInk)
             HStack(spacing: 10) {
-                WeatherIcon(code: code, size: 34)
+                WeatherIcon(code: code, isDay: !isNight, size: 34)
                 Text(WeatherCodeInfo.text(code))
                     .font(.system(size: 30, weight: .semibold))
             }
             Text("最高\(Format.temp(high))  最低\(Format.temp(low))")
                 .font(.title3.weight(.medium))
                 .monospacedDigit()
-            if let date {
-                Text(titleText(date: date))
-                    .font(.subheadline)
-                    .foregroundStyle(AppTheme.secondaryInk)
-            }
         }
         .frame(maxWidth: .infinity)
         .multilineTextAlignment(.center)
@@ -789,8 +795,10 @@ struct DayDetailView: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(AppTheme.secondaryInk)
                             WeatherIcon(code: hour.code, isDay: hour.isDay, size: 22)
-                            Text((hour.precipProbability ?? 0) >= 20
-                                 ? Format.percent(hour.precipProbability) : " ")
+                            Text((hour.precipAmount ?? 0) > 0
+                                 ? Format.mm(hour.precipAmount ?? 0)
+                                 : ((hour.precipProbability ?? 0) >= 20
+                                    ? Format.percent(hour.precipProbability) : " "))
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(Color(red: 0.55, green: 0.82, blue: 1.0))
                             Text(Format.temp(hour.temperature))
@@ -830,7 +838,7 @@ struct DayDetailView: View {
             if hasPrecipAmount || precipProb != nil {
                 DetailCell(systemImage: "drop.fill", label: "降水",
                            value: hasPrecipAmount ? Format.mm(precipTotal) : "—",
-                           subValue: "全天累计 · 概率 \(Format.percent(precipProb))",
+                           subValue: "已有时段累计 · 概率 \(Format.percent(precipProb))",
                            tint: .blue)
             }
             if let windMax {

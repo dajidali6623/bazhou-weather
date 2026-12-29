@@ -142,6 +142,9 @@ struct AnimatedWeatherBackground: View {
             } else if scene == .cloudy {
                 // 多云的太阳被云层柔化：只剩一团 diffused 光，不出光斑。
                 sunGlow(size: size, strength: 0.45)
+            } else if scene == .haze, isDay {
+                // 雾霾照苹果：中灰底上金黄太阳透出来。
+                sunGlow(size: size, strength: 0.55)
             } else if scene == .dawn || scene == .dusk {
                 horizonGlow(size: size)
             } else if scene == .night || (!isDay && scene == .overcast) {
@@ -154,7 +157,7 @@ struct AnimatedWeatherBackground: View {
                     .init(color: Color.black.opacity(0.10), location: 0),
                     .init(color: Color.black.opacity(0.0), location: 0.35),
                     .init(color: Color.black.opacity(0.06), location: 0.75),
-                    .init(color: Color.black.opacity(0.18), location: 1)
+                    .init(color: Color.black.opacity(0.26), location: 1)
                 ],
                 startPoint: .top, endPoint: .bottom)
         }
@@ -466,7 +469,7 @@ struct AnimatedWeatherBackground: View {
             case 2:
                 self = isDay ? .cloudy : .night
             default:
-                self = .cloudy
+                self = isDay ? .cloudy : .night
             }
         }
 
@@ -525,19 +528,19 @@ struct AnimatedWeatherBackground: View {
             switch self {
             case .clearDay:
                 // 苹果晴天：顶部深蓝、中部明蓝、底部浅蓝，干净通透。
-                return stops((0.13, 0.38, 0.72), (0.27, 0.55, 0.85), (0.50, 0.72, 0.92))
+                return stops((0.13, 0.38, 0.72), (0.27, 0.55, 0.85), (0.36, 0.58, 0.82))
             case .cloudy:
-                return stops((0.20, 0.42, 0.66), (0.40, 0.60, 0.79), (0.62, 0.75, 0.86))
+                return stops((0.20, 0.42, 0.66), (0.40, 0.60, 0.79), (0.45, 0.60, 0.74))
             case .overcast:
-                return stops((0.33, 0.42, 0.52), (0.50, 0.59, 0.68), (0.66, 0.73, 0.80))
+                return stops((0.33, 0.42, 0.52), (0.50, 0.59, 0.68), (0.48, 0.56, 0.65))
             case .fog:
-                return stops((0.44, 0.46, 0.44), (0.58, 0.60, 0.56), (0.71, 0.72, 0.68))
+                return stops((0.44, 0.46, 0.44), (0.58, 0.60, 0.56), (0.52, 0.53, 0.50))
             case .rain:
                 return stops((0.18, 0.27, 0.39), (0.32, 0.42, 0.55), (0.46, 0.57, 0.69))
             case .thunder:
                 return stops((0.12, 0.17, 0.28), (0.22, 0.30, 0.43), (0.34, 0.44, 0.57))
             case .snow:
-                return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.70, 0.79, 0.87))
+                return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.52, 0.63, 0.74))
             case .haze:
                 // 雾霾：照苹果截图中灰底（上浅下深微暖灰），白字/白雾线/金黄太阳对比清楚。
                 return stops((0.66, 0.65, 0.62), (0.62, 0.61, 0.59), (0.57, 0.56, 0.54))

@@ -38,6 +38,7 @@ enum SharedPlaceStore {
     private static let tencentKeyKey = "weather.tencentKey"
     private static let amapKeyKey = "weather.amapKey"
     private static let dataSourceKey = "weather.dataSource"
+    private static let snapshotKey = "weather.sharedSnapshot"
 
     /// 候选共享区：占位 App Group + 按 Bundle ID 推导的 group。
     /// 有些签名工具会自动给 App 注册 `group.<BundleID>` 的 App Group
@@ -132,13 +133,35 @@ enum SharedPlaceStore {
     }
 
     static func loadDataSource() -> WeatherDataSource {
+        loadDataSourceIfPresent() ?? .caiyun
+    }
+
+    /// 共享区里有没有主 App 写过的数据源；没有说明共享区不通，
+    /// 小组件不能默认当彩云（会和主 App 选的源不一致）。
+    static func loadDataSourceIfPresent() -> WeatherDataSource? {
         for defaults in suites {
             if let raw = defaults.string(forKey: dataSourceKey),
                let source = WeatherDataSource(rawValue: raw) {
                 return source
             }
         }
-        return .caiyun
+        return nil
+    }
+
+    static func saveSnapshot(_ snapshot: SharedWeatherSnapshot) {
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        for defaults in suites { defaults.set(data, forKey: snapshotKey) }
+    }
+
+    static func loadSnapshot() -> SharedWeatherSnapshot? {
+        for defaults in suites {
+            if let data = defaults.data(forKey: snapshotKey),
+               let snapshot = try? JSONDecoder().decode(
+                   SharedWeatherSnapshot.self, from: data) {
+                return snapshot
+            }
+        }
+        return nil
     }
 
     /// 主 App 切换城市/定位成功后调用，写入共享区供小组件读取。
@@ -159,6 +182,45 @@ enum SharedPlaceStore {
         }
         return .bazhou
     }
+}
+
+/// 主 App 最近一次成功数据快照：小组件优先用这份，保证与主 App
+/// 同一数据源、同一城市、同一时刻（da 实测主 App 6°多云、
+/// 小组件 8°雾霾，就是各查各的/共享区不通时小组件默认回彩云）。
+struct SharedWeatherSnapshot: Codable {
+    struct Hour: Codable {
+        var label: String
+        var temperature: Double?
+        var weatherCode: Int?
+        var isDay: Bool
+        var precipitationProbability: Double?
+        var isSunset: Bool = false
+        var isSunrise: Bool = false
+    }
+    struct Day: Codable {
+        var label: String
+        var weekday: String
+        var isToday: Bool
+        var weatherCode: Int?
+        var low: Double?
+        var high: Double?
+        var precipitationProbability: Double?
+    }
+    var place: Place
+    var sourceRaw: String
+    var fetchedAt: Date
+    var temperature: Double?
+    var weatherCode: Int?
+    var isDay: Bool
+    var high: Double?
+    var low: Double?
+    var precipitationProbability: Double?
+    var hourly: [Hour]
+    var daily: [Day]
+    var usAQI: Double?
+    var windSpeed: Double?
+    var sunrise: String?
+    var sunset: String?
 }
 
 /// 腾讯请求串行限速闸（da 2026-12-29 实测：腾讯提示每秒请求量上限）。
