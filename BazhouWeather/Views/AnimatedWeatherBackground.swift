@@ -229,11 +229,11 @@ struct AnimatedWeatherBackground: View {
                 CloudBlob(id: 2, x: 0.45, y: 0.40, width: 1.25, opacity: 0.20, tint: warmTint)
             ]
         case .haze:
-            let hazeTint = Color(red: 0.90, green: 0.84, blue: 0.70)
+            let hazeTint = Color(red: 0.93, green: 0.93, blue: 0.92)
             blobs = [
-                CloudBlob(id: 0, x: 0.30, y: 0.10, width: 1.30, opacity: 0.34, tint: hazeTint),
-                CloudBlob(id: 1, x: 0.85, y: 0.32, width: 1.20, opacity: 0.30, tint: hazeTint),
-                CloudBlob(id: 2, x: 0.40, y: 0.58, width: 1.35, opacity: 0.28, tint: hazeTint)
+                CloudBlob(id: 0, x: 0.30, y: 0.10, width: 1.30, opacity: 0.20, tint: hazeTint),
+                CloudBlob(id: 1, x: 0.85, y: 0.32, width: 1.20, opacity: 0.17, tint: hazeTint),
+                CloudBlob(id: 2, x: 0.40, y: 0.58, width: 1.35, opacity: 0.15, tint: hazeTint)
             ]
         case .night:
             let nightTint = Color(red: 0.55, green: 0.65, blue: 0.85)
@@ -513,7 +513,7 @@ struct AnimatedWeatherBackground: View {
                 case .fog:
                     return stops((0.16, 0.17, 0.19), (0.25, 0.26, 0.27), (0.36, 0.36, 0.34))
                 case .haze:
-                    return stops((0.20, 0.18, 0.14), (0.30, 0.27, 0.20), (0.40, 0.36, 0.27))
+                    return stops((0.24, 0.25, 0.27), (0.34, 0.35, 0.37), (0.44, 0.45, 0.47))
                 case .rain:
                     return stops((0.09, 0.14, 0.23), (0.16, 0.23, 0.34), (0.26, 0.35, 0.47))
                 case .thunder:
@@ -540,7 +540,7 @@ struct AnimatedWeatherBackground: View {
                 return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.70, 0.79, 0.87))
             case .haze:
                 // 雾霾：苹果式灰底（da 对比截图），中性灰渐变。
-                return stops((0.52, 0.52, 0.50), (0.62, 0.62, 0.60), (0.72, 0.72, 0.70))
+                return stops((0.60, 0.61, 0.62), (0.70, 0.71, 0.72), (0.80, 0.81, 0.82))
             case .dawn:
                 // 日出：顶部靛蓝、中部粉紫、底部暖橙。
                 return stops((0.16, 0.24, 0.48), (0.52, 0.42, 0.58), (0.96, 0.60, 0.36))
@@ -571,7 +571,7 @@ struct AnimatedWeatherBackground: View {
                                   farOpacity: 0.30, nearOpacity: 0.36,
                                   farDuration: 60, nearDuration: 38)
             case .fog:
-                return CloudStyle(farColor: Color(red: 0.93, green: 0.92, blue: 0.87),
+                return CloudStyle(farColor: Color(red: 0.94, green: 0.94, blue: 0.93),
                                   nearColor: Color(red: 0.90, green: 0.89, blue: 0.84),
                                   farOpacity: 0.20, nearOpacity: 0.25,
                                   farDuration: 74, nearDuration: 50)
@@ -591,9 +591,9 @@ struct AnimatedWeatherBackground: View {
                                   farOpacity: 0.22, nearOpacity: 0.28,
                                   farDuration: 70, nearDuration: 46)
             case .haze:
-                return CloudStyle(farColor: Color(red: 0.92, green: 0.87, blue: 0.72),
-                                  nearColor: Color(red: 0.90, green: 0.84, blue: 0.68),
-                                  farOpacity: 0.22, nearOpacity: 0.28,
+                return CloudStyle(farColor: Color(red: 0.94, green: 0.94, blue: 0.93),
+                                  nearColor: Color(red: 0.92, green: 0.92, blue: 0.91),
+                                  farOpacity: 0.13, nearOpacity: 0.17,
                                   farDuration: 80, nearDuration: 55)
             case .dawn, .dusk:
                 return CloudStyle(farColor: Color(red: 1.0, green: 0.82, blue: 0.70),
@@ -708,7 +708,7 @@ struct AnimatedWeatherBackground: View {
                    count: 3, opacity: 0.16, speed: 3,
                    body: Color(red: 0.92, green: 0.91, blue: 0.86),
                    shadow: Color(red: 0.66, green: 0.66, blue: 0.62))
-        let fogColor = Color(red: 0.93, green: 0.92, blue: 0.87)
+        let fogColor = Color(red: 0.94, green: 0.94, blue: 0.93)
         // 雾带：每层由几个宽扁羽化团块组成，层间反向慢漂，越靠下越浓
         for layer in 0..<6 {
             let depth = Double(layer) / 5.0

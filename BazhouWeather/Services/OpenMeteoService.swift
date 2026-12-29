@@ -69,16 +69,24 @@ struct ForecastService {
                 fetchedAt: Date()
             )
         }
+        // da 的彩云 key 是付费的（2026-12-29 纠正），逐日只回 3 天不是
+        // 套餐问题。综合请求带 hourlysteps=240 时逐日可能被截断，
+        // 所以 dailysteps 直接要满 15 天（界面只显示前 10 天）；
+        // 若回来的逐日仍不足 10 天，再单独发一次纯彩云请求
+        // （dailysteps=15、hourlysteps=1，不带逐小时负担）取逐日，
+        // 哪份天数多用哪份。全程纯彩云，不用其他数据源补数。
         let response = try await fetchCaiyun(place: place, token: token,
-                                             dailySteps: 10, hourlySteps: 240)
+                                             dailySteps: 15, hourlySteps: 240)
         var forecast = Self.buildForecast(from: response, timeZone: timeZone)
-        // 彩云免费套餐逐日只回 3 天（dailysteps=10 也被截断，da 2026-12-29
-        // 截图 10 日预报只剩今天/周三/周四）。前几天保留彩云原值，
-        // 缺的天数用 Open-Meteo 逐日补到 10 天；补数失败不影响主数据。
         if (forecast.daily?.time.count ?? 0) < 10,
-           let supplement = try? await fetchDailySupplement(place: place) {
-            forecast.daily = Self.mergeDaily(caiyun: forecast.daily,
-                                             supplement: supplement)
+           let dailyOnly = try? await fetchCaiyun(place: place, token: token,
+                                                  dailySteps: 15, hourlySteps: 1) {
+            let dailyForecast = Self.buildForecast(from: dailyOnly,
+                                                   timeZone: timeZone)
+            if (dailyForecast.daily?.time.count ?? 0)
+                > (forecast.daily?.time.count ?? 0) {
+                forecast.daily = dailyForecast.daily
+            }
         }
         return WeatherBundle(
             place: place,
@@ -283,69 +291,6 @@ struct ForecastService {
         return MinutePrecipitation(buckets: buckets,
                                    probability: probability,
                                    description: description)
-    }
-
-    // MARK: 10 日预报补数（彩云免费套餐逐日只有 3 天）
-
-    /// Open-Meteo 逐日 10 天，只用来补彩云缺的天数，不覆盖彩云已有的天。
-    private func fetchDailySupplement(place: Place) async throws -> DailyWeather {
-        var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
-        components?.queryItems = [
-            URLQueryItem(name: "latitude", value: String(place.latitude)),
-            URLQueryItem(name: "longitude", value: String(place.longitude)),
-            URLQueryItem(name: "daily", value: "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max,wind_speed_10m_max,wind_direction_10m_dominant"),
-            URLQueryItem(name: "forecast_days", value: "10"),
-            URLQueryItem(name: "timezone", value: "auto")
-        ]
-        guard let url = components?.url else { throw ForecastServiceError.badURL }
-        let response = try await get(url, as: ForecastResponse.self, timeout: 8)
-        guard let daily = response.daily, !daily.time.isEmpty else {
-            throw ForecastServiceError.emptyResponse
-        }
-        return daily
-    }
-
-    /// 合并逐日：彩云的天原样保留在前，补数里日期不重复的天按序追加，
-    /// 总数截到 10 天。各字段数组与 time 等长对齐。
-    private static func mergeDaily(caiyun: DailyWeather?,
-                                   supplement: DailyWeather) -> DailyWeather {
-        var merged = caiyun ?? DailyWeather(time: [])
-        func pad<T>(_ array: inout [T?]?, to count: Int) {
-            var values = array ?? []
-            while values.count < count { values.append(nil) }
-            array = values
-        }
-        pad(&merged.weatherCode, to: merged.time.count)
-        pad(&merged.temperatureMax, to: merged.time.count)
-        pad(&merged.temperatureMin, to: merged.time.count)
-        pad(&merged.sunrise, to: merged.time.count)
-        pad(&merged.sunset, to: merged.time.count)
-        pad(&merged.uvIndexMax, to: merged.time.count)
-        pad(&merged.precipitationProbabilityMax, to: merged.time.count)
-        pad(&merged.windSpeedMax, to: merged.time.count)
-        pad(&merged.windDirectionDominant, to: merged.time.count)
-        pad(&merged.usAQI, to: merged.time.count)
-
-        let existing = Set(merged.time.map { String($0.prefix(10)) })
-        for (index, day) in supplement.time.enumerated() {
-            guard merged.time.count < 10 else { break }
-            let key = String(day.prefix(10))
-            guard !existing.contains(key) else { continue }
-            merged.time.append(key)
-            merged.weatherCode?.append(supplement.weatherCode?[safe: index] ?? nil)
-            merged.temperatureMax?.append(supplement.temperatureMax?[safe: index] ?? nil)
-            merged.temperatureMin?.append(supplement.temperatureMin?[safe: index] ?? nil)
-            merged.sunrise?.append(supplement.sunrise?[safe: index] ?? nil)
-            merged.sunset?.append(supplement.sunset?[safe: index] ?? nil)
-            merged.uvIndexMax?.append(supplement.uvIndexMax?[safe: index] ?? nil)
-            merged.precipitationProbabilityMax?.append(
-                supplement.precipitationProbabilityMax?[safe: index] ?? nil)
-            merged.windSpeedMax?.append(supplement.windSpeedMax?[safe: index] ?? nil)
-            merged.windDirectionDominant?.append(
-                supplement.windDirectionDominant?[safe: index] ?? nil)
-            merged.usAQI?.append(nil)
-        }
-        return merged
     }
 
     // MARK: 城市列表摘要（纯彩云，逐城市并发）

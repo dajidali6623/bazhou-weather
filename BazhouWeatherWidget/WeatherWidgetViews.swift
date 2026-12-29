@@ -135,7 +135,7 @@ private enum WidgetScene {
             case .fog:
                 return stops((0.16, 0.17, 0.19), (0.25, 0.26, 0.27), (0.36, 0.36, 0.34))
             case .haze:
-                return stops((0.20, 0.18, 0.14), (0.30, 0.27, 0.20), (0.40, 0.36, 0.27))
+                return stops((0.24, 0.25, 0.27), (0.34, 0.35, 0.37), (0.44, 0.45, 0.47))
             case .rain:
                 return stops((0.09, 0.14, 0.23), (0.16, 0.23, 0.34), (0.26, 0.35, 0.47))
             case .thunder:
@@ -160,7 +160,7 @@ private enum WidgetScene {
         case .snow:
             return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.70, 0.79, 0.87))
         case .haze:
-            return stops((0.52, 0.52, 0.50), (0.62, 0.62, 0.60), (0.72, 0.72, 0.70))
+            return stops((0.60, 0.61, 0.62), (0.70, 0.71, 0.72), (0.80, 0.81, 0.82))
         case .dawn:
             return stops((0.16, 0.24, 0.48), (0.52, 0.42, 0.58), (0.96, 0.60, 0.36))
         case .dusk:
@@ -276,11 +276,11 @@ struct WidgetWeatherBackground: View {
                 Blob(x: 0.40, y: 0.55, width: 1.35, opacity: 0.24, tint: tint)
             ]
         case .haze:
-            let tint = Color(red: 0.90, green: 0.84, blue: 0.70)
+            let tint = Color(red: 0.93, green: 0.93, blue: 0.92)
             blobs = [
-                Blob(x: 0.30, y: 0.10, width: 1.30, opacity: 0.34, tint: tint),
-                Blob(x: 0.85, y: 0.32, width: 1.20, opacity: 0.30, tint: tint),
-                Blob(x: 0.40, y: 0.58, width: 1.35, opacity: 0.28, tint: tint)
+                Blob(x: 0.30, y: 0.10, width: 1.30, opacity: 0.20, tint: tint),
+                Blob(x: 0.85, y: 0.32, width: 1.20, opacity: 0.17, tint: tint),
+                Blob(x: 0.40, y: 0.58, width: 1.35, opacity: 0.15, tint: tint)
             ]
         case .dawn, .dusk:
             let tint = Color(red: 1.0, green: 0.78, blue: 0.66)
@@ -463,7 +463,7 @@ struct WidgetWeatherBackground: View {
             ZStack {
                 ForEach(0..<4, id: \.self) { layer in
                     Ellipse()
-                        .fill(Color(red: 0.93, green: 0.92, blue: 0.87)
+                        .fill(Color(red: 0.94, green: 0.94, blue: 0.93)
                             .opacity(0.14 + Double(layer) * 0.05))
                         .frame(width: size.width * 1.25,
                                height: size.height * 0.30)
