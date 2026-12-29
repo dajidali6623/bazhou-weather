@@ -71,6 +71,8 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
 
 final class VoiceGuide: ObservableObject {
     @Published var muted = false
+    var enabled = true
+    var volume: Float = 1.0
     private let synthesizer = AVSpeechSynthesizer()
 
     /// 挑系统里最好的中文女声：优先 Premium / Enhanced 质量，
@@ -92,7 +94,7 @@ final class VoiceGuide: ObservableObject {
     }
 
     func speak(_ text: String) {
-        guard !muted, !text.isEmpty else { return }
+        guard enabled, !muted, !text.isEmpty else { return }
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers])
         try? session.setActive(true)
@@ -101,7 +103,7 @@ final class VoiceGuide: ObservableObject {
         utterance.voice = bestVoice
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 1.02
         utterance.pitchMultiplier = 1.05
-        utterance.volume = 1.0
+        utterance.volume = max(0, min(volume, 1))
         synthesizer.speak(utterance)
     }
 
@@ -112,13 +114,23 @@ final class VoiceGuide: ObservableObject {
 
 // MARK: - 对应数据源底图（腾讯 / 高德瓦片，替换苹果底图）
 
+enum TileKind {
+    case base          // 标准底图 / 卫星底图
+    case labelOverlay  // 卫星图上的路网注记
+    case traffic       // 实时路况
+}
+
 final class ProviderTileOverlay: MKTileOverlay {
     let provider: MapProvider
+    let style: MapStyleOption
+    let kind: TileKind
 
-    init(provider: MapProvider) {
+    init(provider: MapProvider, style: MapStyleOption, kind: TileKind) {
         self.provider = provider
+        self.style = style
+        self.kind = kind
         super.init(urlTemplate: nil)
-        canReplaceMapContent = true
+        canReplaceMapContent = kind == .base
         tileSize = CGSize(width: 256, height: 256)
         minimumZ = 3
         maximumZ = provider == .tencent ? 18 : 19
@@ -126,22 +138,41 @@ final class ProviderTileOverlay: MKTileOverlay {
 
     override func url(forTilePath path: MKTileOverlayPath) -> URL {
         let z = path.z, x = path.x, y = path.y
-        switch provider {
-        case .amap:
-            // 高德标准 XYZ 瓦片
+        let reverseY = (1 << z) - 1 - y // 腾讯瓦片 y 轴是 TMS 方向，要翻转
+        if kind == .traffic {
+            // 实时路况瓦片（高德路况层，腾讯底图时也叠这一层）
+            let stamp = Int(Date().timeIntervalSince1970 / 60)
+            return URL(string: "https://tm.amap.com/trafficengine/mapabc/traffictile?v=1.0&t=1&x=\(x)&y=\(y)&z=\(z)&t=\(stamp)")!
+        }
+        switch (provider, style, kind) {
+        case (.amap, .standard, _):
             let host = 1 + (x + y) % 4
             return URL(string: "https://webrd0\(host).is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=\(x)&y=\(y)&z=\(z)")!
-        case .tencent:
-            // 腾讯瓦片 y 轴是 TMS 方向，要翻转
+        case (.amap, .satellite, .base):
+            let host = 1 + (x + y) % 4
+            return URL(string: "https://webst0\(host).is.autonavi.com/appmaptile?style=6&x=\(x)&y=\(y)&z=\(z)")!
+        case (.amap, .satellite, .labelOverlay):
+            let host = 1 + (x + y) % 4
+            return URL(string: "https://webst0\(host).is.autonavi.com/appmaptile?style=8&x=\(x)&y=\(y)&z=\(z)")!
+        case (.tencent, .standard, _):
             let host = (x + y) % 4
-            let reverseY = (1 << z) - 1 - y
             return URL(string: "https://rt\(host).map.gtimg.com/tile?z=\(z)&x=\(x)&y=\(reverseY)&type=vector&styleid=3")!
+        case (.tencent, .satellite, .base):
+            let host = (x + y) % 4
+            return URL(string: "https://p\(host).map.gtimg.com/sateTiles/\(z)/\(x >> 4)/\(reverseY >> 4)/\(x)_\(reverseY).jpg")!
+        case (.tencent, .satellite, .labelOverlay):
+            let host = (x + y) % 4
+            return URL(string: "https://rt\(host).map.gtimg.com/tile?z=\(z)&x=\(x)&y=\(reverseY)&styleid=2")!
+        case (_, _, .traffic):
+            return URL(string: "https://tm.amap.com/trafficengine/mapabc/traffictile?v=1.0&t=1&x=\(x)&y=\(y)&z=\(z)")!
         }
     }
 }
 
 struct ProviderMapView: UIViewRepresentable {
     let provider: MapProvider
+    let mapStyle: MapStyleOption
+    let showTraffic: Bool
     let selected: PlaceItem?
     let polyline: [CLLocationCoordinate2D]
     let targetRegion: MKCoordinateRegion
@@ -168,13 +199,20 @@ struct ProviderMapView: UIViewRepresentable {
     func updateUIView(_ mapView: MKMapView, context: Context) {
         let coordinator = context.coordinator
 
-        // 底图跟随数据源切换
-        if coordinator.provider != provider {
-            coordinator.provider = provider
-            if let old = coordinator.tileOverlay { mapView.removeOverlay(old) }
-            let tile = ProviderTileOverlay(provider: provider)
-            coordinator.tileOverlay = tile
-            mapView.addOverlay(tile, level: .aboveLabels)
+        // 底图跟随数据源 / 地图类型 / 路况切换
+        let tileConfig = "\(provider.rawValue)-\(mapStyle.rawValue)-\(showTraffic)"
+        if coordinator.tileConfig != tileConfig {
+            coordinator.tileConfig = tileConfig
+            for old in coordinator.tileOverlays { mapView.removeOverlay(old) }
+            coordinator.tileOverlays = []
+            var kinds: [TileKind] = [.base]
+            if mapStyle == .satellite { kinds.append(.labelOverlay) }
+            if showTraffic { kinds.append(.traffic) }
+            for kind in kinds {
+                let tile = ProviderTileOverlay(provider: provider, style: mapStyle, kind: kind)
+                coordinator.tileOverlays.append(tile)
+                mapView.addOverlay(tile, level: .aboveLabels)
+            }
             coordinator.polylineKey = "" // 强制路线重画到新底图之上
         }
 
@@ -234,8 +272,8 @@ struct ProviderMapView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
-        var provider: MapProvider?
-        var tileOverlay: ProviderTileOverlay?
+        var tileConfig = ""
+        var tileOverlays: [ProviderTileOverlay] = []
         var polylineOverlay: MKPolyline?
         var polylineKey = ""
         var annotation: MKPointAnnotation?
@@ -281,6 +319,14 @@ struct ContentView: View {
     @AppStorage("mapProvider") private var providerRaw = MapProvider.tencent.rawValue
     @AppStorage("tencentKey") private var tencentKey = ""
     @AppStorage("amapKey") private var amapKey = ""
+    @AppStorage("voiceEnabled") private var voiceEnabled = true
+    @AppStorage("voiceVolume") private var voiceVolume = 1.0
+    @AppStorage("appearance") private var appearanceRaw = AppearanceOption.system.rawValue
+    @AppStorage("mapStyle") private var mapStyleRaw = MapStyleOption.standard.rawValue
+    @AppStorage("showTraffic") private var showTraffic = false
+    @AppStorage("avoidHighway") private var avoidHighway = false
+    @AppStorage("avoidCongestion") private var avoidCongestion = false
+    @AppStorage("leastFee") private var leastFee = false
 
     // 巴州区城区默认中心
     @State private var targetRegion = MKCoordinateRegion(
@@ -288,6 +334,8 @@ struct ContentView: View {
         span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05))
     @State private var regionToken = 0
     @State private var keyword = ""
+    @State private var suggestions: [PlaceItem] = []
+    @State private var suggestionTask: Task<Void, Never>?
     @State private var results: [PlaceItem] = []
     @State private var selected: PlaceItem?
     @State private var route: RouteInfo?
@@ -305,6 +353,19 @@ struct ContentView: View {
     @State private var lastHandledCoordinate: CLLocationCoordinate2D?
 
     private var provider: MapProvider { MapProvider(rawValue: providerRaw) ?? .tencent }
+    private var mapStyle: MapStyleOption { MapStyleOption(rawValue: mapStyleRaw) ?? .standard }
+    private var preferences: RoutePreferences {
+        RoutePreferences(avoidHighway: avoidHighway,
+                         avoidCongestion: avoidCongestion,
+                         leastFee: leastFee)
+    }
+    private var colorScheme: ColorScheme? {
+        switch AppearanceOption(rawValue: appearanceRaw) ?? .system {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
     private var service: MapService {
         MapService(provider: provider, tencentKey: tencentKey, amapKey: amapKey)
     }
@@ -320,6 +381,8 @@ struct ContentView: View {
     var body: some View {
         ZStack(alignment: .top) {
             ProviderMapView(provider: provider,
+                            mapStyle: mapStyle,
+                            showTraffic: showTraffic,
                             selected: selected,
                             polyline: route?.polyline ?? [],
                             targetRegion: targetRegion,
@@ -335,6 +398,11 @@ struct ContentView: View {
                     navigationBanner
                 } else {
                     searchBar
+                    if searchFocused, !suggestions.isEmpty {
+                        suggestionList
+                    } else if selected == nil, route == nil {
+                        categoryChips
+                    }
                     if currentKeyEmpty {
                         Button { showSettings = true } label: {
                             Label("先填\(provider.rawValue) Key 才能搜地点和规划路线，点这里去设置",
@@ -347,13 +415,43 @@ struct ContentView: View {
                     }
                 }
                 Spacer()
+                HStack {
+                    Spacer()
+                    VStack(spacing: 10) {
+                        Menu {
+                            Picker("地图类型", selection: $mapStyleRaw) {
+                                ForEach(MapStyleOption.allCases) { item in
+                                    Text(item.rawValue).tag(item.rawValue)
+                                }
+                            }
+                            Toggle("实时路况", isOn: $showTraffic)
+                        } label: {
+                            Image(systemName: "square.3.layers.3d")
+                                .frame(width: 44, height: 44)
+                                .glassCircle()
+                        }
+                        Button { showTraffic.toggle() } label: {
+                            Image(systemName: showTraffic ? "car.2.fill" : "car.2")
+                                .frame(width: 44, height: 44)
+                                .foregroundStyle(showTraffic ? .green : .primary)
+                                .glassCircle()
+                        }
+                    }
+                }
                 bottomCard
             }
             .padding(.horizontal, 14)
             .padding(.top, 8)
             .padding(.bottom, 18)
         }
-        .onAppear { location.request() }
+        .preferredColorScheme(colorScheme)
+        .onAppear {
+            location.request()
+            syncVoiceSettings()
+        }
+        .onChange(of: voiceEnabled) { _, _ in syncVoiceSettings() }
+        .onChange(of: voiceVolume) { _, _ in syncVoiceSettings() }
+        .onChange(of: keyword) { _, newValue in scheduleSuggestions(newValue) }
         .onChange(of: location.coordinate?.latitude) { _, _ in handleLocationUpdate() }
         .onChange(of: location.coordinate?.longitude) { _, _ in handleLocationUpdate() }
         .onChange(of: providerRaw) { _, _ in
@@ -384,8 +482,7 @@ struct ContentView: View {
                 if busy { ProgressView() }
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(.regularMaterial, in: Capsule())
-            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+            .glassCapsule()
 
             Button {
                 location.request()
@@ -394,15 +491,98 @@ struct ContentView: View {
             } label: {
                 Image(systemName: "location.fill")
                     .frame(width: 44, height: 44)
-                    .background(.regularMaterial, in: Circle())
-                    .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                    .glassCircle()
             }
 
             Button { showSettings = true } label: {
                 Image(systemName: "gearshape.fill")
                     .frame(width: 44, height: 44)
-                    .background(.regularMaterial, in: Circle())
-                    .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                    .glassCircle()
+            }
+        }
+    }
+
+    private var suggestionList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(suggestions.prefix(8)) { place in
+                Button {
+                    keyword = place.name
+                    suggestions = []
+                    select(place)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "mappin.circle.fill")
+                            .foregroundStyle(.red)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(place.name).foregroundStyle(.primary).lineLimit(1)
+                            if !place.address.isEmpty {
+                                Text(place.address)
+                                    .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(.vertical, 9)
+                    .contentShape(Rectangle())
+                }
+                if place.id != suggestions.prefix(8).last?.id { Divider() }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .glassCard()
+    }
+
+    private var categoryChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach([("加油站", "fuelpump.fill"), ("停车场", "parkingsign"),
+                         ("充电站", "bolt.car.fill"), ("美食", "fork.knife"),
+                         ("酒店", "bed.double.fill"), ("厕所", "figure.stand"),
+                         ("医院", "cross.case.fill"), ("超市", "cart.fill")],
+                        id: \.0) { name, icon in
+                    Button {
+                        keyword = name
+                        suggestions = []
+                        Task { await search() }
+                    } label: {
+                        Label(name, systemImage: icon)
+                            .font(.subheadline)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .glassCapsule()
+                    }
+                    .foregroundStyle(.primary)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func syncVoiceSettings() {
+        voice.enabled = voiceEnabled
+        voice.volume = Float(voiceVolume)
+        if !voiceEnabled { voice.stop() }
+    }
+
+    private func scheduleSuggestions(_ text: String) {
+        suggestionTask?.cancel()
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard searchFocused, !navigating, query.count >= 1, !currentKeyEmpty else {
+            if query.isEmpty { suggestions = [] }
+            return
+        }
+        suggestionTask = Task {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            do {
+                let found = try await service.suggest(keyword: query)
+                guard !Task.isCancelled, keyword.trimmingCharacters(in: .whitespaces) == query else { return }
+                suggestions = found
+            } catch {
+                // 联想接口不可用时退回普通搜索
+                if let found = try? await service.search(keyword: query, center: location.coordinate),
+                   !Task.isCancelled {
+                    suggestions = found
+                }
             }
         }
     }
@@ -424,11 +604,10 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
             HStack(spacing: 12) {
                 Button {
-                    voice.muted.toggle()
-                    if voice.muted { voice.stop() }
+                    voiceEnabled.toggle()
                 } label: {
-                    Label(voice.muted ? "已静音" : "语音开",
-                          systemImage: voice.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    Label(voiceEnabled ? "语音开" : "已静音",
+                          systemImage: voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
                 }
                 .buttonStyle(.bordered)
                 Button {
@@ -598,6 +777,44 @@ struct ContentView: View {
     private var settingsSheet: some View {
         NavigationStack {
             Form {
+                Section("语音导航") {
+                    Toggle("语音播报", isOn: $voiceEnabled)
+                    HStack {
+                        Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                        Slider(value: $voiceVolume, in: 0...1)
+                        Text("\(Int(voiceVolume * 100))%")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .frame(width: 44, alignment: .trailing)
+                    }
+                    Button("试听语音") {
+                        syncVoiceSettings()
+                        voice.speak("开始导航，前往巴中市中心医院，全程六点三公里，大约十四分钟。前方三百米，右转。")
+                    }
+                }
+                Section("外观") {
+                    Picker("深色模式", selection: $appearanceRaw) {
+                        ForEach(AppearanceOption.allCases) { item in
+                            Text(item.rawValue).tag(item.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Section("地图") {
+                    Picker("地图类型", selection: $mapStyleRaw) {
+                        ForEach(MapStyleOption.allCases) { item in
+                            Text(item.rawValue).tag(item.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("实时路况", isOn: $showTraffic)
+                }
+                Section("路线偏好（驾车）") {
+                    Toggle("避开高速", isOn: $avoidHighway)
+                    Toggle("躲避拥堵", isOn: $avoidCongestion)
+                    Toggle("少收费", isOn: $leastFee)
+                    Text("改完偏好后重新规划路线生效。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 Section("数据源（底图和路线都用这家）") {
                     Picker("用哪家", selection: $providerRaw) {
                         ForEach(MapProvider.allCases) { item in
@@ -765,6 +982,7 @@ struct ContentView: View {
         let text = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         searchFocused = false
+        suggestions = []
         busy = true
         defer { busy = false }
         do {
@@ -786,7 +1004,7 @@ struct ContentView: View {
         busy = true
         defer { busy = false }
         do {
-            let planned = try await service.route(from: origin, to: selected.coordinate, mode: mode)
+            let planned = try await service.route(from: origin, to: selected.coordinate, mode: mode, preferences: preferences)
             route = planned
             fitRoute(planned.polyline)
         } catch {
@@ -809,11 +1027,42 @@ struct ContentView: View {
 }
 
 private extension View {
+    /// Liquid Glass 玻璃卡片（iOS 26+ 用系统 glassEffect，旧系统退回毛玻璃材质）
+    @ViewBuilder
+    func glassCard() -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        } else {
+            self.background(.regularMaterial,
+                            in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+        }
+    }
+
+    @ViewBuilder
+    func glassCapsule() -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: Capsule())
+        } else {
+            self.background(.regularMaterial, in: Capsule())
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        }
+    }
+
+    @ViewBuilder
+    func glassCircle() -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: Circle())
+        } else {
+            self.background(.regularMaterial, in: Circle())
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        }
+    }
+
     func cardStyle() -> some View {
         self
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+            .glassCard()
     }
 }

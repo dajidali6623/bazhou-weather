@@ -100,19 +100,80 @@ struct MapService {
         return places
     }
 
-    // MARK: - 路线规划
+    // MARK: - 输入联想
 
-    func route(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, mode: TravelMode) async throws -> RouteInfo {
+    func suggest(keyword: String) async throws -> [PlaceItem] {
         switch provider {
-        case .tencent: return try await routeTencent(from: from, to: to, mode: mode)
-        case .amap: return try await routeAmap(from: from, to: to, mode: mode)
+        case .tencent: return try await suggestTencent(keyword: keyword)
+        case .amap: return try await suggestAmap(keyword: keyword)
         }
     }
 
-    private func routeTencent(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, mode: TravelMode) async throws -> RouteInfo {
+    private func suggestTencent(keyword: String) async throws -> [PlaceItem] {
+        let key = try requireKey()
+        let url = "https://apis.map.qq.com/ws/place/v1/suggestion/?keyword=\(encode(keyword))&region=\(encode("巴中市"))&region_fix=1&key=\(key)"
+        let json = try await getJSON(url)
+        guard (json["status"] as? Int) == 0 else {
+            throw MapServiceError.api("腾讯联想失败：\(json["message"] as? String ?? "未知错误")")
+        }
+        let rows = json["data"] as? [[String: Any]] ?? []
+        return rows.compactMap { row in
+            guard let location = row["location"] as? [String: Any],
+                  let lat = (location["lat"] as? NSNumber)?.doubleValue,
+                  let lng = (location["lng"] as? NSNumber)?.doubleValue,
+                  let title = row["title"] as? String else { return nil }
+            return PlaceItem(id: row["id"] as? String ?? title + "\(lat),\(lng)",
+                             name: title,
+                             address: row["address"] as? String ?? "",
+                             latitude: lat, longitude: lng)
+        }
+    }
+
+    private func suggestAmap(keyword: String) async throws -> [PlaceItem] {
+        let key = try requireKey()
+        let url = "https://restapi.amap.com/v3/assistant/inputtips?key=\(key)&keywords=\(encode(keyword))&city=\(encode("巴中市"))&citylimit=true"
+        let json = try await getJSON(url)
+        guard (json["status"] as? String) == "1" else {
+            throw MapServiceError.api("高德联想失败：\(json["info"] as? String ?? "未知错误")")
+        }
+        let rows = json["tips"] as? [[String: Any]] ?? []
+        return rows.compactMap { row in
+            guard let location = row["location"] as? String,
+                  let name = row["name"] as? String else { return nil }
+            let parts = location.split(separator: ",")
+            guard parts.count == 2, let lng = Double(parts[0]), let lat = Double(parts[1]) else { return nil }
+            let district = row["district"] as? String ?? ""
+            let address = row["address"] as? String ?? ""
+            return PlaceItem(id: row["id"] as? String ?? name + location,
+                             name: name,
+                             address: district + address,
+                             latitude: lat, longitude: lng)
+        }
+    }
+
+    // MARK: - 路线规划
+
+    func route(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D,
+               mode: TravelMode, preferences: RoutePreferences) async throws -> RouteInfo {
+        switch provider {
+        case .tencent: return try await routeTencent(from: from, to: to, mode: mode, preferences: preferences)
+        case .amap: return try await routeAmap(from: from, to: to, mode: mode, preferences: preferences)
+        }
+    }
+
+    private func routeTencent(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D,
+                              mode: TravelMode, preferences: RoutePreferences) async throws -> RouteInfo {
         let key = try requireKey()
         let path = mode == .driving ? "driving" : "walking"
-        let url = "https://apis.map.qq.com/ws/direction/v1/\(path)/?from=\(from.latitude),\(from.longitude)&to=\(to.latitude),\(to.longitude)&key=\(key)"
+        var policy = ""
+        if mode == .driving {
+            var parts = ["LEAST_TIME"]
+            if preferences.avoidCongestion { parts.append("REAL_TRAFFIC") }
+            if preferences.leastFee { parts.append("LEAST_FEE") }
+            if preferences.avoidHighway { parts.append("AVOID_HIGHWAY") }
+            policy = "&policy=\(parts.joined(separator: ","))"
+        }
+        let url = "https://apis.map.qq.com/ws/direction/v1/\(path)/?from=\(from.latitude),\(from.longitude)&to=\(to.latitude),\(to.longitude)\(policy)&key=\(key)"
         let json = try await getJSON(url)
         guard (json["status"] as? Int) == 0,
               let result = json["result"] as? [String: Any],
@@ -166,10 +227,28 @@ struct MapService {
         return coordinates
     }
 
-    private func routeAmap(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, mode: TravelMode) async throws -> RouteInfo {
+    private func routeAmap(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D,
+                           mode: TravelMode, preferences: RoutePreferences) async throws -> RouteInfo {
         let key = try requireKey()
         let path = mode == .driving ? "driving" : "walking"
-        let url = "https://restapi.amap.com/v3/direction/\(path)?key=\(key)&origin=\(from.longitude),\(from.latitude)&destination=\(to.longitude),\(to.latitude)"
+        var strategy = ""
+        if mode == .driving {
+            // 高德 strategy：0速度 1费用 3不走高速 4躲避拥堵 6不走高速+少收费
+            // 7躲避拥堵+不走高速 8躲避拥堵+不走高速+少收费 9躲避拥堵+少收费
+            let code: Int
+            switch (preferences.avoidCongestion, preferences.avoidHighway, preferences.leastFee) {
+            case (true, true, true): code = 8
+            case (true, true, false): code = 7
+            case (true, false, true): code = 9
+            case (true, false, false): code = 4
+            case (false, true, true): code = 6
+            case (false, true, false): code = 3
+            case (false, false, true): code = 1
+            case (false, false, false): code = 0
+            }
+            strategy = "&strategy=\(code)"
+        }
+        let url = "https://restapi.amap.com/v3/direction/\(path)?key=\(key)&origin=\(from.longitude),\(from.latitude)&destination=\(to.longitude),\(to.latitude)\(strategy)"
         let json = try await getJSON(url)
         guard (json["status"] as? String) == "1",
               let route = json["route"] as? [String: Any],

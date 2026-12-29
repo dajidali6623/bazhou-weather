@@ -7,6 +7,25 @@ enum MapProvider: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum MapStyleOption: String, CaseIterable, Identifiable {
+    case standard = "标准"
+    case satellite = "卫星"
+    var id: String { rawValue }
+}
+
+enum AppearanceOption: String, CaseIterable, Identifiable {
+    case system = "跟随系统"
+    case light = "浅色"
+    case dark = "深色"
+    var id: String { rawValue }
+}
+
+struct RoutePreferences {
+    var avoidHighway = false
+    var avoidCongestion = false
+    var leastFee = false
+}
+
 enum TravelMode: String, CaseIterable, Identifiable {
     case driving = "驾车"
     case walking = "步行"
