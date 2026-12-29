@@ -146,9 +146,12 @@ struct ContentView: View {
                 Task { await viewModel.refresh(force: true) }
             }) {
                 SettingsView(cardStore: cardStore)
-                    // 设置页整页强制浅色底+黑字，不跟随外观
-                    .environment(\.colorScheme, .light)
-                    .preferredColorScheme(.light)
+                    // 设置页跟随外观：跟随系统时随系统深/浅，
+                    // 手动始终浅/深时随手动选择（da 2026-12-29：
+                    // 设置跟随系统没变化，就是这里写死浅色）。
+                    .environment(\.colorScheme, isNight ? .dark : .light)
+                    .environment(\.isNightAppearance, isNight)
+                    .preferredColorScheme(isNight ? .dark : .light)
             }
             .overlay {
                 if showSplash {

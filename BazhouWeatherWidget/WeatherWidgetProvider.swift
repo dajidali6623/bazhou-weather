@@ -60,6 +60,8 @@ struct WeatherWidgetEntry: TimelineEntry {
         var low: Double?
         var high: Double?
         var precipitationProbability: Double?
+        /// yyyy-MM-dd，逐日不足 5 天补齐时按日期去重。
+        var dateKey: String = ""
     }
 
     struct HourlyItem: Identifiable {
@@ -282,7 +284,7 @@ enum WidgetWeatherFetcher {
 
         // 优先主 App 同一份快照（50 分钟内、同源、同城市）：与首页完全一致。
         if let snapshot = usableSnapshot(maxAge: 50 * 60) {
-            return snapshotEntry(snapshot)
+            return await supplementDaily(snapshotEntry(snapshot), place: place)
         }
 
         let editKey = configuredKey?
@@ -318,7 +320,7 @@ enum WidgetWeatherFetcher {
             entry.isCurrentLocation = place.isCurrentLocation
             entry.sourceTitle = source.shortTitle
             if entry.temperature != nil {
-                return entry
+                return await supplementDaily(entry, place: place)
             }
             lastFailure = entry
             // 共享 Key 失败继续试同源编辑 Key（候选列表已保证同源）。
@@ -326,7 +328,7 @@ enum WidgetWeatherFetcher {
 
         // 自查失败回退主 App 快照（6 小时内同源同城市，更新行标时间+源名）。
         if let snapshot = usableSnapshot(maxAge: 6 * 3600) {
-            return snapshotEntry(snapshot)
+            return await supplementDaily(snapshotEntry(snapshot), place: place)
         }
         var entry = lastFailure ?? emptyEntry(place: place, failure: .noData)
         entry.isCurrentLocation = place.isCurrentLocation
@@ -337,6 +339,68 @@ enum WidgetWeatherFetcher {
             || entry.failure == .editKeyNeedsSource
             || entry.failure == .invalidKey
         return entry
+    }
+
+    static func dateKey(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
+    }
+
+    /// 逐日不足 5 天补齐到 5 天（彩云只回 3 天、高德 4 天时
+    /// 夜间版只有 3 行，da 2026-12-29 实测）。已有天原样保留，
+    /// 缺的天用 Open-Meteo 逐日按日期补，与主 App 补齐口径一致。
+    static func supplementDaily(_ entry: WeatherWidgetEntry,
+                                place: Place) async -> WeatherWidgetEntry {
+        guard entry.daily.count < 5 else { return entry }
+        var components = URLComponents(
+            string: "https://api.open-meteo.com/v1/forecast")
+        components?.queryItems = [
+            URLQueryItem(name: "latitude", value: String(place.latitude)),
+            URLQueryItem(name: "longitude", value: String(place.longitude)),
+            URLQueryItem(name: "daily",
+                         value: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"),
+            URLQueryItem(name: "forecast_days", value: "7"),
+            URLQueryItem(name: "timezone", value: "auto")
+        ]
+        guard let url = components?.url,
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let decoded = try? JSONDecoder().decode(
+                WidgetSupplementResponse.self, from: data),
+              let daily = decoded.daily else { return entry }
+        var result = entry
+        let existing = Set(result.daily.map(\.dateKey))
+        let timeZone = TimeZone.current
+        for (index, day) in daily.time.enumerated() {
+            guard result.daily.count < 5 else { break }
+            let key = String(day.prefix(10))
+            guard !existing.contains(key),
+                  let date = APIDate.parse(key, timeZone: timeZone)
+            else { continue }
+            // 只补今天及以后，不把过去的天塞进来。
+            guard date >= Calendar.current.startOfDay(for: Date())
+            else { continue }
+            result.daily.append(.init(
+                label: APIDate.weekdayLabel(date, timeZone: timeZone,
+                                            isToday: false),
+                weekday: APIDate.weekdayLabel(date, timeZone: timeZone,
+                                              isToday: false),
+                isToday: false,
+                weatherCode: daily.weatherCode?[safe: index] ?? nil,
+                nightWeatherCode: daily.weatherCode?[safe: index] ?? nil,
+                low: daily.temperatureMin?[safe: index] ?? nil,
+                high: daily.temperatureMax?[safe: index] ?? nil,
+                precipitationProbability:
+                    daily.precipitationProbabilityMax?[safe: index] ?? nil,
+                dateKey: key))
+        }
+        result.daily.sort { $0.dateKey < $1.dateKey }
+        if !result.daily.isEmpty {
+            result.daily[0].isToday = true
+            result.daily[0].label = "今天"
+        }
+        return result
     }
 
     static func emptyEntry(place: Place,
@@ -411,12 +475,16 @@ enum WidgetWeatherFetcher {
             sceneCode: snapshot.weatherCode,
             windSpeed: snapshot.windSpeed,
             sunrise: snapshot.sunrise, sunset: snapshot.sunset,
-            daily: snapshotDaily.map {
-                .init(label: $0.label, weekday: $0.weekday, isToday: $0.isToday,
-                      weatherCode: $0.weatherCode,
-                      nightWeatherCode: $0.nightWeatherCode,
-                      low: $0.low, high: $0.high,
-                      precipitationProbability: $0.precipitationProbability)
+            daily: snapshotDaily.enumerated().map { index, day in
+                .init(label: day.label, weekday: day.weekday, isToday: day.isToday,
+                      weatherCode: day.weatherCode,
+                      nightWeatherCode: day.nightWeatherCode,
+                      low: day.low, high: day.high,
+                      precipitationProbability: day.precipitationProbability,
+                      dateKey: Self.dateKey(
+                        Calendar.current.date(
+                            byAdding: .day, value: index,
+                            to: Calendar.current.startOfDay(for: Date())) ?? Date()))
             },
             isCurrentLocation: snapshot.place.isCurrentLocation,
             sourceTitle: WeatherDataSource(rawValue: snapshot.sourceRaw)?.shortTitle)
@@ -633,7 +701,8 @@ enum WidgetWeatherFetcher {
                 low: temp.min,
                 high: temp.max,
                 precipitationProbability: precips[day]?.probability
-                    .map { $0 <= 1 ? $0 * 100 : $0 }
+                    .map { $0 <= 1 ? $0 * 100 : $0 },
+                dateKey: day
             )
         }
     }
@@ -839,7 +908,8 @@ extension WidgetWeatherFetcher {
                       day.night?.temperature?.value].compactMap { $0 }.min(),
                 high: [day.day?.temperature?.value,
                        day.night?.temperature?.value].compactMap { $0 }.max(),
-                precipitationProbability: nil)
+                precipitationProbability: nil,
+                dateKey: String(dateText.prefix(10)))
         }
         return WeatherWidgetEntry(
             date: Date(),
@@ -1039,7 +1109,8 @@ extension WidgetWeatherFetcher {
                 high: [cast.daytempFloat?.value ?? cast.daytemp?.value,
                        cast.nighttempFloat?.value ?? cast.nighttemp?.value]
                     .compactMap { $0 }.max(),
-                precipitationProbability: nil)
+                precipitationProbability: nil,
+                dateKey: String(dateText.prefix(10)))
         }
         return WeatherWidgetEntry(
             date: Date(),
@@ -1125,6 +1196,25 @@ private struct WidgetAmapWeather: Decodable {
                 case daytempFloat = "daytemp_float"
                 case nighttempFloat = "nighttemp_float"
             }
+        }
+    }
+}
+
+/// Open-Meteo 逐日补齐响应（小组件逐日不足 5 天时用）。
+private struct WidgetSupplementResponse: Decodable {
+    var daily: Daily?
+    struct Daily: Decodable {
+        var time: [String]
+        var weatherCode: [Int?]?
+        var temperatureMax: [Double?]?
+        var temperatureMin: [Double?]?
+        var precipitationProbabilityMax: [Double?]?
+        enum CodingKeys: String, CodingKey {
+            case time
+            case weatherCode = "weather_code"
+            case temperatureMax = "temperature_2m_max"
+            case temperatureMin = "temperature_2m_min"
+            case precipitationProbabilityMax = "precipitation_probability_max"
         }
     }
 }

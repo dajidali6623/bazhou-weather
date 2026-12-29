@@ -85,10 +85,10 @@ struct CityListView: View {
                 Task { await viewModel.refreshCitySummaries() }
             }) {
                 CitySearchView(viewModel: viewModel)
-                    // 添加城市页整页强制浅色底+黑字，不跟随外观，
-                    // 避免深色外观下白字落在浅色 sheet 上看不见。
-                    .environment(\.colorScheme, .light)
-                    .preferredColorScheme(.light)
+                    // 添加城市页跟随外观，与设置页一致。
+                    .environment(\.colorScheme, isNight ? .dark : .light)
+                    .environment(\.isNightAppearance, isNight)
+                    .preferredColorScheme(isNight ? .dark : .light)
             }
             .task { await viewModel.refreshCitySummaries() }
             .refreshable { await viewModel.refreshCitySummaries() }
@@ -287,11 +287,20 @@ struct CitySearchView: View {
     @State private var searchError: String?
     @State private var searchTask: Task<Void, Never>?
 
-    // 整页强制浅色：深色文字写死，不用 .primary/.secondary，
-    // 不跟随系统/外观模式，任何情况下都看得见。
-    private let ink = Color.black
-    private let subInk = Color(white: 0.38)
-    private let pageBG = Color(red: 0.96, green: 0.96, blue: 0.97)
+    /// 跟随外观：深色时深底白字、浅色时浅底黑字，
+    /// 颜色按 isNightAppearance 解析，不写死浅色。
+    @Environment(\.isNightAppearance) private var isNight
+    private var ink: Color { isNight ? .white : .black }
+    private var subInk: Color {
+        isNight ? Color(white: 0.68) : Color(white: 0.38)
+    }
+    private var pageBG: Color {
+        isNight ? Color(red: 0.11, green: 0.11, blue: 0.12)
+                : Color(red: 0.96, green: 0.96, blue: 0.97)
+    }
+    private var rowBG: Color {
+        isNight ? Color(red: 0.17, green: 0.17, blue: 0.18) : .white
+    }
 
     var body: some View {
         NavigationStack {
@@ -301,15 +310,15 @@ struct CitySearchView: View {
                         ProgressView().tint(ink)
                         Text("搜索中…").foregroundStyle(subInk)
                     }
-                    .listRowBackground(Color.white)
+                    .listRowBackground(rowBG)
                 } else if let searchError {
                     Text(searchError).foregroundStyle(.orange)
-                        .listRowBackground(Color.white)
+                        .listRowBackground(rowBG)
                 } else if !results.isEmpty {
                     Section {
                         ForEach(results) { place in
                             placeRow(place)
-                                .listRowBackground(Color.white)
+                                .listRowBackground(rowBG)
                         }
                     } header: {
                         Text("搜索结果（点按添加）")
@@ -318,11 +327,11 @@ struct CitySearchView: View {
                 } else if keyword.trimmingCharacters(in: .whitespaces).count >= 2 {
                     Text("没有找到这个城市，换个写法试试（如「巴中」「成都」）。")
                         .foregroundStyle(subInk)
-                        .listRowBackground(Color.white)
+                        .listRowBackground(rowBG)
                 } else {
                     Text("输入城市名搜索，如：巴中、成都、北京、东京。")
                         .foregroundStyle(subInk)
-                        .listRowBackground(Color.white)
+                        .listRowBackground(rowBG)
                 }
             }
             .scrollContentBackground(.hidden)
@@ -331,7 +340,7 @@ struct CitySearchView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(pageBG, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.light, for: .navigationBar)
+            .toolbarColorScheme(isNight ? .dark : .light, for: .navigationBar)
             .searchable(text: $keyword, prompt: "搜索城市，如：巴中、成都、北京")
             .onChange(of: keyword) { _, newValue in
                 scheduleSearch(newValue)
@@ -346,8 +355,6 @@ struct CitySearchView: View {
         .background(pageBG)
         .foregroundStyle(ink)
         .tint(ink)
-        .environment(\.colorScheme, .light)
-        .preferredColorScheme(.light)
     }
 
     private func placeRow(_ place: Place) -> some View {

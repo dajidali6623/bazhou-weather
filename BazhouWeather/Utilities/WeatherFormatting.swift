@@ -45,7 +45,7 @@ enum WeatherCodeInfo {
         case 3: return "cloud.fill"
         case 45, 48: return "cloud.fog.fill"
         case 49: return isDay ? "sun.haze.fill" : "moon.haze.fill"
-        case 50, 101, 104: return "sun.dust.fill"
+        case 50, 101, 104: return isDay ? "sun.haze.fill" : "moon.haze.fill"
         case 102, 105: return "wind"
         case 103: return "wind"
         case 51, 53, 55, 56, 57: return "cloud.drizzle.fill"
@@ -124,8 +124,7 @@ struct WeatherIcon: View {
     private var primary: Color {
         switch code {
         // sun.haze/moon.haze 第一层是雾线：照苹果白色，中灰底上对比清楚
-        case 49: return .white
-        case 50, 101, 104: return sun
+        case 49, 50, 101, 104: return .white
         case 102, 103, 105: return Color(red: 0.85, green: 0.78, blue: 0.62)
         case 0, 1: return isDay ? sun : Color(red: 0.98, green: 0.85, blue: 0.45)
         case 45, 48: return onLightBackground ? Color(red: 0.45, green: 0.50, blue: 0.55) : Color(red: 0.80, green: 0.83, blue: 0.86)
@@ -139,8 +138,7 @@ struct WeatherIcon: View {
         case 0, 1: return isDay ? Color(red: 1.0, green: 0.55, blue: 0.10)
                                  : Color(red: 0.85, green: 0.80, blue: 0.55)
         // 第二层是太阳/月亮：照苹果金黄
-        case 49: return Color(red: 1.0, green: 0.75, blue: 0.05)
-        case 50, 101, 104: return Color(red: 0.85, green: 0.70, blue: 0.45)
+        case 49, 50, 101, 104: return Color(red: 1.0, green: 0.75, blue: 0.05)
         case 102, 103, 105: return Color(red: 0.92, green: 0.85, blue: 0.68)
         case 2: return isDay ? sun : Color(red: 0.98, green: 0.85, blue: 0.45)
         case 45, 48: return onLightBackground ? Color(red: 0.38, green: 0.43, blue: 0.48) : Color(red: 0.78, green: 0.81, blue: 0.84)
