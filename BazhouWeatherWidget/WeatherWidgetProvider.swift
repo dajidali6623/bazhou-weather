@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import WidgetKit
 
@@ -28,8 +29,10 @@ struct WeatherWidgetEntry: TimelineEntry {
     var sunset: String? = nil
     /// 未来 5 日预报（大尺寸逐日温度条用），取不到为空。
     var daily: [DailyItem] = []
-    /// 没填当前源 Key：小组件提示长按编辑选源并填 Key。
+    /// 没填 Key：小组件提示长按编辑填 Key（数据源默认跟随 App，不用选）。
     var needsToken: Bool = false
+    /// 显示的是回退的旧快照（抓取失败时不横线，更新行标日期+源名）。
+    var isStaleFallback: Bool = false
     var isCurrentLocation: Bool = false
     var sourceTitle: String? = nil
     var isFailed: Bool = false
@@ -43,8 +46,7 @@ struct WeatherWidgetEntry: TimelineEntry {
         case invalidKey        // Key 错/无权限
         case rateLimited       // 限流/额度
         case network           // 断网/超时
-        case editKeyNeedsSource // 编辑里填了 Key 但没明确选源，无法确认 Key 属于哪个源
-        case noData            // 暂无数据（快照不合格等）
+        case noData            // 暂无数据（无快照且抓取失败）
     }
 
     struct DailyItem: Identifiable {
@@ -131,12 +133,14 @@ struct WeatherWidgetEntry: TimelineEntry {
         return "明天气温与今天相近，最高气温\(highText)"
     }
 
-    /// 数据抓取时间「更新 HH:mm」；无数据（请求失败）时不显示，避免误导。
+    /// 数据抓取时间「更新 HH:mm」；回退旧快照跨天时带日期，不冒充刚更新的。
+    /// 无数据（请求失败且无旧快照）时不显示，避免误导。
     var updatedText: String? {
         guard temperature != nil else { return nil }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "HH:mm"
+        formatter.dateFormat = Calendar.current.isDateInToday(date)
+            ? "HH:mm" : "M月d日 HH:mm"
         return "更新 \(formatter.string(from: date))" + (sourceTitle.map { " · \($0)" } ?? "")
     }
 
@@ -208,27 +212,28 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
         if context.isPreview {
             return .placeholder()
         }
-        // snapshot 不拉网络。只展示合格快照：温度非空、同源、
-        // 与共享区当前城市一致、6 小时内；不合格不拿旧城市/假数据冒充，
-        // 显示明确的暂无数据状态（占位示例只在预览里且标「示例」）。
-        let source = configuration.dataSource.source
-            ?? SharedPlaceStore.loadDataSourceIfPresent() ?? .caiyun
+        // snapshot 不拉网络。快照优先：只要有温度非空的快照就展示，
+        // 不再因共享区数据源对不上/超过 6 小时就横线——快照本身就是
+        // 主 App（或小组件上次）成功抓到的数据，更新行标日期+源名。
+        // 仅当共享区明确是另一个城市时才不用旧城市快照。
         let currentPlace = SharedPlaceStore.loadIfPresent()
         if let snapshot = SharedPlaceStore.loadSnapshot(),
-           snapshot.temperature != nil,
-           snapshot.sourceRaw == source.rawValue,
            currentPlace == nil
-               || snapshot.place.favoriteKey == currentPlace?.favoriteKey,
-           Date().timeIntervalSince(snapshot.fetchedAt) <= 6 * 3600 {
-            return WidgetWeatherFetcher.snapshotEntry(snapshot)
+               || snapshot.place.favoriteKey == currentPlace?.favoriteKey {
+            var entry = WidgetWeatherFetcher.snapshotEntry(snapshot)
+            entry.isStaleFallback =
+                Date().timeIntervalSince(snapshot.fetchedAt) > 50 * 60
+            return entry
         }
+        let source = configuration.dataSource.source
+            ?? SharedPlaceStore.loadDataSourceIfPresent()
         var entry = WeatherWidgetEntry(
             date: Date(), placeName: (currentPlace ?? .bazhou).name,
             temperature: nil, weatherCode: nil, isDay: true,
             high: nil, low: nil, precipitationProbability: nil,
             hourly: [], rainHourly: [], usAQI: nil,
             isFailed: true, failure: .noData)
-        entry.sourceTitle = source.shortTitle
+        entry.sourceTitle = source?.shortTitle
         return entry
     }
 
@@ -239,12 +244,12 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
             configuredSource: configuration.dataSource.source)
         let minutes: Int
         if entry.temperature != nil {
-            minutes = 20
+            // 回退旧数据时早点重试抓新数据，不等满 20 分钟。
+            minutes = entry.isStaleFallback ? 10 : 20
         } else {
             switch entry.failure {
             case .network, .noData, nil: minutes = 5
-            case .rateLimited, .missingKey, .invalidKey,
-                 .editKeyNeedsSource: minutes = 30
+            case .rateLimited, .missingKey, .invalidKey: minutes = 30
             }
         }
         let next = Calendar.current.date(byAdding: .minute, value: minutes, to: Date())
@@ -253,92 +258,198 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
     }
 }
 
-/// 小组件数据源规则：
-/// - 编辑小组件里明确选了源（彩云/腾讯/高德）就以编辑选择为准；
-///   选「跟随 App」才跟随共享区里主 App 的选择。共享区不通且跟随
-///   时默认彩云，但更新行会标源名，不冒充。
-/// - Key 按源分槽：共享区 Key 只打它自己那个源；编辑 Key 只在
-///   编辑里明确选了对应源时才用（跟随模式下无法确认编辑 Key
-///   属于哪个源，绝不拿它打共享区的源）。共享 Key 失败时，
-///   同源的编辑 Key 再试一次。
-/// - 城市优先共享区当前城市；切城市后不用旧快照城市自查，
-///   快照也只在与当前城市一致时才展示。
+/// 小组件数据源规则（da 2026-12-29：默认跟随 App，不要让他选源）：
+/// - 编辑里默认「跟随 App」：优先用主 App 快照（与首页同一份），
+///   其次按快照源/共享区源抓取。编辑里以前明确选过源的仍尊重，
+///   但不要求选——没选也照常工作。
+/// - 编辑 Key 在跟随模式下直接可用，不再因「无法确认归属」拦下：
+///   先按推断的源用（快照源 → 共享区源 → Key 格式识别 → 上次
+///   成功识别结果），失败再依次试其他源，哪个源认这个 Key 就用
+///   哪个，并记住识别结果下次直达。共享区 Key 按槽对应源使用，
+///   共享源过期/对不上时其他槽的 Key 也会兜底试。
+/// - 抓取全失败时回退旧快照（不限时长，更新行标日期+源名），
+///   不显示横线；只有从没成功过、又没 Key 时才提示填 Key。
+/// - 小组件自己抓成功后把结果存为快照（本机+共享区），共享区
+///   不通时下次失败也能回退自己上次的数据。
+/// - 城市优先共享区当前城市，其次快照城市，最后默认巴州区。
 enum WidgetWeatherFetcher {
     static func fetchEntry(configuredKey: String? = nil,
                            configuredSource: WeatherDataSource? = nil) async -> WeatherWidgetEntry {
         let sharedSource = SharedPlaceStore.loadDataSourceIfPresent()
-        let source = configuredSource ?? sharedSource ?? .caiyun
         let currentPlace = SharedPlaceStore.loadIfPresent()
-        let place = currentPlace ?? .bazhou
+        let snapshot = SharedPlaceStore.loadSnapshot()
+        let place = currentPlace ?? snapshot?.place ?? .bazhou
+        let snapshotMatchesPlace = snapshot != nil
+            && (currentPlace == nil
+                || snapshot?.place.favoriteKey == currentPlace?.favoriteKey)
 
-        func usableSnapshot(maxAge: TimeInterval) -> SharedWeatherSnapshot? {
-            guard let snapshot = SharedPlaceStore.loadSnapshot(),
-                  snapshot.temperature != nil,
-                  snapshot.sourceRaw == source.rawValue,
-                  currentPlace == nil
-                      || snapshot.place.favoriteKey == currentPlace?.favoriteKey,
-                  Date().timeIntervalSince(snapshot.fetchedAt) <= maxAge
-            else { return nil }
-            return snapshot
-        }
-
-        // 优先主 App 同一份快照（50 分钟内、同源、同城市）：与首页完全一致。
-        if let snapshot = usableSnapshot(maxAge: 50 * 60) {
+        // 快照优先：50 分钟内同城市直接用，与首页完全一致。
+        // 不校验共享区数据源——共享源可能是过期的旧值（主 App 已切
+        // 腾讯、共享区还停在彩云），快照才是最近一次成功抓取的实据，
+        // 源名在更新行如实标注。
+        if let snapshot, snapshotMatchesPlace,
+           Date().timeIntervalSince(snapshot.fetchedAt) <= 50 * 60 {
             return await supplementDaily(snapshotEntry(snapshot), place: place)
         }
 
         let editKey = configuredKey?
             .components(separatedBy: .whitespacesAndNewlines).joined()
-        var candidateKeys: [String] = []
-        if let sharedKey = SharedPlaceStore.loadKey(for: source) {
-            candidateKeys.append(sharedKey)
+        let usableEditKey = (editKey?.isEmpty == false) ? editKey : nil
+        let sharedKeys = SharedPlaceStore.loadAllKeys()
+
+        // 源的尝试顺序：证据越强越靠前。
+        var sourceOrder: [WeatherDataSource] = []
+        func pushSource(_ source: WeatherDataSource?) {
+            if let source, !sourceOrder.contains(source) {
+                sourceOrder.append(source)
+            }
         }
-        // 编辑 Key 只打它对应的源：明确选源时才确认归属。
-        if configuredSource != nil, let editKey, !editKey.isEmpty,
-           !candidateKeys.contains(editKey) {
-            candidateKeys.append(editKey)
+        pushSource(configuredSource)
+        if configuredSource == nil {
+            // 跟随 App：快照源是主 App 最近实际用的源，最可信；
+            // 其次共享区记录的源；再其次按编辑 Key 格式/上次识别推断；
+            // 共享区只填了一个槽的 Key 时，那个源也是证据。
+            pushSource(snapshot.flatMap {
+                WeatherDataSource(rawValue: $0.sourceRaw)
+            })
+            pushSource(sharedSource)
+            pushSource(inferredSource(forEditKey: usableEditKey))
+            if sharedKeys.count == 1 {
+                pushSource(sharedKeys.keys.first)
+            }
         }
+        let hasEvidence = !sourceOrder.isEmpty
+        for source in WeatherDataSource.allCases { pushSource(source) }
+
+        // 尝试清单：先首选源（共享 Key、编辑 Key），再其他共享槽，
+        // 最后编辑 Key 依次试其余源（自动识别 Key 对应源）。
+        var attempts: [(source: WeatherDataSource, key: String)] = []
+        func addAttempt(_ source: WeatherDataSource, _ key: String?) {
+            guard let key, !key.isEmpty,
+                  !attempts.contains(where: {
+                      $0.source == source && $0.key == key
+                  }) else { return }
+            attempts.append((source, key))
+        }
+        if hasEvidence, let preferred = sourceOrder.first {
+            addAttempt(preferred, sharedKeys[preferred])
+            addAttempt(preferred, usableEditKey)
+        }
+        for source in sourceOrder { addAttempt(source, sharedKeys[source]) }
+        for source in sourceOrder { addAttempt(source, usableEditKey) }
 
         var lastFailure: WeatherWidgetEntry?
-        if candidateKeys.isEmpty {
-            let kind: WeatherWidgetEntry.FailureKind =
-                (editKey?.isEmpty == false && configuredSource == nil)
-                    ? .editKeyNeedsSource : .missingKey
-            lastFailure = emptyEntry(place: place, failure: kind)
+        if attempts.isEmpty {
+            lastFailure = emptyEntry(place: place, failure: .missingKey)
         }
-        for key in candidateKeys {
+        for attempt in attempts {
             let fetched: WeatherWidgetEntry
-            switch source {
+            switch attempt.source {
             case .tencent:
-                fetched = await fetchTencentEntry(place: place, key: key)
+                fetched = await fetchTencentEntry(place: place, key: attempt.key)
             case .amap:
-                fetched = await fetchAmapEntry(place: place, key: key)
+                fetched = await fetchAmapEntry(place: place, key: attempt.key)
             case .caiyun:
-                fetched = await fetchCaiyunEntry(place: place, key: key)
+                fetched = await fetchCaiyunEntry(place: place, key: attempt.key)
             }
             var entry = fetched
             entry.isCurrentLocation = place.isCurrentLocation
-            entry.sourceTitle = source.shortTitle
+            entry.sourceTitle = attempt.source.shortTitle
             if entry.temperature != nil {
-                return await supplementDaily(entry, place: place)
+                let supplemented = await supplementDaily(entry, place: place)
+                // 存为快照供下次回退；编辑 Key 识别出的源记住，
+                // 下次跟随模式直达，不再逐个源试。
+                persistSnapshot(supplemented, place: place,
+                                source: attempt.source)
+                if let usableEditKey, attempt.key == usableEditKey {
+                    SharedPlaceStore.saveInferredSource(
+                        attempt.source,
+                        forKeyFingerprint: fingerprint(usableEditKey))
+                }
+                return supplemented
             }
             lastFailure = entry
-            // 共享 Key 失败继续试同源编辑 Key（候选列表已保证同源）。
+            // 断网时换源也没用，立刻回退旧快照，别把小组件时间预算耗光。
+            if entry.failure == .network { break }
         }
 
-        // 自查失败回退主 App 快照（6 小时内同源同城市，更新行标时间+源名）。
-        if let snapshot = usableSnapshot(maxAge: 6 * 3600) {
-            return await supplementDaily(snapshotEntry(snapshot), place: place)
+        // 抓取失败回退旧快照：不限时长、不看源对不对得上，
+        // 城市以快照标注为准、更新行标日期+源名，不横线。
+        if let snapshot {
+            var entry = snapshotEntry(snapshot)
+            entry.isStaleFallback =
+                Date().timeIntervalSince(snapshot.fetchedAt) > 50 * 60
+            return await supplementDaily(entry, place: snapshot.place)
         }
         var entry = lastFailure ?? emptyEntry(place: place, failure: .noData)
         entry.isCurrentLocation = place.isCurrentLocation
-        entry.sourceTitle = source.shortTitle
+        if entry.sourceTitle == nil {
+            entry.sourceTitle = sourceOrder.first?.shortTitle
+        }
         entry.isFailed = entry.failure != .missingKey
-            && entry.failure != .editKeyNeedsSource
         entry.needsToken = entry.failure == .missingKey
-            || entry.failure == .editKeyNeedsSource
             || entry.failure == .invalidKey
         return entry
+    }
+
+    /// 编辑 Key 对应源推断：上次成功识别结果优先，其次看格式——
+    /// 腾讯 Key 是多段连字符分组，高德是 32 位十六进制，
+    /// 彩云 Token 是无连字符的字母数字串。推断错了抓取失败后
+    /// 还会依次试其他源，这里只决定先试哪个。
+    static func inferredSource(forEditKey key: String?) -> WeatherDataSource? {
+        guard let key, !key.isEmpty else { return nil }
+        if let remembered = SharedPlaceStore.loadInferredSource(
+            forKeyFingerprint: fingerprint(key)) {
+            return remembered
+        }
+        let parts = key.split(separator: "-")
+        if parts.count >= 4,
+           parts.allSatisfy({ part in
+               part.count >= 4 && part.allSatisfy { $0.isLetter || $0.isNumber }
+           }) {
+            return .tencent
+        }
+        if key.count == 32, key.allSatisfy({ $0.isHexDigit }) {
+            return .amap
+        }
+        return .caiyun
+    }
+
+    /// Key 指纹（SHA-256 十六进制）：只存指纹+识别出的源，不存 Key 本身。
+    static func fingerprint(_ key: String) -> String {
+        SHA256.hash(data: Data(key.utf8))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// 小组件抓成功后存快照（本机标准区+共享区），下次失败回退用。
+    static func persistSnapshot(_ entry: WeatherWidgetEntry, place: Place,
+                                source: WeatherDataSource) {
+        guard entry.temperature != nil else { return }
+        SharedPlaceStore.saveSnapshot(SharedWeatherSnapshot(
+            place: place,
+            sourceRaw: source.rawValue,
+            fetchedAt: entry.date,
+            temperature: entry.temperature,
+            weatherCode: entry.weatherCode,
+            isDay: entry.isDay,
+            high: entry.high, low: entry.low,
+            precipitationProbability: entry.precipitationProbability,
+            hourly: entry.hourly.map {
+                .init(label: $0.label, temperature: $0.temperature,
+                      weatherCode: $0.weatherCode, isDay: $0.isDay,
+                      precipitationProbability: $0.precipitationProbability,
+                      isSunset: $0.isSunset, isSunrise: $0.isSunrise)
+            },
+            daily: entry.daily.map {
+                .init(label: $0.label, weekday: $0.weekday,
+                      isToday: $0.isToday, weatherCode: $0.weatherCode,
+                      nightWeatherCode: $0.nightWeatherCode,
+                      low: $0.low, high: $0.high,
+                      precipitationProbability: $0.precipitationProbability)
+            },
+            usAQI: entry.usAQI,
+            windSpeed: entry.windSpeed,
+            sunrise: entry.sunrise, sunset: entry.sunset))
     }
 
     static func dateKey(_ date: Date) -> String {
@@ -412,10 +523,8 @@ enum WidgetWeatherFetcher {
             high: nil, low: nil, precipitationProbability: nil,
             hourly: [], rainHourly: [], usAQI: nil,
             needsToken: failure == .missingKey
-                || failure == .editKeyNeedsSource
                 || failure == .invalidKey,
-            isFailed: failure != .missingKey
-                && failure != .editKeyNeedsSource,
+            isFailed: failure != .missingKey,
             failure: failure)
     }
 

@@ -46,7 +46,7 @@ enum SharedPlaceStore {
     /// 哪条通走哪条。都没通时（entitlements 被剥离）写入各自沙盒、
     /// 互不可见，小组件改走「编辑小组件」里填的 Token（见小组件配置）。
     private static var suites: [UserDefaults] {
-        var names = [appGroupID]
+        var names = [appGroupID, "\(appGroupID).widget"]
         if let bundleID = Bundle.main.bundleIdentifier {
             let mainID = bundleID.hasSuffix(".widget")
                 ? String(bundleID.dropLast(".widget".count)) : bundleID
@@ -157,23 +157,62 @@ enum SharedPlaceStore {
         }
     }
 
+    /// 共享区里所有已填的 Key（按源分槽）。小组件跟随 App 时据此
+    /// 兜底：共享区记录的数据源过期/缺失时，哪个槽有 Key 就试哪个源。
+    static func loadAllKeys() -> [WeatherDataSource: String] {
+        var keys: [WeatherDataSource: String] = [:]
+        for source in WeatherDataSource.allCases {
+            if let key = loadKey(for: source) { keys[source] = key }
+        }
+        return keys
+    }
+
+    // MARK: 编辑 Key 识别结果（小组件本机记忆，不存 Key 本身）
+
+    private static let inferredFingerprintKey = "weather.widgetInferredKeyFingerprint"
+    private static let inferredSourceKey = "weather.widgetInferredSource"
+
+    /// 记住「这个指纹的编辑 Key 属于哪个源」，下次跟随模式直达该源，
+    /// 不用逐个源试。只存 SHA-256 指纹，不存 Key。
+    static func saveInferredSource(_ source: WeatherDataSource,
+                                   forKeyFingerprint fingerprint: String) {
+        UserDefaults.standard.set(fingerprint, forKey: inferredFingerprintKey)
+        UserDefaults.standard.set(source.rawValue, forKey: inferredSourceKey)
+    }
+
+    static func loadInferredSource(
+        forKeyFingerprint fingerprint: String) -> WeatherDataSource? {
+        guard UserDefaults.standard.string(forKey: inferredFingerprintKey)
+                == fingerprint,
+              let raw = UserDefaults.standard.string(forKey: inferredSourceKey)
+        else { return nil }
+        return WeatherDataSource(rawValue: raw)
+    }
+
     static func saveSnapshot(_ snapshot: SharedWeatherSnapshot) {
-        // 温度为空的快照不落盘：否则会堵住小组件 50 分钟自查、只显示横线。
+        // 温度为空的快照不落盘：否则会堵住小组件自查、只显示横线。
         guard snapshot.temperature != nil,
               let data = try? JSONEncoder().encode(snapshot) else { return }
         for defaults in suites { defaults.set(data, forKey: snapshotKey) }
+        // 本机标准区也存一份：共享区不通（自签剥离 App Group）时，
+        // 小组件自己抓成功的数据下次失败还能回退，不横线。
+        UserDefaults.standard.set(data, forKey: snapshotKey)
     }
 
+    /// 最新一份温度非空快照（共享区各候选 + 本机标准区里取 fetchedAt
+    /// 最新者，避免某个过期 suite 的旧快照抢先被读到）。
     static func loadSnapshot() -> SharedWeatherSnapshot? {
-        for defaults in suites {
-            if let data = defaults.data(forKey: snapshotKey),
-               let snapshot = try? JSONDecoder().decode(
-                   SharedWeatherSnapshot.self, from: data),
-               snapshot.temperature != nil {
-                return snapshot
+        var newest: SharedWeatherSnapshot?
+        for defaults in suites + [UserDefaults.standard] {
+            guard let data = defaults.data(forKey: snapshotKey),
+                  let snapshot = try? JSONDecoder().decode(
+                      SharedWeatherSnapshot.self, from: data),
+                  snapshot.temperature != nil else { continue }
+            if newest == nil || snapshot.fetchedAt > newest!.fetchedAt {
+                newest = snapshot
             }
         }
-        return nil
+        return newest
     }
 
     /// 主 App 切换城市/定位成功后调用，写入共享区供小组件读取。

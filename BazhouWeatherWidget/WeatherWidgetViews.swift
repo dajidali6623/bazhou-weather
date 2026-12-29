@@ -54,13 +54,10 @@ struct WeatherWidgetView: View {
         switch entry.failure {
         case .missingKey:
             return small ? "长按编辑填 Key"
-                         : "还没填 Key · 长按编辑选数据源并填 Key"
+                         : "还没填 Key · 长按编辑把 App 里的 Key 粘进去"
         case .invalidKey:
             return small ? "Key 不对 · 长按编辑检查"
                          : "Key 不对或无权限 · 长按编辑检查 Key"
-        case .editKeyNeedsSource:
-            return small ? "长按编辑选数据源"
-                         : "长按编辑：数据源明确选与 Key 对应的那个"
         case .rateLimited:
             return small ? "请求太频繁 · 稍后再看"
                          : "请求太频繁或额度用完 · 稍后再看"
@@ -1105,7 +1102,6 @@ struct RectangularWidgetView: View {
             switch entry.failure {
             case .missingKey: return "还没填 Key · 长按编辑"
             case .invalidKey: return "Key 不对 · 长按编辑检查"
-            case .editKeyNeedsSource: return "长按编辑选数据源"
             case .rateLimited: return "请求太频繁 · 稍后再看"
             case .network: return "网络不通"
             case .noData, nil: return "暂无数据"
