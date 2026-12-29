@@ -562,7 +562,11 @@ extension WidgetWeatherFetcher {
                 var request = URLRequest(url: url)
                 request.timeoutInterval = 15
                 request.cachePolicy = .reloadIgnoringLocalCacheData
-                guard let (data, response) = try? await URLSession.shared.data(for: request),
+                // 串行限速闸：不并发打腾讯（每秒请求量上限）。
+                await TencentRequestGate.shared.acquire()
+                let result = try? await URLSession.shared.data(for: request)
+                await TencentRequestGate.shared.release()
+                guard let (data, response) = result,
                       (response as? HTTPURLResponse)
                         .map({ (200..<300).contains($0.statusCode) }) ?? false,
                       let decoded = try? JSONDecoder().decode(
@@ -574,16 +578,14 @@ extension WidgetWeatherFetcher {
             return nil
         }
 
-        async let nowTask = fetch(type: "now",
-                                  extra: [URLQueryItem(name: "added_fields",
-                                                       value: "air")])
-        async let futureTask = fetch(type: "future",
-                                     extra: [URLQueryItem(name: "get_md",
-                                                          value: "1")])
-        async let hoursTask = fetch(type: "hours")
-        let now = await nowTask
-        let future = await futureTask
-        let hours = await hoursTask
+        // 串行请求，不要并发打腾讯（每秒请求量上限）。
+        let now = await fetch(type: "now",
+                              extra: [URLQueryItem(name: "added_fields",
+                                                   value: "air")])
+        let future = await fetch(type: "future",
+                                 extra: [URLQueryItem(name: "get_md",
+                                                      value: "1")])
+        let hours = await fetch(type: "hours")
         guard let info = now?.result?.realtime?.first?.infos else {
             return emptyEntry(needsKey: false)
         }

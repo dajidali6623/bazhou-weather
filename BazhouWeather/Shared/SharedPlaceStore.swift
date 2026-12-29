@@ -160,3 +160,41 @@ enum SharedPlaceStore {
         return .bazhou
     }
 }
+
+/// 腾讯请求串行限速闸（da 2026-12-29 实测：腾讯提示每秒请求量上限）。
+/// 同一进程内所有腾讯请求排队单路通过，相邻两次请求开始间隔至少
+/// 550ms（约每秒不超过 2 次），不再并发打腾讯。主 App 与小组件是
+/// 两个进程，各自串行；偶发撞上时靠调用方的限流重试兜底。
+/// 本文件同时编进主 App 和 Widget Extension 两个 target。
+actor TencentRequestGate {
+    static let shared = TencentRequestGate()
+    private var locked = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var lastStart: Date?
+
+    /// 排队等轮到自己，并等够与上一次请求的最小间隔。
+    func acquire() async {
+        if locked {
+            await withCheckedContinuation { waiters.append($0) }
+            // 锁由 release() 直接转交，醒来时仍持有锁。
+        } else {
+            locked = true
+        }
+        if let lastStart {
+            let wait = 0.55 - Date().timeIntervalSince(lastStart)
+            if wait > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            }
+        }
+        lastStart = Date()
+    }
+
+    /// 请求结束放行下一个排队的（锁直接转交，不空转）。
+    func release() {
+        if waiters.isEmpty {
+            locked = false
+        } else {
+            waiters.removeFirst().resume()
+        }
+    }
+}

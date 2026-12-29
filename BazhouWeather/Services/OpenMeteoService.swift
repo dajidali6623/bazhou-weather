@@ -437,26 +437,25 @@ struct ForecastService {
     // MARK: 腾讯位置（设置切换到腾讯时）
 
     /// 腾讯位置 WebService 天气：实况（带空气质量）+ 未来 7 天 +
-    /// 未来 24 小时三个请求并发。逐小时/空气失败不拖垮整包。
+    /// 未来 24 小时三个请求串行限速（腾讯每秒请求量有上限，
+    /// da 2026-12-29 实测，并发会被限流）。逐小时失败不拖垮整包。
     /// 逐日只有 7 天，不足 10 天同彩云口径补齐缺的天数并注明。
     private func fetchTencentBundle(for place: Place) async throws -> WeatherBundle {
         let timeZone = TimeZone.current
         guard let key = Self.tencentKey() else {
             return emptyBundle(place: place, source: .tencent)
         }
-        async let nowTask = fetchTencent(place: place, key: key, type: "now",
+        // 串行请求，不要并发打腾讯（每秒请求量上限）。
+        let now = try await fetchTencent(place: place, key: key, type: "now",
                                          extra: [URLQueryItem(name: "added_fields",
                                                               value: "air")])
-        async let futureTask = fetchTencent(place: place, key: key, type: "future",
+        let future = try await fetchTencent(place: place, key: key, type: "future",
                                             extra: [URLQueryItem(name: "get_md",
                                                                  value: "1"),
                                                     URLQueryItem(name: "added_fields",
                                                                  value: "air")])
-        async let hoursTask = try? fetchTencent(place: place, key: key,
-                                                type: "hours")
-        let now = try await nowTask
-        let future = try await futureTask
-        let hours = await hoursTask
+        let hours = try? await fetchTencent(place: place, key: key,
+                                            type: "hours")
         guard now.result?.realtime?.first?.infos != nil
                 || !(future.result?.forecast?.first?.infos ?? []).isEmpty else {
             throw ForecastServiceError.tencent(
@@ -507,12 +506,33 @@ struct ForecastService {
             URLQueryItem(name: "output", value: "json")
         ] + extra
         guard let url = components?.url else { throw ForecastServiceError.badURL }
-        let response = try await get(url, as: TencentResponse.self, timeout: 10)
-        guard response.status == 0 else {
+        // 所有腾讯请求过串行限速闸（城市摘要、主页刷新共用），
+        // 不并发、间隔至少 550ms，避免触发每秒请求量上限。
+        for attempt in 0..<2 {
+            await TencentRequestGate.shared.acquire()
+            let response: TencentResponse
+            do {
+                response = try await get(url, as: TencentResponse.self, timeout: 10)
+            } catch {
+                await TencentRequestGate.shared.release()
+                throw error
+            }
+            await TencentRequestGate.shared.release()
+            if response.status == 0 { return response }
+            let message = response.message ?? ""
+            let rateLimited = message.contains("每秒") || message.contains("上限")
+                || message.contains("频率") || message.contains("限流")
+            // 限流（多半是小组件同刻也在请求）：等一等再串行重试一次。
+            if rateLimited, attempt == 0 {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                continue
+            }
             throw ForecastServiceError.tencent(
-                "腾讯返回异常（\(response.message ?? "status \(response.status ?? -1)")），请检查 Key 是否正确、是否勾了 WebServiceAPI、额度是否用完。")
+                rateLimited
+                    ? "腾讯请求太频繁（每秒请求量上限），已串行限速，请稍后下拉刷新。"
+                    : "腾讯返回异常（\(message.isEmpty ? "status \(response.status ?? -1)" : message)），请检查 Key 是否正确、是否勾了 WebServiceAPI、额度是否用完。")
         }
-        return response
+        throw ForecastServiceError.tencent("腾讯请求太频繁，请稍后下拉刷新。")
     }
 
     /// 腾讯 → 内部预报结构。没有的字段（体感、阵风、UV、降水概率等）
@@ -858,43 +878,33 @@ struct ForecastService {
         }
     }
 
-    /// 腾讯城市摘要：逐城市并发实况 + 今日逐日。
+    /// 腾讯城市摘要：逐城市串行限速（实况 + 今日逐日），
+    /// 不并发打腾讯（每秒请求量上限，da 2026-12-29 实测）。
     private func fetchTencentSummaries(for places: [Place]) async -> [String: CitySummary] {
         guard !places.isEmpty, let key = Self.tencentKey() else { return [:] }
-        return await withTaskGroup(of: (String, CitySummary?).self) { group in
-            for place in places {
-                group.addTask {
-                    async let nowTask = try? fetchTencent(
-                        place: place, key: key, type: "now")
-                    async let futureTask = try? fetchTencent(
-                        place: place, key: key, type: "future")
-                    let now = await nowTask
-                    let future = await futureTask
-                    guard now != nil || future != nil else {
-                        return (place.favoriteKey, nil)
-                    }
-                    let info = now?.result?.realtime?.first?.infos
-                    let today = future?.result?.forecast?.first?.infos?.first
-                    let hour = Calendar.current.component(.hour, from: Date())
-                    return (place.favoriteKey, CitySummary(
-                        temperature: info?.temperature?.value,
-                        weatherCode: TencentWeather.weatherCode(info?.weather),
-                        isDay: (7..<19).contains(hour),
-                        high: [today?.day?.temperature?.value,
-                               today?.night?.temperature?.value]
-                            .compactMap { $0 }.max(),
-                        low: [today?.day?.temperature?.value,
-                              today?.night?.temperature?.value]
-                            .compactMap { $0 }.min(),
-                        fetchedAt: Date()))
-                }
-            }
-            var summaries: [String: CitySummary] = [:]
-            for await (key, summary) in group {
-                if let summary { summaries[key] = summary }
-            }
-            return summaries
+        var summaries: [String: CitySummary] = [:]
+        for place in places {
+            let now = try? await fetchTencent(
+                place: place, key: key, type: "now")
+            let future = try? await fetchTencent(
+                place: place, key: key, type: "future")
+            guard now != nil || future != nil else { continue }
+            let info = now?.result?.realtime?.first?.infos
+            let today = future?.result?.forecast?.first?.infos?.first
+            let hour = Calendar.current.component(.hour, from: Date())
+            summaries[place.favoriteKey] = CitySummary(
+                temperature: info?.temperature?.value,
+                weatherCode: TencentWeather.weatherCode(info?.weather),
+                isDay: (7..<19).contains(hour),
+                high: [today?.day?.temperature?.value,
+                       today?.night?.temperature?.value]
+                    .compactMap { $0 }.max(),
+                low: [today?.day?.temperature?.value,
+                      today?.night?.temperature?.value]
+                    .compactMap { $0 }.min(),
+                fetchedAt: Date())
         }
+        return summaries
     }
 
     /// 高德城市摘要：逐城市逆地理编码 + 实况 + 今日逐日。
