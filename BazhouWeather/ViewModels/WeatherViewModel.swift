@@ -72,18 +72,38 @@ final class WeatherViewModel: ObservableObject {
         let snapshotData = UserDefaults.standard.data(forKey: Self.snapshotKey)
             ?? UserDefaults(suiteName: SharedPlaceStore.appGroupID)?
                 .data(forKey: Self.snapshotKey)
-        if let snapshotData {
-            cachedSnapshot = try? JSONDecoder().decode(CachedWeatherSnapshot.self,
-                                                       from: snapshotData)
+        if let snapshotData,
+           let snapshot = try? JSONDecoder().decode(CachedWeatherSnapshot.self,
+                                                    from: snapshotData),
+           // 启动页快照只认同城市、同数据源、6 小时内且未跨天、温度非空的；
+           // 旧版无源/城市字段的快照不冒充当前数据，直接走刷新。
+           snapshot.temperature != nil,
+           snapshot.placeKey == place.favoriteKey,
+           snapshot.sourceRaw == ForecastService.selectedSource.rawValue,
+           Date().timeIntervalSince(snapshot.fetchedAt) <= 6 * 3600,
+           Calendar.current.isDateInToday(snapshot.fetchedAt) {
+            cachedSnapshot = snapshot
         }
-        // 完整预报缓存：与上次选中地点一致就直接进主页显示，后台再刷新，
-        // 启动不再等网络。地点对不上（切了城市还没拉到就退出）则不用，
-        // 避免显示错城市。
+        // 完整预报缓存：同城市才进主页，后台再刷新。源不符/过期/跨天时
+        // 仍可作离线旧数据展示，但必须标明旧数据与来源（见 notice），
+        // 且逐日里过去的日期先剔掉，「今天」不得是昨天。
         if let cached = Self.loadCachedBundle(),
-           cached.place.favoriteKey == place.favoriteKey {
-            state = .loaded(cached.bundle)
+           cached.place.favoriteKey == place.favoriteKey,
+           cached.bundle.main.current?.temperature != nil {
+            let bundle = Self.trimmingPastDays(cached.bundle)
+            state = .loaded(bundle)
             hasCachedBundle = true
             isShowingCache = true
+            let sourceMatches = cached.sourceRaw
+                == ForecastService.selectedSource.rawValue
+            let fresh = Date().timeIntervalSince(cached.fetchedAt) <= 6 * 3600
+                && Calendar.current.isDateInToday(cached.fetchedAt)
+            if !sourceMatches || !fresh {
+                let sourceName = cached.sourceRaw
+                    .flatMap { WeatherDataSource(rawValue: $0)?.title }
+                    ?? cached.dataSourceName ?? "旧数据源"
+                notice = "显示的是\(sourceName)的旧数据（更新于\(cached.fetchedAt.formatted(date: .abbreviated, time: .shortened))），正在按当前数据源刷新。"
+            }
         }
     }
 
@@ -101,9 +121,52 @@ final class WeatherViewModel: ObservableObject {
         return try? JSONDecoder().decode(CachedWeatherBundle.self, from: data)
     }
 
+    /// 剔掉逐日里已经过去的日期（各字段数组同步截断），
+    /// 保证逐日第一行「今天」不是昨天；全是过去日期则逐日置空。
+    nonisolated private static func trimmingPastDays(
+        _ bundle: WeatherBundle) -> WeatherBundle {
+        guard var daily = bundle.main.daily, !daily.time.isEmpty else {
+            return bundle
+        }
+        var calendar = Calendar.current
+        calendar.timeZone = bundle.timeZone
+        let todayStart = calendar.startOfDay(for: Date())
+        let dropCount = daily.time.prefix { raw in
+            guard let date = APIDate.parse(String(raw.prefix(10)),
+                                           timeZone: bundle.timeZone)
+            else { return false }
+            return date < todayStart
+        }.count
+        guard dropCount > 0 else { return bundle }
+        if dropCount >= daily.time.count {
+            var copy = bundle
+            copy.main.daily = nil
+            return copy
+        }
+        func trimmed<T>(_ array: [T?]?) -> [T?]? {
+            array.map { Array($0.dropFirst(dropCount)) }
+        }
+        daily.time = Array(daily.time.dropFirst(dropCount))
+        daily.weatherCode = trimmed(daily.weatherCode)
+        daily.nightWeatherCode = trimmed(daily.nightWeatherCode)
+        daily.temperatureMax = trimmed(daily.temperatureMax)
+        daily.temperatureMin = trimmed(daily.temperatureMin)
+        daily.sunrise = trimmed(daily.sunrise)
+        daily.sunset = trimmed(daily.sunset)
+        daily.uvIndexMax = trimmed(daily.uvIndexMax)
+        daily.precipitationProbabilityMax = trimmed(daily.precipitationProbabilityMax)
+        daily.windSpeedMax = trimmed(daily.windSpeedMax)
+        daily.windDirectionDominant = trimmed(daily.windDirectionDominant)
+        daily.usAQI = trimmed(daily.usAQI)
+        var copy = bundle
+        copy.main.daily = daily
+        return copy
+    }
+
     /// 后台落盘，不阻塞主线程刷新完成后的界面更新。
     private func saveCachedBundle(_ bundle: WeatherBundle) {
-        let cached = CachedWeatherBundle(bundle: bundle)
+        let cached = CachedWeatherBundle(bundle: bundle,
+                                         sourceRaw: ForecastService.selectedSource.rawValue)
         Task.detached(priority: .utility) {
             guard let url = Self.bundleCacheURL,
                   let data = try? JSONEncoder().encode(cached) else { return }
@@ -157,13 +220,27 @@ final class WeatherViewModel: ObservableObject {
             let bundle = try await task.value
             // 期间已切到新地点：旧结果丢弃，不覆盖新地点的界面。
             guard generation == refreshGeneration else { return }
+            // 空包/实况温度为空（切到没填 Key 的源等）：同城市已有好数据
+            // 就保留旧数据 + 横幅说明，不把主页清空；没有好数据才进
+            // 明确的空状态。空包也不覆盖好缓存/快照/摘要。
+            guard bundle.main.current?.temperature != nil else {
+                if case .loaded(let existing) = state,
+                   existing.place.favoriteKey == targetPlace.favoriteKey,
+                   existing.main.current?.temperature != nil {
+                    notice = "当前数据源\(ForecastService.selectedSource.title)还没填 Key 或暂无数据，仍显示\(existing.dataSourceName)的上一份数据。去设置填好 Key 后下拉刷新。"
+                    isShowingCache = true
+                } else {
+                    state = .loaded(bundle)
+                    isShowingCache = false
+                    notice = nil
+                }
+                return
+            }
+            // 逐日第一行不得是过去日期（源偶发回昨天起算时剔掉）。
+            let bundle = Self.trimmingPastDays(bundle)
             state = .loaded(bundle)
             isShowingCache = false
             notice = nil
-            // 空包（没填 Key）不覆盖好缓存/快照/摘要。
-            guard bundle.main.current != nil || bundle.main.daily != nil else {
-                return
-            }
             saveSnapshot(bundle)
             saveCachedBundle(bundle)
             // 当前城市摘要顺手更新，城市列表里这张卡不用再等批量刷新。
@@ -176,9 +253,9 @@ final class WeatherViewModel: ObservableObject {
         } catch {
             guard generation == refreshGeneration else { return }
             if Self.isCancellation(error) { return }
-            if case .loaded = state {
-                notice = "刷新失败：\(error.localizedDescription)"
-                isShowingCache = false
+            if case .loaded(let existing) = state {
+                // 保留旧数据并标清来源/更新时间，不冒充刚刷新的。
+                notice = "刷新失败：\(error.localizedDescription) 仍显示\(existing.dataSourceName) \(existing.fetchedAt.formatted(date: .omitted, time: .shortened)) 的数据。"
             } else {
                 state = .failed(error.localizedDescription)
             }
@@ -187,7 +264,11 @@ final class WeatherViewModel: ObservableObject {
 
     /// 每次成功拉取后更新启动页缓存（本机 + App Group 共享区）。
     private func saveSnapshot(_ bundle: WeatherBundle) {
-        let snapshot = CachedWeatherSnapshot(bundle: bundle)
+        // 温度为空不写任何快照，避免堵住小组件自查/启动页显示横线。
+        guard bundle.main.current?.temperature != nil else { return }
+        let snapshot = CachedWeatherSnapshot(
+            bundle: bundle,
+            sourceRaw: ForecastService.selectedSource.rawValue)
         cachedSnapshot = snapshot
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         UserDefaults.standard.set(data, forKey: Self.snapshotKey)
@@ -244,6 +325,7 @@ final class WeatherViewModel: ObservableObject {
                                                    isToday: false),
                     isToday: index == 0,
                     weatherCode: daily?.weatherCode?[safe: index] ?? nil,
+                    nightWeatherCode: daily?.nightWeatherCode?[safe: index] ?? nil,
                     low: daily?.temperatureMin?[safe: index] ?? nil,
                     high: daily?.temperatureMax?[safe: index] ?? nil,
                     precipitationProbability:

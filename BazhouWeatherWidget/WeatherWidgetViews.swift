@@ -18,13 +18,15 @@ struct WeatherWidgetView: View {
     var body: some View {
         content
             .overlay(alignment: .bottom) {
-                if entry.needsToken || entry.isFailed {
-                    Text(entry.needsToken
-                         ? (family == .systemSmall ? "长按编辑填 Key"
-                            : "长按小组件 → 编辑小组件 → 选数据源并填 Key")
-                         : "暂无数据 · 点开 App 刷新")
+                // 锁屏小尺寸不叠底部胶囊挤压内容，原因写进矩形版详情行。
+                if family != .accessoryCircular,
+                   family != .accessoryRectangular,
+                   let hint = overlayHint {
+                    Text(hint)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(Color.black.opacity(0.35), in: Capsule())
@@ -44,15 +46,44 @@ struct WeatherWidgetView: View {
             }
     }
 
+    /// 底部胶囊文案：示例标「示例」；失败按原因给不同指引。
+    private var overlayHint: String? {
+        if entry.isExample { return "示例" }
+        guard entry.temperature == nil else { return nil }
+        let small = family == .systemSmall
+        switch entry.failure {
+        case .missingKey:
+            return small ? "长按编辑填 Key"
+                         : "还没填 Key · 长按编辑选数据源并填 Key"
+        case .invalidKey:
+            return small ? "Key 不对 · 长按编辑检查"
+                         : "Key 不对或无权限 · 长按编辑检查 Key"
+        case .editKeyNeedsSource:
+            return small ? "长按编辑选数据源"
+                         : "长按编辑：数据源明确选与 Key 对应的那个"
+        case .rateLimited:
+            return small ? "请求太频繁 · 稍后再看"
+                         : "请求太频繁或额度用完 · 稍后再看"
+        case .network:
+            return small ? "网络不通 · 点开 App 刷新"
+                         : "网络不通 · 点开 App 下拉刷新"
+        case .noData, nil:
+            return entry.isFailed || entry.needsToken
+                ? "暂无数据 · 点开 App 刷新" : nil
+        }
+    }
+
     private var adjustedEntry: WeatherWidgetEntry {
         var copy = entry
-        if colorScheme == .dark { copy.isDay = false }
+        // 昼夜与主 App 统一随系统外观：系统浅色即使实际夜晚也按白天，
+        // 系统深色按夜晚。逐小时图标仍按各自时刻昼夜，不动。
+        copy.isDay = colorScheme != .dark
         return copy
     }
 
     @ViewBuilder
     private var content: some View {
-        // 系统深色统一夜晚：小/大号当前图标与场景也切夜，不再白天太阳。
+        // 当前图标/背景昼夜随系统外观，与主 App 一致。
         let entry = adjustedEntry
         switch family {
         case .systemMedium:
@@ -72,7 +103,7 @@ struct WeatherWidgetView: View {
 // MARK: - 场景（与主 App AnimatedWeatherBackground.Scene 同判定、同色值）
 
 private enum WidgetScene {
-    case clear, cloudy, overcast, rain, thunder, snow, fog, haze, night, dawn, dusk
+    case clear, cloudy, overcast, rain, thunder, snow, fog, haze, dust, wind, night, dawn, dusk
 
     init(entry: WeatherWidgetEntry, isSystemDark: Bool) {
         let code = entry.sceneCode ?? entry.weatherCode
@@ -83,9 +114,17 @@ private enum WidgetScene {
             self = phase
             return
         }
-        // 雾霾：只有彩云 skycon 真报 HAZE（代码 49）才用灰调背景。
+        // 雾霾：只有数据源真报霾（代码 49）才用中灰背景，AQI 高不切。
         if code == 49 {
             self = .haze
+            return
+        }
+        if let code, [50, 101, 102, 104, 105].contains(code) {
+            self = .dust
+            return
+        }
+        if code == 103 {
+            self = entry.isDay ? .wind : .night
             return
         }
         switch code {
@@ -147,6 +186,8 @@ private enum WidgetScene {
                 return stops((0.16, 0.17, 0.19), (0.25, 0.26, 0.27), (0.36, 0.36, 0.34))
             case .haze:
                 return stops((0.24, 0.25, 0.27), (0.34, 0.35, 0.37), (0.44, 0.45, 0.47))
+            case .dust:
+                return stops((0.26, 0.24, 0.21), (0.37, 0.34, 0.30), (0.47, 0.43, 0.38))
             case .rain:
                 return stops((0.09, 0.14, 0.23), (0.16, 0.23, 0.34), (0.26, 0.35, 0.47))
             case .thunder:
@@ -172,6 +213,10 @@ private enum WidgetScene {
             return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.52, 0.63, 0.74))
         case .haze:
             return stops((0.66, 0.65, 0.62), (0.62, 0.61, 0.59), (0.57, 0.56, 0.54))
+        case .dust:
+            return stops((0.72, 0.64, 0.52), (0.68, 0.60, 0.49), (0.62, 0.54, 0.44))
+        case .wind:
+            return stops((0.24, 0.44, 0.66), (0.42, 0.60, 0.78), (0.48, 0.61, 0.74))
         case .dawn:
             return stops((0.16, 0.24, 0.48), (0.52, 0.42, 0.58), (0.96, 0.60, 0.36))
         case .dusk:
@@ -202,9 +247,9 @@ struct WidgetWeatherBackground: View {
                 case .clear:
                     sunGlow(size: size, strength: 1.0)
                     lensFlare(size: size)
-                case .cloudy:
+                case .cloudy, .wind:
                     sunGlow(size: size, strength: 0.45)
-                case .haze:
+                case .haze, .dust:
                     if entry.isDay { sunGlow(size: size, strength: 0.55) }
                 case .dawn, .dusk:
                     horizonGlow(size: size)
@@ -250,7 +295,7 @@ struct WidgetWeatherBackground: View {
         switch scene {
         case .clear:
             blobs = []
-        case .cloudy:
+        case .cloudy, .wind:
             blobs = [
                 Blob(x: 0.18, y: 0.06, width: 1.15, opacity: 0.50, tint: white),
                 Blob(x: 0.82, y: 0.13, width: 1.05, opacity: 0.44, tint: white),
@@ -288,7 +333,7 @@ struct WidgetWeatherBackground: View {
                 Blob(x: 0.85, y: 0.30, width: 1.20, opacity: 0.26, tint: tint),
                 Blob(x: 0.40, y: 0.55, width: 1.35, opacity: 0.24, tint: tint)
             ]
-        case .haze:
+        case .haze, .dust:
             let tint = Color(red: 0.93, green: 0.93, blue: 0.92)
             blobs = [
                 Blob(x: 0.30, y: 0.10, width: 1.30, opacity: 0.08, tint: tint),
@@ -472,7 +517,7 @@ struct WidgetWeatherBackground: View {
                 }
             }
             .frame(width: size.width, height: size.height)
-        case .fog, .haze:
+        case .fog, .haze, .dust:
             ZStack {
                 ForEach(0..<4, id: \.self) { layer in
                     Ellipse()
@@ -601,7 +646,7 @@ private struct HourlyRow: View {
     }
 }
 
-/// 状况图标+词（苹果式右上）：US AQI≥200 且非降水时按雾霾显示。
+/// 状况图标+词（苹果式右上）：只有真报霾（代码 49）才按雾霾显示，AQI 高不切。
 private struct ConditionBlock: View {
     var entry: WeatherWidgetEntry
     var iconSize: CGFloat = 24
@@ -614,7 +659,7 @@ private struct ConditionBlock: View {
     var body: some View {
         VStack(alignment: alignment, spacing: 1) {
             if isHaze {
-                Image(systemName: "sun.haze.fill")
+                Image(systemName: entry.isDay ? "sun.haze.fill" : "moon.haze.fill")
                     .font(.system(size: iconSize))
                     .symbolRenderingMode(.palette)
                     // 照苹果：第一层雾线白色、第二层太阳金黄，中灰底对比清楚
@@ -784,7 +829,8 @@ struct NightMediumWidgetView: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(entry.daily.prefix(5).enumerated()), id: \.offset) { _, day in
-                    NightDailyRow(day: day, range: temperatureRange)
+                    NightDailyRow(day: day, range: temperatureRange,
+                                  nightMode: true)
                         .frame(maxHeight: .infinity)
                 }
             }
@@ -806,6 +852,8 @@ struct NightMediumWidgetView: View {
 private struct NightDailyRow: View {
     var day: WeatherWidgetEntry.DailyItem
     var range: ClosedRange<Double>
+    /// 夜间版：今天行用夜间图标、未来用白天图标；白天版全用白天值。
+    var nightMode: Bool = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -813,7 +861,10 @@ private struct NightDailyRow: View {
                 .font(.system(size: 14, weight: .medium))
                 .lineLimit(1)
                 .frame(width: 32, alignment: .leading)
-            WeatherIcon(code: day.weatherCode, isDay: true, size: 16)
+            WeatherIcon(code: nightMode && day.isToday
+                            ? (day.nightWeatherCode ?? day.weatherCode)
+                            : day.weatherCode,
+                        isDay: !(nightMode && day.isToday), size: 16)
                 .frame(width: 26, height: 18)
             Text(number(day.low))
                 .font(.system(size: 14).monospacedDigit())
@@ -1049,6 +1100,17 @@ struct RectangularWidgetView: View {
     }
 
     private var rectangularDetail: String {
+        if entry.isExample { return "示例" }
+        if entry.temperature == nil {
+            switch entry.failure {
+            case .missingKey: return "还没填 Key · 长按编辑"
+            case .invalidKey: return "Key 不对 · 长按编辑检查"
+            case .editKeyNeedsSource: return "长按编辑选数据源"
+            case .rateLimited: return "请求太频繁 · 稍后再看"
+            case .network: return "网络不通"
+            case .noData, nil: return "暂无数据"
+            }
+        }
         let parts = [WeatherCodeInfo.text(entry.weatherCode),
                      "\(Format.temp(entry.high))/\(Format.temp(entry.low))"]
         return parts.joined(separator: " · ")

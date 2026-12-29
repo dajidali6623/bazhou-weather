@@ -18,7 +18,7 @@ struct WeatherWidgetEntry: TimelineEntry {
     var rainHourly: [RainItem]
     /// US AQI（Open-Meteo 空气质量模型估算）；取不到为 nil，中尺寸不显示该行。
     var usAQI: Double?
-    /// 背景场景代码：未来几小时明显降水提前切雨/雪、AQI≥200 切雾霾；
+    /// 背景场景代码：只跟当前实际状况（未来降水/AQI 高不提前切）；
     /// nil 时背景跟随当前 weatherCode。
     var sceneCode: Int? = nil
     /// 当前风速 km/h（中尺寸右下显示），取不到为 nil。
@@ -28,11 +28,24 @@ struct WeatherWidgetEntry: TimelineEntry {
     var sunset: String? = nil
     /// 未来 5 日预报（大尺寸逐日温度条用），取不到为空。
     var daily: [DailyItem] = []
-    /// 没填彩云 Token（纯彩云定版）：小组件提示去 App 设置填写。
+    /// 没填当前源 Key：小组件提示长按编辑选源并填 Key。
     var needsToken: Bool = false
     var isCurrentLocation: Bool = false
     var sourceTitle: String? = nil
     var isFailed: Bool = false
+    /// 失败原因分类，界面据此给不同人话提示（Key 错/没填/限流/断网分开）。
+    var failure: FailureKind? = nil
+    /// 占位示例数据（添加小组件预览用），界面必须标「示例」，不当真天气。
+    var isExample: Bool = false
+
+    enum FailureKind {
+        case missingKey        // 没填 Key
+        case invalidKey        // Key 错/无权限
+        case rateLimited       // 限流/额度
+        case network           // 断网/超时
+        case editKeyNeedsSource // 编辑里填了 Key 但没明确选源，无法确认 Key 属于哪个源
+        case noData            // 暂无数据（快照不合格等）
+    }
 
     struct DailyItem: Identifiable {
         var id: String { label }
@@ -40,7 +53,10 @@ struct WeatherWidgetEntry: TimelineEntry {
         /// 星期标签（今天也显示星期，苹果夜间小组件式）；空时回退 label。
         var weekday: String = ""
         var isToday: Bool
+        /// 白天值，与主 App 逐日行一致（大号/中号白天版今天行用）。
         var weatherCode: Int?
+        /// 夜间值，仅夜间版中号今天行用。
+        var nightWeatherCode: Int? = nil
         var low: Double?
         var high: Double?
         var precipitationProbability: Double?
@@ -96,24 +112,6 @@ struct WeatherWidgetEntry: TimelineEntry {
 
     var precipitationKindText: String { isSnow ? "降雪" : "降雨" }
 
-    /// 是否夜间（中号小组件夜间版判定）：按今日日出/日落时刻算，
-    /// 阴天/雨天 skycon 不分昼夜也不能误判白天；取不到时刻回退 isDay。
-    var isNightNow: Bool {
-        func minutes(_ text: String?) -> Int? {
-            guard let text else { return nil }
-            let parts = text.split(separator: ":")
-            guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1])
-            else { return nil }
-            return h * 60 + m
-        }
-        let now = Calendar.current.dateComponents([.hour, .minute], from: date)
-        let nowMinutes = (now.hour ?? 0) * 60 + (now.minute ?? 0)
-        if let sunset = minutes(sunset), let sunrise = minutes(sunrise) {
-            return nowMinutes >= sunset || nowMinutes < sunrise
-        }
-        return !isDay
-    }
-
     /// 夜间版左下一句话提示（苹果式）：跟明天最高温比今天，
     /// 如「明天气温升高，最高气温11°」；明天大概率降水先说降水。
     var tomorrowHint: String? {
@@ -154,7 +152,7 @@ struct WeatherWidgetEntry: TimelineEntry {
 
     /// 占位/快照用的示例数据（巴州区），不代表真实天气。
     static func placeholder(date: Date = Date()) -> WeatherWidgetEntry {
-        WeatherWidgetEntry(
+        var entry = WeatherWidgetEntry(
             date: date,
             placeName: Place.bazhou.name,
             temperature: 8,
@@ -190,10 +188,14 @@ struct WeatherWidgetEntry: TimelineEntry {
                           low: 3, high: 12, precipitationProbability: 10)
             ]
         )
+        entry.isExample = true
+        entry.sourceTitle = "示例"
+        return entry
     }
 }
 
-/// Timeline 提供者：每 30 分钟刷新一次。
+/// Timeline 提供者：成功约 20 分钟刷新，断网 5 分钟重试，
+/// Key 类问题等用户改配置（改完系统会 reload），不频繁空转。
 struct WeatherWidgetProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> WeatherWidgetEntry {
         .placeholder()
@@ -204,11 +206,28 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
         if context.isPreview {
             return .placeholder()
         }
-        // snapshot 不拉网络，避免与 timeline 背靠背双倍请求。
-        if let snapshot = SharedPlaceStore.loadSnapshot() {
+        // snapshot 不拉网络。只展示合格快照：温度非空、同源、
+        // 与共享区当前城市一致、6 小时内；不合格不拿旧城市/假数据冒充，
+        // 显示明确的暂无数据状态（占位示例只在预览里且标「示例」）。
+        let source = configuration.dataSource.source
+            ?? SharedPlaceStore.loadDataSourceIfPresent() ?? .caiyun
+        let currentPlace = SharedPlaceStore.loadIfPresent()
+        if let snapshot = SharedPlaceStore.loadSnapshot(),
+           snapshot.temperature != nil,
+           snapshot.sourceRaw == source.rawValue,
+           currentPlace == nil
+               || snapshot.place.favoriteKey == currentPlace?.favoriteKey,
+           Date().timeIntervalSince(snapshot.fetchedAt) <= 6 * 3600 {
             return WidgetWeatherFetcher.snapshotEntry(snapshot)
         }
-        return .placeholder()
+        var entry = WeatherWidgetEntry(
+            date: Date(), placeName: (currentPlace ?? .bazhou).name,
+            temperature: nil, weatherCode: nil, isDay: true,
+            high: nil, low: nil, precipitationProbability: nil,
+            hourly: [], rainHourly: [], usAQI: nil,
+            isFailed: true, failure: .noData)
+        entry.sourceTitle = source.shortTitle
+        return entry
     }
 
     func timeline(for configuration: WeatherWidgetConfigurationIntent,
@@ -216,70 +235,164 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
         let entry = await WidgetWeatherFetcher.fetchEntry(
             configuredKey: configuration.caiyunToken,
             configuredSource: configuration.dataSource.source)
-        // 成功 30 分钟后刷新；失败（横线）5 分钟后重试，
-        // 别让一次网络抖动把小组件晾半小时（build-87 da 实测）。
-        let minutes = entry.temperature == nil ? 5 : 20
+        let minutes: Int
+        if entry.temperature != nil {
+            minutes = 20
+        } else {
+            switch entry.failure {
+            case .network, .noData, nil: minutes = 5
+            case .rateLimited, .missingKey, .invalidKey,
+                 .editKeyNeedsSource: minutes = 30
+            }
+        }
         let next = Calendar.current.date(byAdding: .minute, value: minutes, to: Date())
             ?? Date().addingTimeInterval(Double(minutes) * 60)
         return Timeline(entries: [entry], policy: .after(next))
     }
 }
 
-/// 小组件数据源跟随主 App 设置切换彩云/腾讯/高德（da 2026-12-29 定版，心知已去掉），
-/// 选哪个调哪个，不混源。「编辑小组件」里只填当前源的那一个 Key，
-/// 不再三个源各填一个（da 2026-12-29 纠正）。
-/// Key 两条通道：
-/// 1. App Group 共享区（主 App 设置里填、同步过来，只存本机）优先——
-///    切换数据源时共享区里就是新源的 Key，不会误用编辑里留着的旧源 Key；
-/// 2. 「编辑小组件」里填的当前源 Key（系统存小组件配置，不依赖
-///    App Group，自签剥离 entitlements 也能读——共享区不通时的兜底；
-///    切换数据源后要把这里换成新源的 Key）。
-/// 城市从 App Group 共享区读主 App 当前城市，读不到回退默认巴州区。
+/// 小组件数据源规则：
+/// - 编辑小组件里明确选了源（彩云/腾讯/高德）就以编辑选择为准；
+///   选「跟随 App」才跟随共享区里主 App 的选择。共享区不通且跟随
+///   时默认彩云，但更新行会标源名，不冒充。
+/// - Key 按源分槽：共享区 Key 只打它自己那个源；编辑 Key 只在
+///   编辑里明确选了对应源时才用（跟随模式下无法确认编辑 Key
+///   属于哪个源，绝不拿它打共享区的源）。共享 Key 失败时，
+///   同源的编辑 Key 再试一次。
+/// - 城市优先共享区当前城市；切城市后不用旧快照城市自查，
+///   快照也只在与当前城市一致时才展示。
 enum WidgetWeatherFetcher {
     static func fetchEntry(configuredKey: String? = nil,
                            configuredSource: WeatherDataSource? = nil) async -> WeatherWidgetEntry {
-        // 数据源判定：共享区（主 App 写）> 编辑小组件里选的 > 彩云。
-        // 共享区不通时绝不默认彩云冒充主 App 的源。
         let sharedSource = SharedPlaceStore.loadDataSourceIfPresent()
-        let source = sharedSource ?? configuredSource ?? .caiyun
-        // 优先用主 App 同一份快照（50 分钟内、同源）：温度/状况与首页完全一致。
-        if let snapshot = SharedPlaceStore.loadSnapshot(),
-           snapshot.sourceRaw == source.rawValue,
-           snapshot.place.favoriteKey == SharedPlaceStore.load().favoriteKey,
-           Date().timeIntervalSince(snapshot.fetchedAt) <= 50 * 60 {
+        let source = configuredSource ?? sharedSource ?? .caiyun
+        let currentPlace = SharedPlaceStore.loadIfPresent()
+        let place = currentPlace ?? .bazhou
+
+        func usableSnapshot(maxAge: TimeInterval) -> SharedWeatherSnapshot? {
+            guard let snapshot = SharedPlaceStore.loadSnapshot(),
+                  snapshot.temperature != nil,
+                  snapshot.sourceRaw == source.rawValue,
+                  currentPlace == nil
+                      || snapshot.place.favoriteKey == currentPlace?.favoriteKey,
+                  Date().timeIntervalSince(snapshot.fetchedAt) <= maxAge
+            else { return nil }
+            return snapshot
+        }
+
+        // 优先主 App 同一份快照（50 分钟内、同源、同城市）：与首页完全一致。
+        if let snapshot = usableSnapshot(maxAge: 50 * 60) {
             return snapshotEntry(snapshot)
         }
-        let place = SharedPlaceStore.loadSnapshot()?.place ?? SharedPlaceStore.load()
-        let fetched: WeatherWidgetEntry
-        switch source {
-        case .tencent:
-            fetched = await fetchTencentEntry(place: place,
-                                              configuredKey: configuredKey)
-        case .amap:
-            fetched = await fetchAmapEntry(place: place,
-                                           configuredKey: configuredKey)
-        case .caiyun:
-            fetched = await fetchCaiyunEntry(place: place,
-                                             configuredKey: configuredKey)
+
+        let editKey = configuredKey?
+            .components(separatedBy: .whitespacesAndNewlines).joined()
+        var candidateKeys: [String] = []
+        if let sharedKey = SharedPlaceStore.loadKey(for: source) {
+            candidateKeys.append(sharedKey)
         }
-        var entry = fetched
+        // 编辑 Key 只打它对应的源：明确选源时才确认归属。
+        if configuredSource != nil, let editKey, !editKey.isEmpty,
+           !candidateKeys.contains(editKey) {
+            candidateKeys.append(editKey)
+        }
+
+        var lastFailure: WeatherWidgetEntry?
+        if candidateKeys.isEmpty {
+            let kind: WeatherWidgetEntry.FailureKind =
+                (editKey?.isEmpty == false && configuredSource == nil)
+                    ? .editKeyNeedsSource : .missingKey
+            lastFailure = emptyEntry(place: place, failure: kind)
+        }
+        for key in candidateKeys {
+            let fetched: WeatherWidgetEntry
+            switch source {
+            case .tencent:
+                fetched = await fetchTencentEntry(place: place, key: key)
+            case .amap:
+                fetched = await fetchAmapEntry(place: place, key: key)
+            case .caiyun:
+                fetched = await fetchCaiyunEntry(place: place, key: key)
+            }
+            var entry = fetched
+            entry.isCurrentLocation = place.isCurrentLocation
+            entry.sourceTitle = source.shortTitle
+            if entry.temperature != nil {
+                return entry
+            }
+            lastFailure = entry
+            // 共享 Key 失败继续试同源编辑 Key（候选列表已保证同源）。
+        }
+
+        // 自查失败回退主 App 快照（6 小时内同源同城市，更新行标时间+源名）。
+        if let snapshot = usableSnapshot(maxAge: 6 * 3600) {
+            return snapshotEntry(snapshot)
+        }
+        var entry = lastFailure ?? emptyEntry(place: place, failure: .noData)
         entry.isCurrentLocation = place.isCurrentLocation
         entry.sourceTitle = source.shortTitle
-        if entry.temperature == nil {
-            entry.isFailed = !entry.needsToken
-            // 自己查失败时回退主 App 快照（6 小时内同源），不显示横线/假数据。
-            if let snapshot = SharedPlaceStore.loadSnapshot(),
-               snapshot.sourceRaw == source.rawValue,
-           snapshot.place.favoriteKey == SharedPlaceStore.load().favoriteKey,
-               Date().timeIntervalSince(snapshot.fetchedAt) <= 6 * 3600 {
-                return snapshotEntry(snapshot)
-            }
-        }
+        entry.isFailed = entry.failure != .missingKey
+            && entry.failure != .editKeyNeedsSource
+        entry.needsToken = entry.failure == .missingKey
+            || entry.failure == .editKeyNeedsSource
+            || entry.failure == .invalidKey
         return entry
     }
 
-    static func snapshotEntry(_ snapshot: SharedWeatherSnapshot) -> WeatherWidgetEntry {
+    static func emptyEntry(place: Place,
+                           failure: WeatherWidgetEntry.FailureKind)
+        -> WeatherWidgetEntry {
         WeatherWidgetEntry(
+            date: Date(), placeName: place.name,
+            temperature: nil, weatherCode: nil, isDay: true,
+            high: nil, low: nil, precipitationProbability: nil,
+            hourly: [], rainHourly: [], usAQI: nil,
+            needsToken: failure == .missingKey
+                || failure == .editKeyNeedsSource
+                || failure == .invalidKey,
+            isFailed: failure != .missingKey
+                && failure != .editKeyNeedsSource,
+            failure: failure)
+    }
+
+    /// HTTP 状态/服务端消息 → 失败原因（Key 错、限流分开提示）。
+    static func classify(httpStatus: Int?, message: String?)
+        -> WeatherWidgetEntry.FailureKind {
+        if httpStatus == 401 || httpStatus == 403 { return .invalidKey }
+        if httpStatus == 429 { return .rateLimited }
+        let text = (message ?? "").lowercased()
+        if text.contains("每秒") || text.contains("上限")
+            || text.contains("频率") || text.contains("限流")
+            || text.contains("quota") || text.contains("额度")
+            || text.contains("次数") || text.contains("too many")
+            || text.contains("limit") || text.contains("over_query") {
+            return .rateLimited
+        }
+        if text.contains("token") || text.contains("key")
+            || text.contains("invalid") || text.contains("unauthorized")
+            || text.contains("permission") || text.contains("鉴权")
+            || text.contains("无效") || text.contains("未授权")
+            || text.contains("没有权限") || text.contains("incorrect") {
+            return .invalidKey
+        }
+        return .noData
+    }
+
+    static func snapshotEntry(_ snapshot: SharedWeatherSnapshot) -> WeatherWidgetEntry {
+        // 快照跨天时逐日整体前移：昨天那行不能还标「今天」。
+        let elapsedDays = Calendar.current.dateComponents(
+            [.day],
+            from: Calendar.current.startOfDay(for: snapshot.fetchedAt),
+            to: Calendar.current.startOfDay(for: Date())).day ?? 0
+        var snapshotDaily = Array(snapshot.daily.dropFirst(max(elapsedDays, 0)))
+        if !snapshotDaily.isEmpty {
+            snapshotDaily[0].label = "今天"
+            snapshotDaily[0].isToday = true
+            for index in snapshotDaily.indices.dropFirst() {
+                snapshotDaily[index].isToday = false
+            }
+        }
+        return WeatherWidgetEntry(
             date: snapshot.fetchedAt,
             placeName: snapshot.place.name,
             temperature: snapshot.temperature,
@@ -298,9 +411,11 @@ enum WidgetWeatherFetcher {
             sceneCode: snapshot.weatherCode,
             windSpeed: snapshot.windSpeed,
             sunrise: snapshot.sunrise, sunset: snapshot.sunset,
-            daily: snapshot.daily.map {
+            daily: snapshotDaily.map {
                 .init(label: $0.label, weekday: $0.weekday, isToday: $0.isToday,
-                      weatherCode: $0.weatherCode, low: $0.low, high: $0.high,
+                      weatherCode: $0.weatherCode,
+                      nightWeatherCode: $0.nightWeatherCode,
+                      low: $0.low, high: $0.high,
                       precipitationProbability: $0.precipitationProbability)
             },
             isCurrentLocation: snapshot.place.isCurrentLocation,
@@ -308,39 +423,20 @@ enum WidgetWeatherFetcher {
     }
 
     private static func fetchCaiyunEntry(place: Place,
-                                         configuredKey: String?) async -> WeatherWidgetEntry {
-        // 粘贴的 Token 可能带首尾/中间空白，全部去掉再用。
-        let configured = configuredKey?
-            .components(separatedBy: .whitespacesAndNewlines).joined()
-        let token = SharedPlaceStore.loadCaiyunToken()
-            ?? (configured?.isEmpty == false ? configured : nil)
-        guard let token else {
-            return WeatherWidgetEntry(
-                date: Date(), placeName: place.name,
-                temperature: nil, weatherCode: nil, isDay: true,
-                high: nil, low: nil, precipitationProbability: nil,
-                hourly: [], rainHourly: [], usAQI: nil,
-                needsToken: true
-            )
-        }
-        guard let response = await fetchCaiyun(place: place, token: token),
-              response.status == "ok" else {
-            return WeatherWidgetEntry(
-                date: Date(), placeName: place.name,
-                temperature: nil, weatherCode: nil, isDay: true,
-                high: nil, low: nil, precipitationProbability: nil,
-                hourly: [], rainHourly: [], usAQI: nil
-            )
+                                         key token: String) async -> WeatherWidgetEntry {
+        let (response, failure) = await fetchCaiyun(place: place, token: token)
+        guard let response, response.status == "ok",
+              response.result?.realtime?.temperature != nil else {
+            return emptyEntry(place: place, failure: failure ?? .noData)
         }
         let timeZone = TimeZone.current
         let body = response.result
         let rt = body?.realtime
         let code = CaiyunSkycon.weatherCode(rt?.skycon)
         let usAQI = rt?.airQuality?.aqi?.usa
-        let hourly = hourlyItems(from: response, timeZone: timeZone)
+        let hourly = hourlyItems(from: response, place: place, timeZone: timeZone)
         let rain = rainItems(from: response, timeZone: timeZone)
-        // 背景场景：雾霾（skycon HAZE 或 US AQI≥101）切灰调，
-        // 未来几小时明显降水提前切雨/雪，其余跟随当前状况。
+        // 背景只跟当前状况：真报霾（49）才雾霾背景，AQI 高/未来降水不切。
         let sceneCode = WeatherSceneResolver.effectiveCode(
             currentCode: code,
             upcomingCodes: hourly.map(\.weatherCode),
@@ -352,7 +448,9 @@ enum WidgetWeatherFetcher {
             placeName: place.name,
             temperature: rt?.temperature,
             weatherCode: code,
-            isDay: !CaiyunSkycon.isNight(rt?.skycon),
+            isDay: CaiyunSkycon.isDay(rt?.skycon, date: Date(),
+                                      latitude: place.latitude,
+                                      longitude: place.longitude),
             high: body?.daily?.temperature?.first?.max,
             low: body?.daily?.temperature?.first?.min,
             precipitationProbability: body?.daily?.precipitation?.first?.probability
@@ -368,7 +466,8 @@ enum WidgetWeatherFetcher {
         )
     }
 
-    private static func fetchCaiyun(place: Place, token: String) async -> WidgetCaiyunResponse? {
+    private static func fetchCaiyun(place: Place, token: String)
+        async -> (WidgetCaiyunResponse?, WeatherWidgetEntry.FailureKind?) {
         var components = URLComponents(
             string: "https://api.caiyunapp.com/v2.6/\(token)/\(place.longitude),\(place.latitude)/weather")
         components?.queryItems = [
@@ -378,9 +477,9 @@ enum WidgetWeatherFetcher {
             URLQueryItem(name: "unit", value: "metric:v2"),
             URLQueryItem(name: "lang", value: "zh_CN")
         ]
-        guard let url = components?.url else { return nil }
-        // 重试 3 次：小组件进程刚被唤醒时网络可能还没就绪，
-        // 一次失败就显示横线太脆（build-87 da 实测没数据）。
+        guard let url = components?.url else { return (nil, .noData) }
+        var lastFailure: WeatherWidgetEntry.FailureKind = .network
+        // 网络抖动重试一次；Key 错不重试（重试也不会变对）。
         for attempt in 0..<2 {
             if attempt > 0 {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -388,18 +487,28 @@ enum WidgetWeatherFetcher {
             var request = URLRequest(url: url)
             request.timeoutInterval = 8
             request.cachePolicy = .reloadIgnoringLocalCacheData
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
-                  let decoded = try? JSONDecoder().decode(WidgetCaiyunResponse.self, from: data),
-                  decoded.status == "ok"
-            else { continue }
-            return decoded
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                let httpStatus = (response as? HTTPURLResponse)?.statusCode
+                let decoded = try? JSONDecoder().decode(
+                    WidgetCaiyunResponse.self, from: data)
+                if let decoded, decoded.status == "ok",
+                   (httpStatus.map { (200..<300).contains($0) } ?? true) {
+                    return (decoded, nil)
+                }
+                lastFailure = classify(httpStatus: httpStatus,
+                                       message: decoded?.error ?? decoded?.status)
+                if lastFailure == .invalidKey { break }
+            } catch {
+                lastFailure = .network
+            }
         }
-        return nil
+        return (nil, lastFailure)
     }
 
     /// 未来 5 小时（下一整点起）+ 日落/日出格按时刻插入，最多 6 列。
     private static func hourlyItems(from response: WidgetCaiyunResponse,
+                                    place: Place,
                                     timeZone: TimeZone) -> [WeatherWidgetEntry.HourlyItem] {
         guard let hourly = response.result?.hourly,
               let temps = hourly.temperature else { return [] }
@@ -426,7 +535,9 @@ enum WidgetWeatherFetcher {
                 label: APIDate.hourLabel(date, timeZone: timeZone),
                 temperature: temp.value,
                 weatherCode: CaiyunSkycon.weatherCode(skycons[key]?.value),
-                isDay: !CaiyunSkycon.isNight(skycons[key]?.value),
+                isDay: CaiyunSkycon.isDay(skycons[key]?.value, date: date,
+                                          latitude: place.latitude,
+                                          longitude: place.longitude),
                 precipitationProbability: precips[key]?.probability
                     .map { $0 <= 1 ? $0 * 100 : $0 }
             )))
@@ -513,9 +624,12 @@ enum WidgetWeatherFetcher {
                 label: APIDate.weekdayLabel(date, timeZone: timeZone, isToday: index == 0),
                 weekday: APIDate.weekdayLabel(date, timeZone: timeZone, isToday: false),
                 isToday: index == 0,
+                // 今天行白天值与主 App 逐日一致；夜间值单独存，
+                // 只给夜间版中号今天行用。
                 weatherCode: CaiyunSkycon.weatherCode(
-                    index == 0 ? (skycons[day]?.nightValue ?? skycons[day]?.value)
-                               : (skycons[day]?.dayValue ?? skycons[day]?.value)),
+                    skycons[day]?.dayValue ?? skycons[day]?.value),
+                nightWeatherCode: CaiyunSkycon.weatherCode(
+                    skycons[day]?.nightValue ?? skycons[day]?.value),
                 low: temp.min,
                 high: temp.max,
                 precipitationProbability: precips[day]?.probability
@@ -529,6 +643,7 @@ enum WidgetWeatherFetcher {
 
 private struct WidgetCaiyunResponse: Decodable {
     var status: String?
+    var error: String?
     var result: ResultBody?
     struct ResultBody: Decodable {
         var realtime: Realtime?
@@ -593,26 +708,12 @@ private struct WidgetCaiyunResponse: Decodable {
 
 extension WidgetWeatherFetcher {
     /// 腾讯版小组件：实况（带空气质量）+ 未来 7 天 + 未来 24 小时。
-    /// Key 通道同彩云：共享区同步的腾讯 Key 优先，
-    /// 编辑小组件里填的当前源 Key 兜底。
+    /// Key 由调用方按源选好传入（共享优先、同源编辑 Key 兜底）。
     static func fetchTencentEntry(place: Place,
-                                  configuredKey: String?) async -> WeatherWidgetEntry {
-        let configured = configuredKey?
-            .components(separatedBy: .whitespacesAndNewlines).joined()
-        let key = SharedPlaceStore.loadTencentKey()
-            ?? (configured?.isEmpty == false ? configured : nil)
-        func emptyEntry(needsKey: Bool) -> WeatherWidgetEntry {
-            WeatherWidgetEntry(
-                date: Date(), placeName: place.name,
-                temperature: nil, weatherCode: nil, isDay: true,
-                high: nil, low: nil, precipitationProbability: nil,
-                hourly: [], rainHourly: [], usAQI: nil,
-                needsToken: needsKey)
-        }
-        guard let key else { return emptyEntry(needsKey: true) }
-
+                                  key: String) async -> WeatherWidgetEntry {
         func fetch(type: String,
-                   extra: [URLQueryItem] = []) async -> WidgetTencentResponse? {
+                   extra: [URLQueryItem] = [])
+            async -> (WidgetTencentResponse?, WeatherWidgetEntry.FailureKind?) {
             var components = URLComponents(
                 string: "https://apis.map.qq.com/ws/weather/v1/")
             components?.queryItems = [
@@ -622,7 +723,8 @@ extension WidgetWeatherFetcher {
                 URLQueryItem(name: "type", value: type),
                 URLQueryItem(name: "output", value: "json")
             ] + extra
-            guard let url = components?.url else { return nil }
+            guard let url = components?.url else { return (nil, .noData) }
+            var lastFailure: WeatherWidgetEntry.FailureKind = .network
             for attempt in 0..<2 {
                 if attempt > 0 {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -632,38 +734,50 @@ extension WidgetWeatherFetcher {
                 request.cachePolicy = .reloadIgnoringLocalCacheData
                 // 串行限速闸：不并发打腾讯（每秒请求量上限）。
                 await TencentRequestGate.shared.acquire()
-                let result = try? await URLSession.shared.data(for: request)
+                let result: (Data, URLResponse)?
+                do {
+                    result = try await URLSession.shared.data(for: request)
+                } catch {
+                    result = nil
+                    lastFailure = .network
+                }
                 await TencentRequestGate.shared.release()
-                guard let (data, response) = result,
-                      (response as? HTTPURLResponse)
-                        .map({ (200..<300).contains($0.statusCode) }) ?? false,
-                      let decoded = try? JSONDecoder().decode(
-                        WidgetTencentResponse.self, from: data),
-                      decoded.status == 0
-                else { continue }
-                return decoded
+                guard let (data, response) = result else { continue }
+                let httpStatus = (response as? HTTPURLResponse)?.statusCode
+                let decoded = try? JSONDecoder().decode(
+                    WidgetTencentResponse.self, from: data)
+                if let decoded, decoded.status == 0,
+                   (httpStatus.map { (200..<300).contains($0) } ?? true) {
+                    return (decoded, nil)
+                }
+                lastFailure = classify(httpStatus: httpStatus,
+                                       message: decoded?.message)
+                if lastFailure == .invalidKey { break }
             }
-            return nil
+            return (nil, lastFailure)
         }
 
         // 串行请求，不要并发打腾讯（每秒请求量上限）。
-        let now = await fetch(type: "now",
-                              extra: [URLQueryItem(name: "added_fields",
-                                                   value: "air")])
-        let future = await fetch(type: "future",
-                                 extra: [URLQueryItem(name: "get_md",
-                                                      value: "1")])
-        let hours = await fetch(type: "hours")
-        guard let info = now?.result?.realtime?.first?.infos else {
-            return emptyEntry(needsKey: false)
+        // 实况失败就直接报原因，不再白打后面两个请求。
+        let (now, nowFailure) = await fetch(
+            type: "now",
+            extra: [URLQueryItem(name: "added_fields", value: "air")])
+        guard let info = now?.result?.realtime?.first?.infos,
+              info.temperature?.value != nil else {
+            return emptyEntry(place: place, failure: nowFailure ?? .noData)
         }
+        let (future, _) = await fetch(
+            type: "future",
+            extra: [URLQueryItem(name: "get_md", value: "1")])
+        let (hours, _) = await fetch(type: "hours")
 
         let timeZone = TimeZone.current
         let dailyItems = future?.result?.forecast?.first?.infos ?? []
         let today = dailyItems.first
         let code = TencentWeather.weatherCode(info.weather)
-        let hour = Calendar.current.component(.hour, from: Date())
-        let isDay = (7..<19).contains(hour)
+        // 腾讯不给日出日落：按经纬度算昼夜，不写死 7–19 点。
+        let isDay = SolarDaylight.isDay(date: Date(), latitude: place.latitude,
+                                        longitude: place.longitude)
         let air = now?.result?.realtime?.first?.air
         let usAQI = USAQI.fromPM(pm25: air?.pm25?.value,
                                  pm10: air?.pm10?.value)
@@ -685,8 +799,9 @@ extension WidgetWeatherFetcher {
                     temperature: entry.info?.temperature?.value,
                     weatherCode: TencentWeather.weatherCode(
                         entry.info?.weather),
-                    isDay: (7..<19).contains(
-                        Calendar.current.component(.hour, from: date)),
+                    isDay: SolarDaylight.isDay(date: date,
+                                               latitude: place.latitude,
+                                               longitude: place.longitude),
                     precipitationProbability: nil))
             }
             if rainItems.count < 12, date > nowDate.addingTimeInterval(-3600) {
@@ -716,9 +831,10 @@ extension WidgetWeatherFetcher {
                 weekday: APIDate.weekdayLabel(date, timeZone: timeZone,
                                               isToday: false),
                 isToday: index == 0,
-                weatherCode: TencentWeather.weatherCode(
-                    index == 0 ? (day.night?.weather ?? day.day?.weather)
-                               : day.day?.weather),
+                // 今天行白天值与主 App 逐日一致，夜间值单独存。
+                weatherCode: TencentWeather.weatherCode(day.day?.weather),
+                nightWeatherCode: TencentWeather.weatherCode(
+                    day.night?.weather ?? day.day?.weather),
                 low: [day.day?.temperature?.value,
                       day.night?.temperature?.value].compactMap { $0 }.min(),
                 high: [day.day?.temperature?.value,
@@ -766,6 +882,7 @@ private struct WidgetFlexDouble: Decodable {
 
 private struct WidgetTencentResponse: Decodable {
     var status: Int?
+    var message: String?
     var result: ResultBody?
     struct ResultBody: Decodable {
         var realtime: [Realtime]?
@@ -824,24 +941,12 @@ private struct WidgetTencentResponse: Decodable {
 
 extension WidgetWeatherFetcher {
     /// 高德版小组件：逆地理编码拿 adcode，再实况 + 未来 4 天。
-    /// 高德没有逐小时，逐小时行留空；Key 通道同彩云。
+    /// 高德没有逐小时，逐小时行留空；Key 由调用方按源选好传入。
     static func fetchAmapEntry(place: Place,
-                               configuredKey: String?) async -> WeatherWidgetEntry {
-        let configured = configuredKey?
-            .components(separatedBy: .whitespacesAndNewlines).joined()
-        let key = SharedPlaceStore.loadAmapKey()
-            ?? (configured?.isEmpty == false ? configured : nil)
-        func emptyEntry(needsKey: Bool) -> WeatherWidgetEntry {
-            WeatherWidgetEntry(
-                date: Date(), placeName: place.name,
-                temperature: nil, weatherCode: nil, isDay: true,
-                high: nil, low: nil, precipitationProbability: nil,
-                hourly: [], rainHourly: [], usAQI: nil,
-                needsToken: needsKey)
-        }
-        guard let key else { return emptyEntry(needsKey: true) }
-
-        func fetch<T: Decodable>(_ type: T.Type, url: URL) async -> T? {
+                               key: String) async -> WeatherWidgetEntry {
+        func fetch<T: Decodable>(_ type: T.Type, url: URL)
+            async -> (T?, WeatherWidgetEntry.FailureKind?) {
+            var lastFailure: WeatherWidgetEntry.FailureKind = .network
             for attempt in 0..<2 {
                 if attempt > 0 {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -849,14 +954,18 @@ extension WidgetWeatherFetcher {
                 var request = URLRequest(url: url)
                 request.timeoutInterval = 8
                 request.cachePolicy = .reloadIgnoringLocalCacheData
-                guard let (data, response) = try? await URLSession.shared.data(for: request),
-                      (response as? HTTPURLResponse)
-                        .map({ (200..<300).contains($0.statusCode) }) ?? false,
-                      let decoded = try? JSONDecoder().decode(T.self, from: data)
-                else { continue }
-                return decoded
+                do {
+                    let (data, response) = try await URLSession.shared.data(for: request)
+                    let httpStatus = (response as? HTTPURLResponse)?.statusCode
+                    if let decoded = try? JSONDecoder().decode(T.self, from: data) {
+                        return (decoded, nil)
+                    }
+                    lastFailure = classify(httpStatus: httpStatus, message: nil)
+                } catch {
+                    lastFailure = .network
+                }
             }
-            return nil
+            return (nil, lastFailure)
         }
         func url(_ base: String, _ items: [URLQueryItem]) -> URL? {
             var components = URLComponents(string: base)
@@ -868,12 +977,17 @@ extension WidgetWeatherFetcher {
                 URLQueryItem(name: "key", value: key),
                 URLQueryItem(name: "location",
                              value: "\(place.longitude),\(place.latitude)"),
-                URLQueryItem(name: "output", value: "JSON")]),
-              let regeo = await fetch(WidgetAmapRegeo.self, url: regeoURL),
-              regeo.status == "1",
+                URLQueryItem(name: "output", value: "JSON")]) else {
+            return emptyEntry(place: place, failure: .noData)
+        }
+        let (regeo, regeoFailure) = await fetch(WidgetAmapRegeo.self, url: regeoURL)
+        guard let regeo, regeo.status == "1",
               let adcode = regeo.regeocode?.addressComponent?.adcode?.value,
               !adcode.isEmpty else {
-            return emptyEntry(needsKey: false)
+            return emptyEntry(
+                place: place,
+                failure: regeoFailure
+                    ?? classify(httpStatus: nil, message: regeo?.info))
         }
         func weatherURL(_ extensions: String) -> URL? {
             url("https://restapi.amap.com/v3/weather/weatherInfo", [
@@ -882,25 +996,28 @@ extension WidgetWeatherFetcher {
                 URLQueryItem(name: "extensions", value: extensions),
                 URLQueryItem(name: "output", value: "JSON")])
         }
-        async let liveTask: WidgetAmapWeather? = {
-            guard let liveURL = weatherURL("base") else { return nil }
+        async let liveTask: (WidgetAmapWeather?, WeatherWidgetEntry.FailureKind?) = {
+            guard let liveURL = weatherURL("base") else { return (nil, .noData) }
             return await fetch(WidgetAmapWeather.self, url: liveURL)
         }()
-        async let forecastTask: WidgetAmapWeather? = {
-            guard let forecastURL = weatherURL("all") else { return nil }
+        async let forecastTask: (WidgetAmapWeather?, WeatherWidgetEntry.FailureKind?) = {
+            guard let forecastURL = weatherURL("all") else { return (nil, .noData) }
             return await fetch(WidgetAmapWeather.self, url: forecastURL)
         }()
-        let live = await liveTask
-        let forecast = await forecastTask
-        guard let item = live?.lives?.first, live?.status == "1" else {
-            return emptyEntry(needsKey: false)
+        let (live, liveFailure) = await liveTask
+        let (forecast, _) = await forecastTask
+        guard let item = live?.lives?.first, live?.status == "1",
+              (item.temperatureFloat?.value ?? item.temperature?.value) != nil else {
+            return emptyEntry(
+                place: place,
+                failure: liveFailure
+                    ?? classify(httpStatus: nil, message: live?.info))
         }
 
         let timeZone = TimeZone.current
         let casts = forecast?.forecasts?.first?.casts ?? []
         let today = casts.first
         let code = TencentWeather.weatherCode(item.weather)
-        let hour = Calendar.current.component(.hour, from: Date())
         let dailyWidgetItems = casts.prefix(5).enumerated().compactMap {
             index, cast -> WeatherWidgetEntry.DailyItem? in
             guard let dateText = cast.date,
@@ -912,9 +1029,10 @@ extension WidgetWeatherFetcher {
                 weekday: APIDate.weekdayLabel(date, timeZone: timeZone,
                                               isToday: false),
                 isToday: index == 0,
-                weatherCode: TencentWeather.weatherCode(
-                    index == 0 ? (cast.nightweather ?? cast.dayweather)
-                               : cast.dayweather),
+                // 今天行白天值与主 App 逐日一致，夜间值单独存。
+                weatherCode: TencentWeather.weatherCode(cast.dayweather),
+                nightWeatherCode: TencentWeather.weatherCode(
+                    cast.nightweather ?? cast.dayweather),
                 low: [cast.daytempFloat?.value ?? cast.daytemp?.value,
                       cast.nighttempFloat?.value ?? cast.nighttemp?.value]
                     .compactMap { $0 }.min(),
@@ -929,7 +1047,9 @@ extension WidgetWeatherFetcher {
             temperature: item.temperatureFloat?.value
                 ?? item.temperature?.value,
             weatherCode: code,
-            isDay: (7..<19).contains(hour),
+            isDay: SolarDaylight.isDay(date: Date(),
+                                       latitude: place.latitude,
+                                       longitude: place.longitude),
             high: [today?.daytempFloat?.value ?? today?.daytemp?.value,
                    today?.nighttempFloat?.value ?? today?.nighttemp?.value]
                 .compactMap { $0 }.max(),
@@ -951,6 +1071,7 @@ extension WidgetWeatherFetcher {
 
 private struct WidgetAmapRegeo: Decodable {
     var status: String?
+    var info: String?
     var regeocode: Regeocode?
     struct Regeocode: Decodable {
         var addressComponent: AddressComponent?
@@ -976,6 +1097,7 @@ private struct WidgetFlexString: Decodable {
 
 private struct WidgetAmapWeather: Decodable {
     var status: String?
+    var info: String?
     var lives: [Live]?
     var forecasts: [Forecast]?
     struct Live: Decodable {

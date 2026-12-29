@@ -44,8 +44,8 @@ struct ContentView: View {
         return viewModel.cachedSnapshot?.weatherCode
     }
 
-    /// 背景场景代码：未来几小时明显降水提前切雨/雪，AQI 重度污染切雾霾，
-    /// 其余跟随当前状况（见 WeatherSceneResolver）。
+    /// 背景场景代码：只跟当前实际状况，未来降水/AQI 高都不提前切
+    /// （见 WeatherSceneResolver）。
     private var backgroundWeatherCode: Int? {
         guard case .loaded(let bundle) = viewModel.state else {
             return currentWeatherCode
@@ -80,7 +80,7 @@ struct ContentView: View {
         return .day
     }
 
-    /// 雾霾背景：彩云 skycon 为 HAZE 或 US AQI ≥101（bundle.isHaze）。
+    /// 雾霾背景：只有数据源真报霾（代码 49，bundle.isHaze），AQI 高不切。
     private var backgroundIsHaze: Bool {
         guard case .loaded(let bundle) = viewModel.state else { return false }
         return bundle.isHaze
@@ -125,8 +125,7 @@ struct ContentView: View {
                 }
             }
             .background {
-                // 动态天气背景：随场景代码与昼夜自动切换（雨/雪/雷/晴/夜/雾霾…），
-                // 未来几小时明显降水或重度污染时会提前切对应场景。
+                // 动态天气背景：随当前状况与系统外观昼夜切换（雨/雪/雷/晴/夜/雾霾…）。
                 // 雪/雨不在这里画，改飘在卡片上方的前景层（见 loadedView overlay）。
                 AnimatedWeatherBackground(weatherCode: backgroundWeatherCode,
                                           isDay: currentIsDay,

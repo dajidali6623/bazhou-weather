@@ -148,8 +148,19 @@ enum SharedPlaceStore {
         return nil
     }
 
+    /// 某数据源在共享区里的 Key（按源分槽存放，绝不拿一个源的 Key 打另一个源）。
+    static func loadKey(for source: WeatherDataSource) -> String? {
+        switch source {
+        case .caiyun: return loadCaiyunToken()
+        case .tencent: return loadTencentKey()
+        case .amap: return loadAmapKey()
+        }
+    }
+
     static func saveSnapshot(_ snapshot: SharedWeatherSnapshot) {
-        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        // 温度为空的快照不落盘：否则会堵住小组件 50 分钟自查、只显示横线。
+        guard snapshot.temperature != nil,
+              let data = try? JSONEncoder().encode(snapshot) else { return }
         for defaults in suites { defaults.set(data, forKey: snapshotKey) }
     }
 
@@ -157,7 +168,8 @@ enum SharedPlaceStore {
         for defaults in suites {
             if let data = defaults.data(forKey: snapshotKey),
                let snapshot = try? JSONDecoder().decode(
-                   SharedWeatherSnapshot.self, from: data) {
+                   SharedWeatherSnapshot.self, from: data),
+               snapshot.temperature != nil {
                 return snapshot
             }
         }
@@ -170,6 +182,18 @@ enum SharedPlaceStore {
         for defaults in suites {
             defaults.set(data, forKey: placeKey)
         }
+    }
+
+    /// 共享区里主 App 写过的当前城市；没写过/共享区不通为 nil，
+    /// 调用方据此区分「真当前城市」与默认回退，不拿旧快照城市冒充。
+    static func loadIfPresent() -> Place? {
+        for defaults in suites {
+            if let data = defaults.data(forKey: placeKey),
+               let place = try? JSONDecoder().decode(Place.self, from: data) {
+                return place
+            }
+        }
+        return nil
     }
 
     /// 小组件读取当前城市；App Group 未配置或主 App 还没写过时回退默认巴州区。
@@ -201,7 +225,10 @@ struct SharedWeatherSnapshot: Codable {
         var label: String
         var weekday: String
         var isToday: Bool
+        /// 白天值，与主 App 逐日行一致。
         var weatherCode: Int?
+        /// 夜间值：仅夜间版中号今天行用（旧快照无此字段为 nil）。
+        var nightWeatherCode: Int? = nil
         var low: Double?
         var high: Double?
         var precipitationProbability: Double?

@@ -94,7 +94,10 @@ struct HourlyWeather: Codable {
 
 struct DailyWeather: Codable {
     var time: [String]
+    /// 逐日白天状况代码（主 App 逐日行/小组件大号·中号白天版今天行口径）。
     var weatherCode: [Int?]?
+    /// 逐日夜间状况代码（仅夜间版中号今天行用）；旧缓存无此字段为 nil。
+    var nightWeatherCode: [Int?]? = nil
     var temperatureMax: [Double?]?
     var temperatureMin: [Double?]?
     var sunrise: [String?]?
@@ -109,6 +112,7 @@ struct DailyWeather: Codable {
     enum CodingKeys: String, CodingKey {
         case time
         case weatherCode = "weather_code"
+        case nightWeatherCode = "night_weather_code"
         case temperatureMax = "temperature_2m_max"
         case temperatureMin = "temperature_2m_min"
         case sunrise
@@ -239,7 +243,7 @@ struct WeatherBundle {
     var forecastKeypoint: String? = nil
     var fetchedAt: Date
 
-    /// 雾霾判定：只有彩云 skycon 真报 HAZE（代码 49）才算雾霾
+    /// 雾霾判定：只有数据源真报霾（彩云 HAZE/腾讯·高德霾，代码 49）才算雾霾
     /// （da 2026-12-28：没有雾霾就不要用雾霾背景）。AQI 高只在
     /// 空气质量卡体现，不切雾霾背景/雾霾词。
     var isHaze: Bool {
@@ -396,8 +400,13 @@ struct CachedWeatherSnapshot: Codable {
     var high: Double?
     var low: Double?
     var fetchedAt: Date
+    /// 数据源 rawValue 与城市键：启动时校验源/城市/时效，旧缓存无此字段为 nil。
+    var sourceRaw: String? = nil
+    var placeKey: String? = nil
 
-    init(bundle: WeatherBundle) {
+    init(bundle: WeatherBundle, sourceRaw: String? = nil) {
+        self.sourceRaw = sourceRaw
+        placeKey = bundle.place.favoriteKey
         placeName = bundle.place.name
         placeDetail = bundle.place.detail
         temperature = bundle.main.current?.temperature
@@ -464,8 +473,11 @@ struct CachedWeatherBundle: Codable {
     var caiyunConfigured: Bool?
     var forecastKeypoint: String?
     var fetchedAt: Date
+    /// 数据源 rawValue：启动校验与当前选择是否一致，旧缓存无此字段为 nil。
+    var sourceRaw: String? = nil
 
-    init(bundle: WeatherBundle) {
+    init(bundle: WeatherBundle, sourceRaw: String? = nil) {
+        self.sourceRaw = sourceRaw
         place = bundle.place
         timeZoneID = bundle.timeZone.identifier
         main = bundle.main

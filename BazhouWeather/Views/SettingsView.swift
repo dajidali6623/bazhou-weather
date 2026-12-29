@@ -52,9 +52,11 @@ struct SettingsView: View {
                     .onChange(of: dataSourceRaw) { _, raw in
                         if let source = WeatherDataSource(rawValue: raw) {
                             SharedPlaceStore.saveDataSource(source)
+                            // 拨动数据源立刻刷新小组件，不必等点保存。
+                            WidgetCenter.shared.reloadAllTimelines()
                         }
                     }
-                    Text("选哪个用哪个，不混源。切换后返回首页自动按新数据源刷新，小组件也跟随切换；小组件里只填当前数据源的那一个 Key，不要三个都填。")
+                    Text("选哪个用哪个，不混源。切换后返回首页自动按新数据源刷新；小组件选「跟随 App」时跟随这里切换，编辑里明确选了某个源则以编辑选择为准。小组件里只填所选数据源的那一个 Key，不要三个都填。")
                         .font(.footnote)
                         .foregroundStyle(Color(white: 0.38))
                 }
@@ -73,7 +75,7 @@ struct SettingsView: View {
                                 .foregroundStyle(dailyCount >= 10
                                                  ? Color(white: 0.38) : Color.orange)
                         }
-                        Text("Token 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。如果小组件还是没数据（自签时 App Group 可能没带上），长按桌面小组件 →「编辑小组件」，把数据源选成与这里相同，再把同一个 Token 粘贴到「当前数据源 Key」里（只填当前源这一个）。在彩云天气开放平台（open.caiyunapp.com）注册并创建应用后可拿到 Token，免费额度以官网为准。")
+                        Text("Token 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。如果小组件还是没数据（自签时 App Group 可能没带上），长按桌面小组件 →「编辑小组件」，把数据源明确选成彩云（不要选跟随 App），再把同一个 Token 粘贴到「当前数据源 Key」里（只填彩云这一个，Key 与所选源必须对应）。在彩云天气开放平台（open.caiyunapp.com）注册并创建应用后可拿到 Token，免费额度以官网为准。")
                             .font(.footnote)
                             .foregroundStyle(Color(white: 0.38))
                     }
@@ -82,7 +84,7 @@ struct SettingsView: View {
                         SecureField("腾讯 Key（WebServiceAPI，自己申请的）", text: $tencentKey)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        Text("填腾讯位置服务控制台里「巴中天气」应用的 Key，创建时只勾 WebServiceAPI、域名白名单留空。Key 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。如果小组件还是没数据（自签时 App Group 可能没带上），长按桌面小组件 →「编辑小组件」，把数据源选成与这里相同，再把同一个 Key 粘贴到「当前数据源 Key」里（只填当前源这一个）。腾讯预报 7 天、逐小时 24 小时，带空气质量；不足 10 天的逐日会自动补齐。注册申请在腾讯位置服务（lbs.qq.com）。")
+                        Text("填腾讯位置服务控制台里「巴中天气」应用的 Key，创建时只勾 WebServiceAPI、域名白名单留空。Key 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。如果小组件还是没数据（自签时 App Group 可能没带上），长按桌面小组件 →「编辑小组件」，把数据源明确选成腾讯（不要选跟随 App），再把同一个 Key 粘贴到「当前数据源 Key」里（只填腾讯这一个，Key 与所选源必须对应）。腾讯预报 7 天、逐小时 24 小时，带空气质量；不足 10 天的逐日会自动补齐。注册申请在腾讯位置服务（lbs.qq.com）。")
                             .font(.footnote)
                             .foregroundStyle(Color(white: 0.38))
                     }
@@ -91,7 +93,7 @@ struct SettingsView: View {
                         SecureField("高德 Key（Web服务，自己申请的）", text: $amapKey)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        Text("填高德开放平台里应用的 Key，创建时服务平台选「Web服务」。Key 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。如果小组件还是没数据（自签时 App Group 可能没带上），长按桌面小组件 →「编辑小组件」，把数据源选成与这里相同，再把同一个 Key 粘贴到「当前数据源 Key」里（只填当前源这一个）。高德只有实况和未来 4 天预报，没有逐小时和空气质量，逐小时卡会留空；不足 10 天的逐日会自动补齐。注册申请在高德开放平台（lbs.amap.com）。")
+                        Text("填高德开放平台里应用的 Key，创建时服务平台选「Web服务」。Key 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。如果小组件还是没数据（自签时 App Group 可能没带上），长按桌面小组件 →「编辑小组件」，把数据源明确选成高德（不要选跟随 App），再把同一个 Key 粘贴到「当前数据源 Key」里（只填高德这一个，Key 与所选源必须对应）。高德只有实况和未来 4 天预报，没有逐小时和空气质量，逐小时卡会留空；不足 10 天的逐日会自动补齐。注册申请在高德开放平台（lbs.amap.com）。")
                             .font(.footnote)
                             .foregroundStyle(Color(white: 0.38))
                     }
@@ -156,6 +158,6 @@ struct SettingsView: View {
             SharedPlaceStore.saveDataSource(source)
         }
         WidgetCenter.shared.reloadAllTimelines()
-        savedMessage = "已保存，返回后会自动按选中的数据源刷新。编辑小组件里的数据源也要选同一个。清空输入框再保存即可删除对应的 Key。"
+        savedMessage = "已保存，返回后会自动按选中的数据源刷新。小组件选「跟随 App」会跟随这里；编辑里明确选源的以编辑为准、Key 必须与所选源对应。清空输入框再保存即可删除对应的 Key（小组件编辑里残留的旧 Key 需长按编辑手动清空）。"
     }
 }

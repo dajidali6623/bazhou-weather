@@ -28,7 +28,7 @@ struct AnimatedWeatherBackground: View {
     /// 日出/日落时段（按当地实际日出日落算，±45 分钟内）：晴/多云时切晨昏背景，
     /// 像苹果天气清晨粉橙、黄昏紫橙。系统深色夜晚模式下不启用。
     var sunPhase: SunPhase = .day
-    /// 雾霾（US AQI ≥200）：与雾分开，灰黄暖调 + 雾带。
+    /// 雾霾（数据源真报霾、代码 49）：中灰底 + 金黄太阳 + 白雾线。AQI 高本身不触发。
     var isHaze: Bool = false
 
     enum SunPhase { case day, dawn, dusk }
@@ -52,7 +52,7 @@ struct AnimatedWeatherBackground: View {
         case .full:
             return scene.needsParticles
         case .backgroundOnly:
-            return scene == .fog || scene == .haze || scene == .thunder
+            return scene == .fog || scene == .haze || scene == .dust || scene == .thunder
         case .precipitationOnly:
             return scene.isPrecipitation
         }
@@ -142,12 +142,12 @@ struct AnimatedWeatherBackground: View {
             } else if scene == .cloudy {
                 // 多云的太阳被云层柔化：只剩一团 diffused 光，不出光斑。
                 sunGlow(size: size, strength: 0.45)
-            } else if scene == .haze, isDay {
+            } else if (scene == .haze || scene == .dust), isDay {
                 // 雾霾照苹果：中灰底上金黄太阳透出来。
                 sunGlow(size: size, strength: 0.55)
             } else if scene == .dawn || scene == .dusk {
                 horizonGlow(size: size)
-            } else if scene == .night || (!isDay && scene == .overcast) {
+            } else if scene == .night || (!isDay && (scene == .overcast || scene == .wind)) {
                 moonGlow(size: size)
             }
 
@@ -183,7 +183,7 @@ struct AnimatedWeatherBackground: View {
         switch scene {
         case .clearDay:
             blobs = []
-        case .cloudy:
+        case .cloudy, .wind:
             blobs = [
                 CloudBlob(id: 0, x: 0.18, y: 0.06, width: 1.15, opacity: 0.50, tint: white),
                 CloudBlob(id: 1, x: 0.82, y: 0.13, width: 1.05, opacity: 0.44, tint: white),
@@ -231,7 +231,7 @@ struct AnimatedWeatherBackground: View {
                 CloudBlob(id: 1, x: 0.85, y: 0.24, width: 1.10, opacity: 0.26, tint: warmTint),
                 CloudBlob(id: 2, x: 0.45, y: 0.40, width: 1.25, opacity: 0.20, tint: warmTint)
             ]
-        case .haze:
+        case .haze, .dust:
             let hazeTint = Color(red: 0.93, green: 0.93, blue: 0.92)
             blobs = [
                 CloudBlob(id: 0, x: 0.30, y: 0.10, width: 1.30, opacity: 0.20, tint: hazeTint),
@@ -397,10 +397,10 @@ struct AnimatedWeatherBackground: View {
     private func canvas(time: TimeInterval) -> some View {
         Canvas { context, size in
             switch scene {
-            case .clearDay, .cloudy, .overcast, .night, .dawn, .dusk:
+            case .clearDay, .cloudy, .overcast, .night, .dawn, .dusk, .wind:
                 // 渐变+光晕+云团承担画面，动态层保持克制、干净。
                 break
-            case .fog, .haze:
+            case .fog, .haze, .dust:
                 // 雾带只在背景：飘到卡片上方会糊住文字。
                 if mode != .precipitationOnly {
                     drawFog(context: &context, size: size, time: time)
@@ -430,7 +430,7 @@ struct AnimatedWeatherBackground: View {
     // MARK: 场景判定
 
     enum Scene: Equatable {
-        case clearDay, cloudy, overcast, fog, haze, rain(intensity: Double), thunder, snow, night, dawn, dusk
+        case clearDay, cloudy, overcast, fog, haze, dust, wind, rain(intensity: Double), thunder, snow, night, dawn, dusk
 
         init(weatherCode: Int?, isDay: Bool,
              sunPhase: SunPhase = .day, isHaze: Bool = false) {
@@ -440,7 +440,7 @@ struct AnimatedWeatherBackground: View {
                 self = sunPhase == .dawn ? .dawn : .dusk
                 return
             }
-            // 雾霾与雾分开：AQI 重度污染且非降水时切灰黄雾霾场景。
+            // 雾霾只认数据源真报霾（代码 49 / isHaze），AQI 高不切。
             if isHaze, !WeatherSceneResolver.isPrecipitation(weatherCode) {
                 self = .haze
                 return
@@ -460,8 +460,12 @@ struct AnimatedWeatherBackground: View {
                 self = .rain(intensity: 1.3)
             case 45, 48: // 雾 / 雾凇
                 self = .fog
-            case 49: // 雾霾（彩云 HAZE）
+            case 49: // 雾霾（彩云 HAZE / 腾讯·高德霾）
                 self = .haze
+            case 50, 101, 102, 104, 105: // 浮尘/扬沙/沙尘暴/沙尘/强沙尘暴
+                self = .dust
+            case 103: // 大风（彩云 WIND）
+                self = isDay ? .wind : .night
             case 3: // 阴
                 self = .overcast
             case 0, 1:
@@ -476,8 +480,8 @@ struct AnimatedWeatherBackground: View {
 
         var needsParticles: Bool {
             switch self {
-            case .fog, .haze, .rain, .thunder, .snow: return true
-            case .clearDay, .cloudy, .overcast, .night, .dawn, .dusk: return false
+            case .fog, .haze, .dust, .rain, .thunder, .snow: return true
+            case .clearDay, .cloudy, .overcast, .night, .dawn, .dusk, .wind: return false
             }
         }
 
@@ -485,7 +489,7 @@ struct AnimatedWeatherBackground: View {
         var isPrecipitation: Bool {
             switch self {
             case .rain, .thunder, .snow: return true
-            case .clearDay, .cloudy, .overcast, .fog, .haze, .night, .dawn, .dusk: return false
+            case .clearDay, .cloudy, .overcast, .fog, .haze, .dust, .wind, .night, .dawn, .dusk: return false
             }
         }
 
@@ -517,6 +521,8 @@ struct AnimatedWeatherBackground: View {
                     return stops((0.16, 0.17, 0.19), (0.25, 0.26, 0.27), (0.36, 0.36, 0.34))
                 case .haze:
                     return stops((0.24, 0.25, 0.27), (0.34, 0.35, 0.37), (0.44, 0.45, 0.47))
+                case .dust:
+                    return stops((0.26, 0.24, 0.21), (0.37, 0.34, 0.30), (0.47, 0.43, 0.38))
                 case .rain:
                     return stops((0.09, 0.14, 0.23), (0.16, 0.23, 0.34), (0.26, 0.35, 0.47))
                 case .thunder:
@@ -544,6 +550,12 @@ struct AnimatedWeatherBackground: View {
             case .haze:
                 // 雾霾：照苹果截图中灰底（上浅下深微暖灰），白字/白雾线/金黄太阳对比清楚。
                 return stops((0.66, 0.65, 0.62), (0.62, 0.61, 0.59), (0.57, 0.56, 0.54))
+            case .dust:
+                // 沙尘：暖沙灰底，与雾霾中灰区分。
+                return stops((0.72, 0.64, 0.52), (0.68, 0.60, 0.49), (0.62, 0.54, 0.44))
+            case .wind:
+                // 大风：灰蓝多云底，云团快速飘移（见 cloudStyle）。
+                return stops((0.24, 0.44, 0.66), (0.42, 0.60, 0.78), (0.48, 0.61, 0.74))
             case .dawn:
                 // 日出：顶部靛蓝、中部粉紫、底部暖橙。
                 return stops((0.16, 0.24, 0.48), (0.52, 0.42, 0.58), (0.96, 0.60, 0.36))
@@ -598,6 +610,16 @@ struct AnimatedWeatherBackground: View {
                                   nearColor: Color(red: 0.92, green: 0.92, blue: 0.91),
                                   farOpacity: 0.07, nearOpacity: 0.09,
                                   farDuration: 80, nearDuration: 55)
+            case .dust:
+                return CloudStyle(farColor: Color(red: 0.94, green: 0.88, blue: 0.78),
+                                  nearColor: Color(red: 0.92, green: 0.85, blue: 0.72),
+                                  farOpacity: 0.16, nearOpacity: 0.20,
+                                  farDuration: 42, nearDuration: 28)
+            case .wind:
+                return CloudStyle(farColor: .white,
+                                  nearColor: Color(red: 0.94, green: 0.96, blue: 0.98),
+                                  farOpacity: 0.26, nearOpacity: 0.34,
+                                  farDuration: 30, nearDuration: 20)
             case .dawn, .dusk:
                 return CloudStyle(farColor: Color(red: 1.0, green: 0.82, blue: 0.70),
                                   nearColor: Color(red: 1.0, green: 0.74, blue: 0.60),

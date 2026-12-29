@@ -124,11 +124,11 @@ struct ForecastService {
         // 哪份天数多用哪份。全程纯彩云，不用其他数据源补数。
         let response = try await fetchCaiyun(place: place, token: token,
                                              dailySteps: 15, hourlySteps: 240)
-        var forecast = Self.buildForecast(from: response, timeZone: timeZone)
+        var forecast = Self.buildForecast(from: response, place: place, timeZone: timeZone)
         if (forecast.daily?.time.count ?? 0) < 10,
            let dailyOnly = try? await fetchCaiyun(place: place, token: token,
                                                   dailySteps: 15, hourlySteps: 1) {
-            let dailyForecast = Self.buildForecast(from: dailyOnly,
+            let dailyForecast = Self.buildForecast(from: dailyOnly, place: place,
                                                    timeZone: timeZone)
             if (dailyForecast.daily?.time.count ?? 0)
                 > (forecast.daily?.time.count ?? 0) {
@@ -198,6 +198,7 @@ struct ForecastService {
     // MARK: 彩云 → 内部预报结构（只填彩云有的字段）
 
     private static func buildForecast(from caiyun: CaiyunResponse,
+                                      place: Place,
                                       timeZone: TimeZone) -> ForecastResponse {
         let body = caiyun.result
         let formatter = DateFormatter()
@@ -213,7 +214,9 @@ struct ForecastService {
                 temperature: rt.temperature,
                 humidity: rt.humidity.map { $0 <= 1 ? $0 * 100 : $0 },
                 apparentTemperature: rt.apparentTemperature,
-                isDay: rt.skycon.map { CaiyunSkycon.isNight($0) ? 0 : 1 },
+                isDay: CaiyunSkycon.isDay(rt.skycon, date: Date(),
+                                         latitude: place.latitude,
+                                         longitude: place.longitude) ? 1 : 0,
                 precipitation: rt.precipitation?.local?.intensity,
                 weatherCode: CaiyunSkycon.weatherCode(rt.skycon),
                 windSpeed: rt.wind?.speed,
@@ -255,7 +258,13 @@ struct ForecastService {
                 },
                 precipitation: keys.map { precips[$0]?.value },
                 weatherCode: keys.map { CaiyunSkycon.weatherCode(skycons[$0]?.value) },
-                isDay: keys.map { skycons[$0]?.value.map { CaiyunSkycon.isNight($0) ? 0 : 1 } },
+                isDay: keys.map { key -> Int? in
+                    guard let date = APIDate.parse(key + ":00", timeZone: timeZone)
+                    else { return nil }
+                    return CaiyunSkycon.isDay(skycons[key]?.value, date: date,
+                                              latitude: place.latitude,
+                                              longitude: place.longitude) ? 1 : 0
+                },
                 uvIndex: keys.map { ultraviolets[$0]?.index },
                 dewPoint: keys.map { _ in nil },
                 visibility: keys.map { visibilities[$0]?.value.map { $0 * 1000 } },
@@ -292,7 +301,12 @@ struct ForecastService {
             let days = temps.compactMap { $0.date.map { String($0.prefix(10)) } }
             daily = DailyWeather(
                 time: days,
-                weatherCode: days.map { CaiyunSkycon.weatherCode(skycons[$0]?.value) },
+                weatherCode: days.map {
+                    CaiyunSkycon.weatherCode(skycons[$0]?.dayValue ?? skycons[$0]?.value)
+                },
+                nightWeatherCode: days.map {
+                    CaiyunSkycon.weatherCode(skycons[$0]?.nightValue ?? skycons[$0]?.value)
+                },
                 temperatureMax: temps.map(\.max),
                 temperatureMin: temps.map(\.min),
                 sunrise: days.map { day in astros[day]?.sunrise?.time.map { "\(day)T\($0)" } },
@@ -387,6 +401,7 @@ struct ForecastService {
             array = values
         }
         pad(&merged.weatherCode, to: merged.time.count)
+        pad(&merged.nightWeatherCode, to: merged.time.count)
         pad(&merged.temperatureMax, to: merged.time.count)
         pad(&merged.temperatureMin, to: merged.time.count)
         pad(&merged.sunrise, to: merged.time.count)
@@ -424,6 +439,7 @@ struct ForecastService {
             guard !existing.contains(key) else { continue }
             merged.time.append(key)
             merged.weatherCode?.append(supplement.weatherCode?[safe: index] ?? nil)
+            merged.nightWeatherCode?.append(supplement.nightWeatherCode?[safe: index] ?? nil)
             merged.temperatureMax?.append(supplement.temperatureMax?[safe: index] ?? nil)
             merged.temperatureMin?.append(supplement.temperatureMin?[safe: index] ?? nil)
             merged.sunrise?.append(supplement.sunrise?[safe: index] ?? nil)
@@ -468,7 +484,7 @@ struct ForecastService {
         }
 
         var forecast = Self.buildTencentForecast(now: now, future: future,
-                                                 hours: hours,
+                                                 hours: hours, place: place,
                                                  timeZone: timeZone)
         let tencentDailyCount = forecast.daily?.time.count ?? 0
         print("[Forecast] tencent returned daily=\(tencentDailyCount)")
@@ -545,6 +561,7 @@ struct ForecastService {
     private static func buildTencentForecast(now: TencentResponse,
                                              future: TencentResponse,
                                              hours: TencentResponse?,
+                                             place: Place,
                                              timeZone: TimeZone) -> ForecastResponse {
         let dailyItems = future.result?.forecast?.first?.infos ?? []
 
@@ -554,13 +571,13 @@ struct ForecastService {
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = timeZone
             formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
-            let hour = Calendar.current.component(.hour, from: Date())
             current = CurrentWeather(
                 time: formatter.string(from: Date()),
                 temperature: info.temperature?.value,
                 humidity: info.humidity?.value,
                 apparentTemperature: nil,
-                isDay: (7..<19).contains(hour) ? 1 : 0,
+                isDay: SolarDaylight.isDay(date: Date(), latitude: place.latitude,
+                                           longitude: place.longitude) ? 1 : 0,
                 precipitation: nil,
                 weatherCode: TencentWeather.weatherCode(info.weather),
                 windSpeed: TencentWeather.windSpeedKmh(
@@ -591,8 +608,10 @@ struct ForecastService {
                     TencentWeather.weatherCode($0.info?.weather)
                 },
                 isDay: times.map { text -> Int? in
-                    let hour = Int(text.dropFirst(11).prefix(2)) ?? 12
-                    return (7..<19).contains(hour) ? 1 : 0
+                    guard let date = APIDate.parse(text, timeZone: timeZone)
+                    else { return nil }
+                    return SolarDaylight.isDay(date: date, latitude: place.latitude,
+                                               longitude: place.longitude) ? 1 : 0
                 },
                 uvIndex: items.map { _ in nil },
                 dewPoint: items.map { _ in nil },
@@ -617,6 +636,9 @@ struct ForecastService {
                 time: dailyItems.map { $0.date ?? "" },
                 weatherCode: dailyItems.map {
                     TencentWeather.weatherCode($0.day?.weather)
+                },
+                nightWeatherCode: dailyItems.map {
+                    TencentWeather.weatherCode($0.night?.weather ?? $0.day?.weather)
                 },
                 temperatureMax: dailyItems.map { item in
                     [item.day?.temperature?.value,
@@ -711,7 +733,7 @@ struct ForecastService {
 
         var forecast = Self.buildAmapForecast(live: live,
                                               forecast: forecastResponse,
-                                              timeZone: timeZone)
+                                              place: place, timeZone: timeZone)
         let amapDailyCount = forecast.daily?.time.count ?? 0
         print("[Forecast] amap returned daily=\(amapDailyCount)")
         var supplemented = false
@@ -783,6 +805,7 @@ struct ForecastService {
     /// 日出/日落由补齐逐日填（见 mergeDaily）。
     private static func buildAmapForecast(live: AmapWeatherResponse,
                                           forecast: AmapWeatherResponse,
+                                          place: Place,
                                           timeZone: TimeZone) -> ForecastResponse {
         let casts = forecast.forecasts?.first?.casts ?? []
 
@@ -792,14 +815,14 @@ struct ForecastService {
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = timeZone
             formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
-            let hour = Calendar.current.component(.hour, from: Date())
             current = CurrentWeather(
                 time: formatter.string(from: Date()),
                 temperature: item.temperatureFloat?.value
                     ?? item.temperature?.value,
                 humidity: item.humidityFloat?.value ?? item.humidity?.value,
                 apparentTemperature: nil,
-                isDay: (7..<19).contains(hour) ? 1 : 0,
+                isDay: SolarDaylight.isDay(date: Date(), latitude: place.latitude,
+                                           longitude: place.longitude) ? 1 : 0,
                 precipitation: nil,
                 weatherCode: TencentWeather.weatherCode(item.weather),
                 windSpeed: TencentWeather.windSpeedKmh(item.windpower),
@@ -818,6 +841,9 @@ struct ForecastService {
                 time: casts.map { $0.date ?? "" },
                 weatherCode: casts.map {
                     TencentWeather.weatherCode($0.dayweather)
+                },
+                nightWeatherCode: casts.map {
+                    TencentWeather.weatherCode($0.nightweather ?? $0.dayweather)
                 },
                 temperatureMax: casts.map { cast in
                     [cast.daytempFloat?.value ?? cast.daytemp?.value,
@@ -870,7 +896,9 @@ struct ForecastService {
                     return (place.favoriteKey, CitySummary(
                         temperature: rt?.temperature,
                         weatherCode: CaiyunSkycon.weatherCode(rt?.skycon),
-                        isDay: !CaiyunSkycon.isNight(rt?.skycon),
+                        isDay: CaiyunSkycon.isDay(rt?.skycon, date: Date(),
+                                                latitude: place.latitude,
+                                                longitude: place.longitude),
                         high: today?.max, low: today?.min,
                         fetchedAt: Date()))
                 }
@@ -896,11 +924,11 @@ struct ForecastService {
             guard now != nil || future != nil else { continue }
             let info = now?.result?.realtime?.first?.infos
             let today = future?.result?.forecast?.first?.infos?.first
-            let hour = Calendar.current.component(.hour, from: Date())
             summaries[place.favoriteKey] = CitySummary(
                 temperature: info?.temperature?.value,
                 weatherCode: TencentWeather.weatherCode(info?.weather),
-                isDay: (7..<19).contains(hour),
+                isDay: SolarDaylight.isDay(date: Date(), latitude: place.latitude,
+                                           longitude: place.longitude),
                 high: [today?.day?.temperature?.value,
                        today?.night?.temperature?.value]
                     .compactMap { $0 }.max(),
@@ -933,12 +961,13 @@ struct ForecastService {
                     }
                     let item = live?.lives?.first
                     let today = forecast?.forecasts?.first?.casts?.first
-                    let hour = Calendar.current.component(.hour, from: Date())
                     return (place.favoriteKey, CitySummary(
                         temperature: item?.temperatureFloat?.value
                             ?? item?.temperature?.value,
                         weatherCode: TencentWeather.weatherCode(item?.weather),
-                        isDay: (7..<19).contains(hour),
+                        isDay: SolarDaylight.isDay(date: Date(),
+                                                   latitude: place.latitude,
+                                                   longitude: place.longitude),
                         high: [today?.daytempFloat?.value
                                    ?? today?.daytemp?.value,
                                today?.nighttempFloat?.value
@@ -1101,7 +1130,17 @@ private struct CaiyunResponse: Decodable {
         }
     }
     struct Temperature: Decodable { var date: String?; var max: Double?; var min: Double? }
-    struct Skycon: Decodable { var date: String?; var value: String? }
+    struct Skycon: Decodable {
+        var date: String?
+        var value: String?
+        var dayValue: String?
+        var nightValue: String?
+        enum CodingKeys: String, CodingKey {
+            case date, value
+            case dayValue = "08h_20h"
+            case nightValue = "20h_32h"
+        }
+    }
     struct Precipitation: Decodable { var date: String?; var probability: Double? }
     struct Astro: Decodable {
         var date: String?

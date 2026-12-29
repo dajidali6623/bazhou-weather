@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# 新 push 取消旧的排队/进行中编译，避免装到旧包。
+concurrency:
+  group: build-main
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-latest
