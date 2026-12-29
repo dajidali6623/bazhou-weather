@@ -6,6 +6,7 @@ enum ForecastServiceError: LocalizedError {
     case http(Int)
     case emptyResponse
     case caiyun(String)
+    case seniverse(String)
 
     var errorDescription: String? {
         switch self {
@@ -13,14 +14,15 @@ enum ForecastServiceError: LocalizedError {
         case .http(let code): return "彩云天气返回错误（HTTP \(code)），请稍后重试。"
         case .emptyResponse: return "彩云天气没有返回数据。"
         case .caiyun(let message): return message
+        case .seniverse(let message): return message
         }
     }
 }
 
-/// 纯彩云数据层（da 2026-12-28 定版）：主 App 全部天气数据只用彩云，
-/// 不再用 Open-Meteo 多模型补数。彩云没有的字段留空，界面显示缺省/隐藏。
-/// Token 由用户在设置里填，存 Keychain 并同步到 App Group 共享区供小组件读，
-/// 代码/仓库里绝不内置 Token。城市搜索仍用地理编码服务（非天气数据）。
+/// 数据层：设置里切换彩云/心知（da 2026-12-29 定版），选哪个用哪个，
+/// 不混源（逐日不足 10 天时缺的天数补齐并在数据源名注明）。
+/// Key 由用户在设置里填，存 Keychain 并同步到 App Group 共享区供小组件读，
+/// 代码/仓库里绝不内置 Key。城市搜索仍用地理编码服务（非天气数据）。
 struct ForecastService {
     private let session: URLSession
 
@@ -45,29 +47,58 @@ struct ForecastService {
         return SharedPlaceStore.loadCaiyunToken()
     }
 
-    // MARK: 完整抓取（纯彩云）
+    static func seniverseKey() -> String? {
+        if let key = KeychainStore.read(.seniverse) {
+            SharedPlaceStore.saveSeniverseKey(key)
+            return key
+        }
+        return SharedPlaceStore.loadSeniverseKey()
+    }
+
+    /// 当前选中的数据源：主 App 设置优先，共享区兜底，默认彩云。
+    static var selectedSource: WeatherDataSource {
+        if let raw = UserDefaults.standard.string(forKey: SettingsKeys.dataSource),
+           let source = WeatherDataSource(rawValue: raw) {
+            return source
+        }
+        return SharedPlaceStore.loadDataSource()
+    }
+
+    // MARK: 完整抓取（按设置切换彩云/心知）
 
     func fetchBundle(for place: Place) async throws -> WeatherBundle {
+        switch Self.selectedSource {
+        case .caiyun: return try await fetchCaiyunBundle(for: place)
+        case .seniverse: return try await fetchSeniverseBundle(for: place)
+        }
+    }
+
+    private func emptyBundle(place: Place, source: WeatherDataSource) -> WeatherBundle {
+        let timeZone = TimeZone.current
+        return WeatherBundle(
+            place: place,
+            timeZone: timeZone,
+            main: ForecastResponse(timezone: timeZone.identifier,
+                                   current: nil, hourly: nil, daily: nil),
+            consensus: ConsensusInfo(spread: nil, sourceCount: 0),
+            modelForecasts: [:],
+            modelPrecipitation: [:],
+            domesticToday: [],
+            airQuality: nil,
+            minutePrecipitation: nil,
+            dataSourceName: "\(source.title)（未填 Key）",
+            caiyunConfigured: false,
+            forecastKeypoint: nil,
+            fetchedAt: Date()
+        )
+    }
+
+    private func fetchCaiyunBundle(for place: Place) async throws -> WeatherBundle {
         let timeZone = TimeZone.current
         guard let token = Self.caiyunToken() else {
             // 没填 Token：返回空预报 + 标记，首页横幅提示去设置填写，
             // 不拿其他数据源冒充。
-            return WeatherBundle(
-                place: place,
-                timeZone: timeZone,
-                main: ForecastResponse(timezone: timeZone.identifier,
-                                       current: nil, hourly: nil, daily: nil),
-                consensus: ConsensusInfo(spread: nil, sourceCount: 0),
-                modelForecasts: [:],
-                modelPrecipitation: [:],
-                domesticToday: [],
-                airQuality: nil,
-                minutePrecipitation: nil,
-                dataSourceName: "彩云天气（未填 Token）",
-                caiyunConfigured: false,
-                forecastKeypoint: nil,
-                fetchedAt: Date()
-            )
+            return emptyBundle(place: place, source: .caiyun)
         }
         // da 的彩云 key 是付费的（2026-12-29 纠正），逐日只回 3 天不是
         // 套餐问题。综合请求带 hourlysteps=240 时逐日可能被截断，
@@ -372,9 +403,266 @@ struct ForecastService {
         return merged
     }
 
-    // MARK: 城市列表摘要（纯彩云，逐城市并发）
+    // MARK: 心知天气（设置切换到心知时）
+
+    /// 心知 V3：实况 + 逐日 + 逐小时 + 空气质量四个接口并发。
+    /// 免费用户只有实况和未来 3 天逐日，逐小时/空气接口会报错——
+    /// 这两个失败不拖垮整包，对应卡片隐藏/留空。逐日不足 10 天
+    /// 同彩云口径补齐缺的天数并在数据源名注明。
+    private func fetchSeniverseBundle(for place: Place) async throws -> WeatherBundle {
+        let timeZone = TimeZone.current
+        guard let key = Self.seniverseKey() else {
+            return emptyBundle(place: place, source: .seniverse)
+        }
+        async let nowTask = fetchSeniverseNow(place: place, key: key)
+        async let dailyTask = fetchSeniverseDaily(place: place, key: key)
+        async let hourlyTask = try? fetchSeniverseHourly(place: place, key: key)
+        async let airTask = try? fetchSeniverseAir(place: place, key: key)
+        let now = try await nowTask
+        let daily = try await dailyTask
+        let hourly = await hourlyTask
+        let air = await airTask
+
+        var forecast = Self.buildSeniverseForecast(now: now, daily: daily,
+                                                   hourly: hourly,
+                                                   timeZone: timeZone)
+        let seniverseDailyCount = forecast.daily?.time.count ?? 0
+        print("[Forecast] seniverse returned daily=\(seniverseDailyCount)")
+        var supplemented = false
+        if seniverseDailyCount < 10,
+           let supplement = try? await fetchDailySupplement(place: place) {
+            forecast.daily = Self.mergeDaily(caiyun: forecast.daily,
+                                             supplement: supplement)
+            supplemented = (forecast.daily?.time.count ?? 0) > seniverseDailyCount
+        }
+        return WeatherBundle(
+            place: place,
+            timeZone: timeZone,
+            main: forecast,
+            consensus: ConsensusInfo(spread: nil, sourceCount: 1),
+            modelForecasts: [:],
+            modelPrecipitation: [:],
+            domesticToday: [],
+            airQuality: air.flatMap(Self.seniverseAirQuality),
+            minutePrecipitation: nil,
+            dataSourceName: supplemented ? "心知天气（逐日不足部分补齐）" : "心知天气",
+            caiyunConfigured: true,
+            forecastKeypoint: nil,
+            fetchedAt: Date()
+        )
+    }
+
+    private func seniverseURL(path: String, place: Place, key: String,
+                              extra: [URLQueryItem] = []) throws -> URL {
+        var components = URLComponents(string: "https://api.seniverse.com/v3/\(path)")
+        components?.queryItems = [
+            URLQueryItem(name: "key", value: key),
+            // 心知经纬度格式：纬度:经度
+            URLQueryItem(name: "location", value: "\(place.latitude):\(place.longitude)"),
+            URLQueryItem(name: "language", value: "zh-Hans"),
+            URLQueryItem(name: "unit", value: "c")
+        ] + extra
+        guard let url = components?.url else { throw ForecastServiceError.badURL }
+        return url
+    }
+
+    private func fetchSeniverseNow(place: Place, key: String) async throws -> SeniverseNowResponse {
+        let url = try seniverseURL(path: "weather/now.json", place: place, key: key)
+        let response = try await get(url, as: SeniverseNowResponse.self, timeout: 10)
+        guard response.results?.first?.now != nil else {
+            throw ForecastServiceError.seniverse(
+                "心知返回异常，请检查 Key 是否正确、额度是否用完。")
+        }
+        return response
+    }
+
+    /// 逐日先要 15 天（付费），失败/不足时退到 3 天（免费上限）再试。
+    private func fetchSeniverseDaily(place: Place, key: String) async throws -> SeniverseDailyResponse {
+        for days in [15, 3] {
+            let url = try seniverseURL(path: "weather/daily.json", place: place, key: key,
+                                       extra: [URLQueryItem(name: "start", value: "0"),
+                                               URLQueryItem(name: "days", value: String(days))])
+            if let response = try? await get(url, as: SeniverseDailyResponse.self, timeout: 10),
+               !(response.results?.first?.daily ?? []).isEmpty {
+                return response
+            }
+        }
+        throw ForecastServiceError.seniverse(
+            "心知逐日预报返回异常，请检查 Key 是否正确、额度是否用完。")
+    }
+
+    /// 逐小时先要 72 小时，失败退 24 小时；免费用户无此接口，失败抛错由上层容错。
+    private func fetchSeniverseHourly(place: Place, key: String) async throws -> SeniverseHourlyResponse {
+        for hours in [72, 24] {
+            let url = try seniverseURL(path: "weather/hourly.json", place: place, key: key,
+                                       extra: [URLQueryItem(name: "start", value: "0"),
+                                               URLQueryItem(name: "hours", value: String(hours))])
+            if let response = try? await get(url, as: SeniverseHourlyResponse.self, timeout: 10),
+               !(response.results?.first?.hourly ?? []).isEmpty {
+                return response
+            }
+        }
+        throw ForecastServiceError.emptyResponse
+    }
+
+    private func fetchSeniverseAir(place: Place, key: String) async throws -> SeniverseAirResponse {
+        let url = try seniverseURL(path: "air/now.json", place: place, key: key,
+                                   extra: [URLQueryItem(name: "scope", value: "city")])
+        return try await get(url, as: SeniverseAirResponse.self, timeout: 10)
+    }
+
+    /// 心知 → 内部预报结构。心知数值多为字符串，FlexDouble 容错解析；
+    /// 没有的字段（阵风、露点、UV 等）留空，界面隐藏。
+    private static func buildSeniverseForecast(now: SeniverseNowResponse,
+                                               daily: SeniverseDailyResponse,
+                                               hourly: SeniverseHourlyResponse?,
+                                               timeZone: TimeZone) -> ForecastResponse {
+        let dailyItems = daily.results?.first?.daily ?? []
+        let sunrise = dailyItems.first?.sunrise
+        let sunset = dailyItems.first?.sunset
+        func isDay(at date: Date) -> Int {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = timeZone
+            formatter.dateFormat = "HH:mm"
+            let nowText = formatter.string(from: date)
+            if let sunrise, let sunset, !sunrise.isEmpty, !sunset.isEmpty {
+                return (nowText >= sunrise && nowText < sunset) ? 1 : 0
+            }
+            let hour = Calendar.current.component(.hour, from: date)
+            return (7..<19).contains(hour) ? 1 : 0
+        }
+
+        var current: CurrentWeather?
+        if let item = now.results?.first?.now {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = timeZone
+            formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
+            current = CurrentWeather(
+                time: formatter.string(from: Date()),
+                temperature: item.temperature?.value,
+                humidity: item.humidity?.value,
+                apparentTemperature: item.feelsLike?.value,
+                isDay: isDay(at: Date()),
+                precipitation: nil,
+                weatherCode: SeniverseCode.weatherCode(item.code),
+                windSpeed: item.windSpeed?.value,
+                windDirection: item.windDirectionDegree?.value,
+                windGusts: nil,
+                surfacePressure: item.pressure?.value,
+                pressureMSL: item.pressure?.value,
+                cloudCover: item.clouds?.value
+            )
+        }
+
+        var hourlyWeather: HourlyWeather?
+        if let items = hourly?.results?.first?.hourly, !items.isEmpty {
+            // 心知 time 形如 2026-12-29T13:00:00+08:00，截到分钟与内部格式对齐。
+            let times = items.map { String(($0.time ?? "").prefix(16)) }
+            hourlyWeather = HourlyWeather(
+                time: times,
+                temperature: items.map { $0.temperature?.value },
+                precipitationProbability: items.map { _ in nil },
+                precipitation: items.map { $0.rainfall?.value ?? $0.precipitation?.value },
+                weatherCode: items.map { SeniverseCode.weatherCode($0.code) },
+                isDay: times.map { text in
+                    APIDate.parse(text, timeZone: timeZone).map { isDay(at: $0) }
+                },
+                uvIndex: items.map { _ in nil },
+                dewPoint: items.map { _ in nil },
+                visibility: items.map { _ in nil },
+                surfacePressure: items.map { $0.pressure?.value },
+                windSpeed: items.map { $0.windSpeed?.value },
+                windDirection: items.map { $0.windDirectionDegree?.value },
+                windGusts: items.map { _ in nil },
+                cloudCover: items.map { $0.clouds?.value },
+                humidity: items.map { $0.humidity?.value },
+                apparentTemperature: items.map { $0.feelsLike?.value }
+            )
+        }
+
+        var dailyWeather: DailyWeather?
+        if !dailyItems.isEmpty {
+            dailyWeather = DailyWeather(
+                time: dailyItems.map { $0.date ?? "" },
+                weatherCode: dailyItems.map { SeniverseCode.weatherCode($0.codeDay) },
+                temperatureMax: dailyItems.map { $0.high?.value },
+                temperatureMin: dailyItems.map { $0.low?.value },
+                sunrise: dailyItems.map { item in
+                    item.sunrise.map { "\(item.date ?? "")T\($0)" }
+                },
+                sunset: dailyItems.map { item in
+                    item.sunset.map { "\(item.date ?? "")T\($0)" }
+                },
+                uvIndexMax: dailyItems.map { _ in nil },
+                precipitationProbabilityMax: dailyItems.map {
+                    $0.precip?.value.map { $0 <= 1 ? $0 * 100 : $0 }
+                },
+                windSpeedMax: dailyItems.map { $0.windSpeed?.value },
+                windDirectionDominant: dailyItems.map { $0.windDirectionDegree?.value },
+                usAQI: dailyItems.map { _ in nil }
+            )
+        }
+
+        return ForecastResponse(timezone: timeZone.identifier,
+                                current: current, hourly: hourlyWeather,
+                                daily: dailyWeather)
+    }
+
+    /// 心知空气质量：AQI 是国标口径，界面标的是 US AQI，
+    /// 所以按 PM2.5/PM10 浓度换算 US AQI（EPA 断点），不直接套国标数值。
+    private static func seniverseAirQuality(_ response: SeniverseAirResponse) -> AirQualityCurrent? {
+        guard let city = response.results?.first?.air?.city else { return nil }
+        let usAQI = [city.pm25?.value.flatMap { usAQIFromPM25($0) },
+                     city.pm10?.value.flatMap { usAQIFromPM10($0) }]
+            .compactMap { $0 }.max()
+        guard usAQI != nil || city.pm25?.value != nil else { return nil }
+        return AirQualityCurrent(
+            time: nil, pm10: city.pm10?.value, pm25: city.pm25?.value,
+            carbonMonoxide: city.co?.value.map { $0 * 1000 },
+            nitrogenDioxide: city.no2?.value, sulphurDioxide: city.so2?.value,
+            ozone: city.o3?.value,
+            usAQI: usAQI,
+            europeanAQI: nil)
+    }
+
+    private static func usAQIFromPM25(_ concentration: Double) -> Double? {
+        // EPA PM2.5 断点（μg/m³ → AQI）
+        let breakpoints: [(Double, Double, Double, Double)] = [
+            (0, 12.0, 0, 50), (12.1, 35.4, 51, 100), (35.5, 55.4, 101, 150),
+            (55.5, 150.4, 151, 200), (150.5, 250.4, 201, 300),
+            (250.5, 350.4, 301, 400), (350.5, 500.4, 401, 500)
+        ]
+        return interpolateAQI(concentration, breakpoints: breakpoints)
+    }
+
+    private static func usAQIFromPM10(_ concentration: Double) -> Double? {
+        let breakpoints: [(Double, Double, Double, Double)] = [
+            (0, 54, 0, 50), (55, 154, 51, 100), (155, 254, 101, 150),
+            (255, 354, 151, 200), (355, 424, 201, 300),
+            (425, 504, 301, 400), (505, 604, 401, 500)
+        ]
+        return interpolateAQI(concentration, breakpoints: breakpoints)
+    }
+
+    private static func interpolateAQI(
+        _ concentration: Double,
+        breakpoints: [(Double, Double, Double, Double)]) -> Double? {
+        guard concentration >= 0 else { return nil }
+        for (low, high, aqiLow, aqiHigh) in breakpoints where concentration <= high {
+            guard high > low else { return aqiHigh }
+            return aqiLow + (aqiHigh - aqiLow) * (concentration - low) / (high - low)
+        }
+        return 500
+    }
+
+    // MARK: 城市列表摘要（按选中数据源，逐城市并发）
 
     func fetchSummaries(for places: [Place]) async -> [String: CitySummary] {
+        if Self.selectedSource == .seniverse {
+            return await fetchSeniverseSummaries(for: places)
+        }
         guard !places.isEmpty, let token = Self.caiyunToken() else { return [:] }
         return await withTaskGroup(of: (String, CitySummary?).self) { group in
             for place in places {
@@ -389,6 +677,38 @@ struct ForecastService {
                         weatherCode: CaiyunSkycon.weatherCode(rt?.skycon),
                         isDay: !CaiyunSkycon.isNight(rt?.skycon),
                         high: today?.max, low: today?.min,
+                        fetchedAt: Date()))
+                }
+            }
+            var summaries: [String: CitySummary] = [:]
+            for await (key, summary) in group {
+                if let summary { summaries[key] = summary }
+            }
+            return summaries
+        }
+    }
+
+    /// 心知城市摘要：逐城市并发实况 + 今日逐日。
+    private func fetchSeniverseSummaries(for places: [Place]) async -> [String: CitySummary] {
+        guard !places.isEmpty, let key = Self.seniverseKey() else { return [:] }
+        return await withTaskGroup(of: (String, CitySummary?).self) { group in
+            for place in places {
+                group.addTask {
+                    async let nowTask = try? fetchSeniverseNow(place: place, key: key)
+                    async let dailyTask = try? fetchSeniverseDaily(place: place, key: key)
+                    let now = await nowTask
+                    let daily = await dailyTask
+                    guard now != nil || daily != nil else {
+                        return (place.favoriteKey, nil)
+                    }
+                    let item = now?.results?.first?.now
+                    let today = daily?.results?.first?.daily?.first
+                    let hour = Calendar.current.component(.hour, from: Date())
+                    return (place.favoriteKey, CitySummary(
+                        temperature: item?.temperature?.value,
+                        weatherCode: SeniverseCode.weatherCode(item?.code),
+                        isDay: (7..<19).contains(hour),
+                        high: today?.high?.value, low: today?.low?.value,
                         fetchedAt: Date()))
                 }
             }
@@ -436,6 +756,8 @@ enum SettingsKeys {
     static let appearanceMode = "settings.appearanceMode"
     /// 上次彩云实际返回的逐日天数（诊断用，不含 Token）。
     static let lastCaiyunDailyCount = "settings.lastCaiyunDailyCount"
+    /// 数据源选择（WeatherDataSource.rawValue）：彩云 / 心知。
+    static let dataSource = "settings.dataSource"
 }
 
 // MARK: - 彩云响应结构
@@ -558,5 +880,124 @@ private struct CaiyunResponse: Decodable {
             var date: String?
             var avg: AirQuality.AQI?
         }
+    }
+}
+
+
+// MARK: - 心知响应结构（数值多为字符串，FlexDouble 容错）
+
+/// 心知数值字段可能是字符串也可能是数字，统一解析成 Double。
+struct FlexDouble: Decodable {
+    var value: Double?
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let number = try? container.decode(Double.self) {
+            value = number
+        } else if let text = try? container.decode(String.self) {
+            value = Double(text)
+        } else {
+            value = nil
+        }
+    }
+}
+
+struct SeniverseNowResponse: Decodable {
+    var results: [Result]?
+    struct Result: Decodable { var now: Now?; var lastUpdate: String?
+        enum CodingKeys: String, CodingKey { case now; case lastUpdate = "last_update" } }
+    struct Now: Decodable {
+        var text: String?
+        var code: String?
+        var temperature: FlexDouble?
+        var feelsLike: FlexDouble?
+        var humidity: FlexDouble?
+        var pressure: FlexDouble?
+        var visibility: FlexDouble?
+        var windDirection: String?
+        var windDirectionDegree: FlexDouble?
+        var windSpeed: FlexDouble?
+        var clouds: FlexDouble?
+        enum CodingKeys: String, CodingKey {
+            case text, code, temperature, humidity, pressure, visibility, clouds
+            case feelsLike = "feels_like"
+            case windDirection = "wind_direction"
+            case windDirectionDegree = "wind_direction_degree"
+            case windSpeed = "wind_speed"
+        }
+    }
+}
+
+struct SeniverseDailyResponse: Decodable {
+    var results: [Result]?
+    struct Result: Decodable { var daily: [Day]? }
+    struct Day: Decodable {
+        var date: String?
+        var textDay: String?
+        var codeDay: String?
+        var textNight: String?
+        var codeNight: String?
+        var high: FlexDouble?
+        var low: FlexDouble?
+        var precip: FlexDouble?
+        var rainfall: FlexDouble?
+        var windDirection: String?
+        var windDirectionDegree: FlexDouble?
+        var windSpeed: FlexDouble?
+        var humidity: FlexDouble?
+        var sunrise: String?
+        var sunset: String?
+        enum CodingKeys: String, CodingKey {
+            case date, high, low, precip, rainfall, humidity, sunrise, sunset
+            case textDay = "text_day"
+            case codeDay = "code_day"
+            case textNight = "text_night"
+            case codeNight = "code_night"
+            case windDirection = "wind_direction"
+            case windDirectionDegree = "wind_direction_degree"
+            case windSpeed = "wind_speed"
+        }
+    }
+}
+
+struct SeniverseHourlyResponse: Decodable {
+    var results: [Result]?
+    struct Result: Decodable { var hourly: [Hour]? }
+    struct Hour: Decodable {
+        var time: String?
+        var text: String?
+        var code: String?
+        var temperature: FlexDouble?
+        var feelsLike: FlexDouble?
+        var humidity: FlexDouble?
+        var pressure: FlexDouble?
+        var windDirection: String?
+        var windDirectionDegree: FlexDouble?
+        var windSpeed: FlexDouble?
+        var clouds: FlexDouble?
+        var rainfall: FlexDouble?
+        var precipitation: FlexDouble?
+        enum CodingKeys: String, CodingKey {
+            case time, text, code, temperature, humidity, pressure, clouds,
+                 rainfall, precipitation
+            case feelsLike = "feels_like"
+            case windDirection = "wind_direction"
+            case windDirectionDegree = "wind_direction_degree"
+            case windSpeed = "wind_speed"
+        }
+    }
+}
+
+struct SeniverseAirResponse: Decodable {
+    var results: [Result]?
+    struct Result: Decodable { var air: Air? }
+    struct Air: Decodable { var city: City? }
+    struct City: Decodable {
+        var aqi: FlexDouble?
+        var pm25: FlexDouble?
+        var pm10: FlexDouble?
+        var so2: FlexDouble?
+        var no2: FlexDouble?
+        var co: FlexDouble?
+        var o3: FlexDouble?
     }
 }

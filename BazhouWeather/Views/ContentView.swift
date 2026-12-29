@@ -353,14 +353,14 @@ struct ContentView: View {
         return Self.pairGroups.contains { $0.contains(card) && $0.contains(previous) }
     }
 
-    /// 未填彩云 Token 提示：当前走回退数据源，点按钮去设置填自己的 Token。
+    /// 未填当前数据源 Key 提示，点按钮去设置填写/切换数据源。
     private var caiyunTokenBanner: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "key.fill").foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text("还没填彩云 Token")
+                Text("还没填数据源 Key")
                     .font(.footnote.weight(.semibold))
-                Text("本 App 只用彩云数据。填上你自己的彩云 Token 后才能显示天气，实时、逐小时、逐日、空气质量和分钟降水都是彩云的。")
+                Text("当前数据源是\(bundle.dataSourceName)。在设置里填上对应 Key 后才能显示天气，也可以切换彩云/心知。")
                     .font(.footnote)
                     .foregroundStyle(AppTheme.secondaryInk)
             }

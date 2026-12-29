@@ -210,6 +210,39 @@ enum CaiyunSkycon {
     }
 }
 
+/// 心知天气现象代码 → WMO 天气代码，复用现有图标/背景/文案体系。
+/// 代码表：0晴 1多云 2阴 3阵雨 4雷阵雨 5雷阵雨伴冰雹 6雨夹雪
+/// 7小雨 8中雨 9大雨 10暴雨 11大暴雨 12特大暴雨 13阵雪 14小雪
+/// 15中雪 16大雪 17暴雪 18雾 19冻雨 20沙尘暴 21小到中雨 22中到大雨
+/// 23大到暴雨 24暴雨到大暴雨 25大暴雨到特大暴雨 26小到中雪
+/// 27中到大雪 28大到暴雪 29浮尘 30扬沙 31强沙尘暴 32霾 99未知。
+enum SeniverseCode {
+    static func weatherCode(_ value: String?) -> Int? {
+        guard let value, let code = Int(value) else { return nil }
+        switch code {
+        case 0: return 0
+        case 1: return 2
+        case 2: return 3
+        case 3: return 80
+        case 4: return 95
+        case 5: return 96
+        case 6: return 66
+        case 7, 21: return 61
+        case 8, 22: return 63
+        case 9, 23: return 65
+        case 10, 11, 12, 24, 25: return 82
+        case 13: return 85
+        case 14, 26: return 71
+        case 15, 27: return 73
+        case 16, 17, 28: return 75
+        case 18: return 45
+        case 19: return 66
+        case 20, 29, 30, 31, 32: return 49
+        default: return nil
+        }
+    }
+}
+
 enum Format {
     /// 温度：四舍五入到整数，如 12°；nil 显示 —。
     static func temp(_ value: Double?) -> String {

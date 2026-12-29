@@ -19,7 +19,7 @@ struct WeatherWidgetView: View {
         content
             .overlay(alignment: .bottom) {
                 if entry.needsToken {
-                    Text("长按小组件 → 编辑小组件 → 填彩云 Token")
+                    Text("长按小组件 → 编辑小组件 → 填数据源 Key")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)

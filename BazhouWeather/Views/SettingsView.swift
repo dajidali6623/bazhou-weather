@@ -6,6 +6,10 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var caiyunKey = ""
+    @State private var seniverseKey = ""
+    /// 数据源切换：彩云 / 心知，选中后同步共享区，小组件跟随。
+    @AppStorage(SettingsKeys.dataSource)
+    private var dataSourceRaw = WeatherDataSource.caiyun.rawValue
     /// 外观模式：默认跟随 iOS 系统深色（夜晚模式），可手动始终浅/深。
     @AppStorage(SettingsKeys.appearanceMode)
     private var appearanceModeRaw = AppearanceMode.system.rawValue
@@ -36,22 +40,50 @@ struct SettingsView: View {
                         .foregroundStyle(Color(white: 0.38))
                 }
 
-                Section("彩云天气（唯一数据源）") {
-                    SecureField("彩云 Token（自己申请的）", text: $caiyunKey)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    if let dailyCount = UserDefaults.standard.object(
-                        forKey: SettingsKeys.lastCaiyunDailyCount) as? Int {
-                        Text(dailyCount >= 10
-                             ? "上次彩云返回逐日 \(dailyCount) 天，正常。"
-                             : "上次彩云只返回逐日 \(dailyCount) 天。主 App 这里的 Token 和小组件里填的是分开的：如果买的是付费 key，请确认这里填的也是付费的那个，旧的免费 Token 只回 3 天。重新粘贴付费 key 保存后下拉刷新即可；不足的天数已自动补齐到 10 天。")
-                            .font(.footnote)
-                            .foregroundStyle(dailyCount >= 10
-                                             ? Color(white: 0.38) : Color.orange)
+                Section("数据源") {
+                    Picker("数据源", selection: $dataSourceRaw) {
+                        ForEach(WeatherDataSource.allCases) { source in
+                            Text(source.shortTitle).tag(source.rawValue)
+                        }
                     }
-                    Text("本 App 和小组件只用彩云数据，没填 Token 就没有天气。Token 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。如果小组件还是没数据（自签时 App Group 可能没带上），长按桌面小组件 →「编辑小组件」，把同一个 Token 粘贴进去即可。在彩云天气开放平台（open.caiyunapp.com）注册并创建应用后可拿到 Token，免费额度以官网为准。")
+                    .pickerStyle(.segmented)
+                    .onChange(of: dataSourceRaw) { _, raw in
+                        if let source = WeatherDataSource(rawValue: raw) {
+                            SharedPlaceStore.saveDataSource(source)
+                        }
+                    }
+                    Text("选哪个用哪个，不混源。切换后返回首页自动按新数据源刷新，小组件也跟随切换。")
                         .font(.footnote)
                         .foregroundStyle(Color(white: 0.38))
+                }
+
+                if dataSourceRaw == WeatherDataSource.caiyun.rawValue {
+                    Section("彩云天气") {
+                        SecureField("彩云 Token（自己申请的）", text: $caiyunKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if let dailyCount = UserDefaults.standard.object(
+                            forKey: SettingsKeys.lastCaiyunDailyCount) as? Int {
+                            Text(dailyCount >= 10
+                                 ? "上次彩云返回逐日 \(dailyCount) 天，正常。"
+                                 : "上次彩云只返回逐日 \(dailyCount) 天。主 App 这里的 Token 和小组件里填的是分开的：如果买的是付费 key，请确认这里填的也是付费的那个，旧的免费 Token 只回 3 天。重新粘贴付费 key 保存后下拉刷新即可；不足的天数已自动补齐到 10 天。")
+                                .font(.footnote)
+                                .foregroundStyle(dailyCount >= 10
+                                                 ? Color(white: 0.38) : Color.orange)
+                        }
+                        Text("Token 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。如果小组件还是没数据（自签时 App Group 可能没带上），长按桌面小组件 →「编辑小组件」，把同一个 Token 粘贴进去即可。在彩云天气开放平台（open.caiyunapp.com）注册并创建应用后可拿到 Token，免费额度以官网为准。")
+                            .font(.footnote)
+                            .foregroundStyle(Color(white: 0.38))
+                    }
+                } else {
+                    Section("心知天气") {
+                        SecureField("心知 Key（私钥，自己申请的）", text: $seniverseKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Text("填心知控制台里 API 产品的私钥（key）。Key 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。如果小组件还是没数据（自签时 App Group 可能没带上），长按桌面小组件 →「编辑小组件」，把同一个 Key 粘贴到「心知 Key」里即可。免费用户只有实况和未来 3 天预报，逐小时、空气质量和更长逐日需要付费产品；不足 10 天的逐日会自动补齐。注册申请在心知天气官网（seniverse.com）。")
+                            .font(.footnote)
+                            .foregroundStyle(Color(white: 0.38))
+                    }
                 }
 
                 Section {
@@ -70,7 +102,7 @@ struct SettingsView: View {
                 }
 
                 Section("关于") {
-                    LabeledContent("预报方式", value: "纯彩云天气")
+                    LabeledContent("预报方式", value: WeatherDataSource(rawValue: dataSourceRaw)?.title ?? "彩云天气")
                     LabeledContent("版本", value: "1.0")
                     Text("开源项目，MIT 协议。预报仅供参考，重要出行请以当地气象部门发布为准。")
                         .font(.footnote)
@@ -89,6 +121,7 @@ struct SettingsView: View {
             }
             .onAppear {
                 caiyunKey = KeychainStore.read(.caiyun) ?? ""
+                seniverseKey = KeychainStore.read(.seniverse) ?? ""
             }
         }
         .environment(\.colorScheme, .light)
@@ -97,6 +130,10 @@ struct SettingsView: View {
 
     private func save() {
         KeychainStore.save(caiyunKey, for: .caiyun)
-        savedMessage = "已保存，返回后会自动按彩云数据刷新，小组件也会用这个 Token。清空输入框再保存即可删除 Token。"
+        KeychainStore.save(seniverseKey, for: .seniverse)
+        if let source = WeatherDataSource(rawValue: dataSourceRaw) {
+            SharedPlaceStore.saveDataSource(source)
+        }
+        savedMessage = "已保存，返回后会自动按选中的数据源刷新，小组件也跟随。清空输入框再保存即可删除对应的 Key。"
     }
 }

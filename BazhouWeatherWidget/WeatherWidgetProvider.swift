@@ -202,13 +202,15 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
             return .placeholder()
         }
         return await WidgetWeatherFetcher.fetchEntry(
-            configuredToken: configuration.caiyunToken)
+            configuredToken: configuration.caiyunToken,
+            configuredSeniverseKey: configuration.seniverseKey)
     }
 
     func timeline(for configuration: WeatherWidgetConfigurationIntent,
                   in context: Context) async -> Timeline<WeatherWidgetEntry> {
         let entry = await WidgetWeatherFetcher.fetchEntry(
-            configuredToken: configuration.caiyunToken)
+            configuredToken: configuration.caiyunToken,
+            configuredSeniverseKey: configuration.seniverseKey)
         // 成功 30 分钟后刷新；失败（横线）5 分钟后重试，
         // 别让一次网络抖动把小组件晾半小时（build-87 da 实测）。
         let minutes = entry.temperature == nil ? 5 : 30
@@ -218,15 +220,20 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
     }
 }
 
-/// 小组件纯彩云（da 2026-12-28 定版）：直接调彩云，不用其他源补数，
-/// 彩云没有的字段留空。Token 两条通道，任一有值即可：
+/// 小组件数据源跟随主 App 设置切换彩云/心知（da 2026-12-29 定版），
+/// 选哪个调哪个，不混源。Key 两条通道，任一有值即可：
 /// 1. 「编辑小组件」里填的（系统存小组件配置，不依赖 App Group，
 ///    自签剥离 entitlements 也能读——da 实测共享区不通后加的兜底）；
 /// 2. App Group 共享区（主 App 设置里填、同步过来，只存本机）。
 /// 城市从 App Group 共享区读主 App 当前城市，读不到回退默认巴州区。
 enum WidgetWeatherFetcher {
-    static func fetchEntry(configuredToken: String? = nil) async -> WeatherWidgetEntry {
+    static func fetchEntry(configuredToken: String? = nil,
+                           configuredSeniverseKey: String? = nil) async -> WeatherWidgetEntry {
         let place = SharedPlaceStore.load()
+        if SharedPlaceStore.loadDataSource() == .seniverse {
+            return await fetchSeniverseEntry(place: place,
+                                             configuredKey: configuredSeniverseKey)
+        }
         // 粘贴的 Token 可能带首尾/中间空白，全部去掉再用。
         let configured = configuredToken?
             .components(separatedBy: .whitespacesAndNewlines).joined()
@@ -504,5 +511,253 @@ private struct WidgetCaiyunResponse: Decodable {
         var sunrise: SunTime?
         var sunset: SunTime?
         struct SunTime: Decodable { var time: String? }
+    }
+}
+
+// MARK: - 心知小组件（数据源切换到心知时）
+
+extension WidgetWeatherFetcher {
+    /// 心知版小组件：实况 + 逐日 + 逐小时（免费用户无逐小时则留空）。
+    /// Key 通道同彩云：编辑小组件里填的优先，其次 App Group 共享区。
+    static func fetchSeniverseEntry(place: Place,
+                                    configuredKey: String?) async -> WeatherWidgetEntry {
+        let configured = configuredKey?
+            .components(separatedBy: .whitespacesAndNewlines).joined()
+        let key = (configured?.isEmpty == false ? configured : nil)
+            ?? SharedPlaceStore.loadSeniverseKey()
+        func emptyEntry(needsKey: Bool) -> WeatherWidgetEntry {
+            WeatherWidgetEntry(
+                date: Date(), placeName: place.name,
+                temperature: nil, weatherCode: nil, isDay: true,
+                high: nil, low: nil, precipitationProbability: nil,
+                hourly: [], rainHourly: [], usAQI: nil,
+                needsToken: needsKey)
+        }
+        guard let key else { return emptyEntry(needsKey: true) }
+
+        func url(path: String, extra: [URLQueryItem] = []) -> URL? {
+            var components = URLComponents(string: "https://api.seniverse.com/v3/\(path)")
+            components?.queryItems = [
+                URLQueryItem(name: "key", value: key),
+                URLQueryItem(name: "location",
+                             value: "\(place.latitude):\(place.longitude)"),
+                URLQueryItem(name: "language", value: "zh-Hans"),
+                URLQueryItem(name: "unit", value: "c")
+            ] + extra
+            return components?.url
+        }
+        func fetch<T: Decodable>(_ type: T.Type, path: String,
+                                 extra: [URLQueryItem] = []) async -> T? {
+            guard let url = url(path: path, extra: extra) else { return nil }
+            for attempt in 0..<3 {
+                if attempt > 0 {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 15
+                request.cachePolicy = .reloadIgnoringLocalCacheData
+                guard let (data, response) = try? await URLSession.shared.data(for: request),
+                      (response as? HTTPURLResponse)
+                        .map({ (200..<300).contains($0.statusCode) }) ?? false,
+                      let decoded = try? JSONDecoder().decode(T.self, from: data)
+                else { continue }
+                return decoded
+            }
+            return nil
+        }
+
+        async let nowTask = fetch(WidgetSeniverseNow.self, path: "weather/now.json")
+        async let dailyTask = fetch(WidgetSeniverseDaily.self, path: "weather/daily.json",
+                                    extra: [URLQueryItem(name: "start", value: "0"),
+                                            URLQueryItem(name: "days", value: "15")])
+        async let hourlyTask = fetch(WidgetSeniverseHourly.self, path: "weather/hourly.json",
+                                     extra: [URLQueryItem(name: "start", value: "0"),
+                                             URLQueryItem(name: "hours", value: "72")])
+        let now = await nowTask
+        var daily = await dailyTask
+        if (daily?.results?.first?.daily ?? []).isEmpty {
+            daily = await fetch(WidgetSeniverseDaily.self, path: "weather/daily.json",
+                                extra: [URLQueryItem(name: "start", value: "0"),
+                                        URLQueryItem(name: "days", value: "3")])
+        }
+        var hourly = await hourlyTask
+        if (hourly?.results?.first?.hourly ?? []).isEmpty {
+            hourly = await fetch(WidgetSeniverseHourly.self, path: "weather/hourly.json",
+                                 extra: [URLQueryItem(name: "start", value: "0"),
+                                         URLQueryItem(name: "hours", value: "24")])
+        }
+        guard let item = now?.results?.first?.now else {
+            return emptyEntry(needsKey: false)
+        }
+
+        let timeZone = TimeZone.current
+        let dailyItems = daily?.results?.first?.daily ?? []
+        let today = dailyItems.first
+        let code = SeniverseCode.weatherCode(item.code)
+        let hour = Calendar.current.component(.hour, from: Date())
+        let isDay: Bool = {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = timeZone
+            formatter.dateFormat = "HH:mm"
+            let nowText = formatter.string(from: Date())
+            if let sunrise = today?.sunrise, let sunset = today?.sunset,
+               !sunrise.isEmpty, !sunset.isEmpty {
+                return nowText >= sunrise && nowText < sunset
+            }
+            return (7..<19).contains(hour)
+        }()
+
+        // 未来 5 小时 + 日落/日出格（同彩云版排版）。
+        let nowDate = Date()
+        var hourlyItems: [(date: Date, item: WeatherWidgetEntry.HourlyItem)] = []
+        var rainItems: [WeatherWidgetEntry.RainItem] = []
+        for entry in hourly?.results?.first?.hourly ?? [] {
+            guard let raw = entry.time,
+                  let date = APIDate.parse(String(raw.prefix(16)), timeZone: timeZone)
+            else { continue }
+            if hourlyItems.count < 5, date > nowDate {
+                hourlyItems.append((date, WeatherWidgetEntry.HourlyItem(
+                    label: APIDate.hourLabel(date, timeZone: timeZone),
+                    temperature: entry.temperature?.value,
+                    weatherCode: SeniverseCode.weatherCode(entry.code),
+                    isDay: (7..<19).contains(
+                        Calendar.current.component(.hour, from: date)),
+                    precipitationProbability: nil)))
+            }
+            if rainItems.count < 12, date > nowDate.addingTimeInterval(-3600) {
+                rainItems.append(WeatherWidgetEntry.RainItem(
+                    label: rainItems.isEmpty
+                        ? "现在" : APIDate.hourLabel(date, timeZone: timeZone),
+                    precipitation: entry.rainfall?.value ?? entry.precipitation?.value,
+                    probability: nil,
+                    weatherCode: SeniverseCode.weatherCode(entry.code)))
+            }
+        }
+        let sunCandidates: [(day: String?, time: String?, isSunset: Bool)] = [
+            (today?.date, today?.sunset, true),
+            (dailyItems.count > 1 ? dailyItems[1].date : nil,
+             dailyItems.count > 1 ? dailyItems[1].sunrise : nil, false)
+        ]
+        for candidate in sunCandidates {
+            guard let day = candidate.day, let time = candidate.time,
+                  let sunDate = APIDate.parse("\(day)T\(time)", timeZone: timeZone),
+                  sunDate > nowDate,
+                  sunDate.timeIntervalSince(nowDate) <= 6 * 3600 else { continue }
+            hourlyItems.append((sunDate, WeatherWidgetEntry.HourlyItem(
+                label: time, temperature: nil, weatherCode: nil,
+                isDay: candidate.isSunset,
+                isSunset: candidate.isSunset,
+                isSunrise: !candidate.isSunset)))
+            break
+        }
+        let sortedHourly = hourlyItems.sorted { $0.date < $1.date }
+            .prefix(6).map(\.item)
+        let sceneCode = WeatherSceneResolver.effectiveCode(
+            currentCode: code,
+            upcomingCodes: sortedHourly.map(\.weatherCode),
+            upcomingProbabilities: sortedHourly.map(\.precipitationProbability),
+            upcomingTemperatures: sortedHourly.map(\.temperature),
+            usAQI: nil)
+        let dailyWidgetItems = dailyItems.prefix(5).enumerated().compactMap {
+            index, day -> WeatherWidgetEntry.DailyItem? in
+            guard let dateText = day.date,
+                  let date = APIDate.parse(dateText, timeZone: timeZone)
+            else { return nil }
+            return WeatherWidgetEntry.DailyItem(
+                label: APIDate.weekdayLabel(date, timeZone: timeZone,
+                                            isToday: index == 0),
+                weekday: APIDate.weekdayLabel(date, timeZone: timeZone,
+                                              isToday: false),
+                isToday: index == 0,
+                weatherCode: SeniverseCode.weatherCode(
+                    index == 0 ? (day.codeNight ?? day.codeDay) : day.codeDay),
+                low: day.low?.value,
+                high: day.high?.value,
+                precipitationProbability: day.precip?.value.map {
+                    $0 <= 1 ? $0 * 100 : $0
+                })
+        }
+        return WeatherWidgetEntry(
+            date: Date(),
+            placeName: place.name,
+            temperature: item.temperature?.value,
+            weatherCode: code,
+            isDay: isDay,
+            high: today?.high?.value,
+            low: today?.low?.value,
+            precipitationProbability: today?.precip?.value.map {
+                $0 <= 1 ? $0 * 100 : $0
+            },
+            hourly: sortedHourly,
+            rainHourly: rainItems,
+            usAQI: nil,
+            sceneCode: sceneCode,
+            windSpeed: item.windSpeed?.value,
+            sunrise: today?.sunrise,
+            sunset: today?.sunset,
+            daily: dailyWidgetItems
+        )
+    }
+}
+
+/// 心知数值字段可能是字符串也可能是数字。
+private struct WidgetFlexDouble: Decodable {
+    var value: Double?
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let number = try? container.decode(Double.self) {
+            value = number
+        } else if let text = try? container.decode(String.self) {
+            value = Double(text)
+        } else {
+            value = nil
+        }
+    }
+}
+
+private struct WidgetSeniverseNow: Decodable {
+    var results: [Result]?
+    struct Result: Decodable { var now: Now? }
+    struct Now: Decodable {
+        var code: String?
+        var temperature: WidgetFlexDouble?
+        var windSpeed: WidgetFlexDouble?
+        enum CodingKeys: String, CodingKey {
+            case code, temperature
+            case windSpeed = "wind_speed"
+        }
+    }
+}
+
+private struct WidgetSeniverseDaily: Decodable {
+    var results: [Result]?
+    struct Result: Decodable { var daily: [Day]? }
+    struct Day: Decodable {
+        var date: String?
+        var codeDay: String?
+        var codeNight: String?
+        var high: WidgetFlexDouble?
+        var low: WidgetFlexDouble?
+        var precip: WidgetFlexDouble?
+        var sunrise: String?
+        var sunset: String?
+        enum CodingKeys: String, CodingKey {
+            case date, high, low, precip, sunrise, sunset
+            case codeDay = "code_day"
+            case codeNight = "code_night"
+        }
+    }
+}
+
+private struct WidgetSeniverseHourly: Decodable {
+    var results: [Result]?
+    struct Result: Decodable { var hourly: [Hour]? }
+    struct Hour: Decodable {
+        var time: String?
+        var code: String?
+        var temperature: WidgetFlexDouble?
+        var rainfall: WidgetFlexDouble?
+        var precipitation: WidgetFlexDouble?
     }
 }

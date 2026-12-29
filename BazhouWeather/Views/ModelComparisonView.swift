@@ -40,7 +40,7 @@ struct SmartForecastView: View {
                 .foregroundStyle(AppTheme.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("数据源：\(bundle.dataSourceName)，纯彩云，不混其他数据源。")
+            Text("数据源：\(bundle.dataSourceName)。")
                 .font(.caption)
                 .foregroundStyle(AppTheme.tertiaryInk)
                 .fixedSize(horizontal: false, vertical: true)

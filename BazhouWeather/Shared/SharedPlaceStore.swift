@@ -6,12 +6,24 @@ import Foundation
 /// ⚠️ 上架/自签前把 `appGroupID` 改成你自己的 App Group ID，
 /// 并确保主 App 与小组件两个 target 的 entitlements 里写的是同一个 ID，
 /// 且该 App Group 已在开发者后台注册、包含在描述文件里（见 README）。
+/// 数据源切换（da 2026-12-29：设置里切换彩云/心知）。
+/// 主 App 与小组件共用，选中的源同步到共享区，小组件跟随。
+enum WeatherDataSource: String, CaseIterable, Identifiable {
+    case caiyun
+    case seniverse
+    var id: String { rawValue }
+    var title: String { self == .caiyun ? "彩云天气" : "心知天气" }
+    var shortTitle: String { self == .caiyun ? "彩云" : "心知" }
+}
+
 enum SharedPlaceStore {
     /// App Group ID 占位值，需改成自己的（格式通常为 group.你的域名.应用名）。
     static let appGroupID = "group.com.example.bazhouweather"
 
     private static let placeKey = "weather.sharedPlace"
     private static let caiyunTokenKey = "weather.caiyunToken"
+    private static let seniverseKeyKey = "weather.seniverseKey"
+    private static let dataSourceKey = "weather.dataSource"
 
     /// 候选共享区：占位 App Group + 按 Bundle ID 推导的 group。
     /// 有些签名工具会自动给 App 注册 `group.<BundleID>` 的 App Group
@@ -54,6 +66,44 @@ enum SharedPlaceStore {
             }
         }
         return nil
+    }
+
+    /// 心知 Key 同步到共享区供小组件读（只存本机，绝不进仓库）。
+    static func saveSeniverseKey(_ key: String?) {
+        let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines)
+        for defaults in suites {
+            if let trimmed, !trimmed.isEmpty {
+                defaults.set(trimmed, forKey: seniverseKeyKey)
+            } else {
+                defaults.removeObject(forKey: seniverseKeyKey)
+            }
+        }
+    }
+
+    static func loadSeniverseKey() -> String? {
+        for defaults in suites {
+            if let key = defaults.string(forKey: seniverseKeyKey), !key.isEmpty {
+                return key
+            }
+        }
+        return nil
+    }
+
+    /// 当前数据源选择同步共享区，小组件跟随主 App 设置切换。
+    static func saveDataSource(_ source: WeatherDataSource) {
+        for defaults in suites {
+            defaults.set(source.rawValue, forKey: dataSourceKey)
+        }
+    }
+
+    static func loadDataSource() -> WeatherDataSource {
+        for defaults in suites {
+            if let raw = defaults.string(forKey: dataSourceKey),
+               let source = WeatherDataSource(rawValue: raw) {
+                return source
+            }
+        }
+        return .caiyun
     }
 
     /// 主 App 切换城市/定位成功后调用，写入共享区供小组件读取。
