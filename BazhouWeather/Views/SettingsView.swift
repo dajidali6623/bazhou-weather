@@ -40,6 +40,15 @@ struct SettingsView: View {
                     SecureField("彩云 Token（自己申请的）", text: $caiyunKey)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                    if let dailyCount = UserDefaults.standard.object(
+                        forKey: SettingsKeys.lastCaiyunDailyCount) as? Int {
+                        Text(dailyCount >= 10
+                             ? "上次彩云返回逐日 \(dailyCount) 天，正常。"
+                             : "上次彩云只返回逐日 \(dailyCount) 天。主 App 这里的 Token 和小组件里填的是分开的：如果买的是付费 key，请确认这里填的也是付费的那个，旧的免费 Token 只回 3 天。重新粘贴付费 key 保存后下拉刷新即可；不足的天数已自动补齐到 10 天。")
+                            .font(.footnote)
+                            .foregroundStyle(dailyCount >= 10
+                                             ? Color(white: 0.38) : Color.orange)
+                    }
                     Text("本 App 和小组件只用彩云数据，没填 Token 就没有天气。Token 存在本机钥匙串并同步到 App Group 共享区供小组件读取，不写进代码、不会上传。如果小组件还是没数据（自签时 App Group 可能没带上），长按桌面小组件 →「编辑小组件」，把同一个 Token 粘贴进去即可。在彩云天气开放平台（open.caiyunapp.com）注册并创建应用后可拿到 Token，免费额度以官网为准。")
                         .font(.footnote)
                         .foregroundStyle(Color(white: 0.38))
