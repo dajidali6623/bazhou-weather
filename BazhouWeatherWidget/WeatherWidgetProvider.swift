@@ -203,14 +203,16 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
         }
         return await WidgetWeatherFetcher.fetchEntry(
             configuredToken: configuration.caiyunToken,
-            configuredTencentKey: configuration.tencentKey)
+            configuredTencentKey: configuration.tencentKey,
+            configuredAmapKey: configuration.amapKey)
     }
 
     func timeline(for configuration: WeatherWidgetConfigurationIntent,
                   in context: Context) async -> Timeline<WeatherWidgetEntry> {
         let entry = await WidgetWeatherFetcher.fetchEntry(
             configuredToken: configuration.caiyunToken,
-            configuredTencentKey: configuration.tencentKey)
+            configuredTencentKey: configuration.tencentKey,
+            configuredAmapKey: configuration.amapKey)
         // 成功 30 分钟后刷新；失败（横线）5 分钟后重试，
         // 别让一次网络抖动把小组件晾半小时（build-87 da 实测）。
         let minutes = entry.temperature == nil ? 5 : 30
@@ -220,7 +222,7 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
     }
 }
 
-/// 小组件数据源跟随主 App 设置切换彩云/腾讯（da 2026-12-29 定版，心知已去掉），
+/// 小组件数据源跟随主 App 设置切换彩云/腾讯/高德（da 2026-12-29 定版，心知已去掉），
 /// 选哪个调哪个，不混源。Key 两条通道，任一有值即可：
 /// 1. 「编辑小组件」里填的（系统存小组件配置，不依赖 App Group，
 ///    自签剥离 entitlements 也能读——da 实测共享区不通后加的兜底）；
@@ -228,11 +230,16 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
 /// 城市从 App Group 共享区读主 App 当前城市，读不到回退默认巴州区。
 enum WidgetWeatherFetcher {
     static func fetchEntry(configuredToken: String? = nil,
-                           configuredTencentKey: String? = nil) async -> WeatherWidgetEntry {
+                           configuredTencentKey: String? = nil,
+                           configuredAmapKey: String? = nil) async -> WeatherWidgetEntry {
         let place = SharedPlaceStore.load()
         if SharedPlaceStore.loadDataSource() == .tencent {
             return await fetchTencentEntry(place: place,
                                            configuredKey: configuredTencentKey)
+        }
+        if SharedPlaceStore.loadDataSource() == .amap {
+            return await fetchAmapEntry(place: place,
+                                        configuredKey: configuredAmapKey)
         }
         // 粘贴的 Token 可能带首尾/中间空白，全部去掉再用。
         let configured = configuredToken?
@@ -737,6 +744,193 @@ private struct WidgetTencentResponse: Decodable {
             struct Info: Decodable {
                 var weather: String?
                 var temperature: WidgetFlexDouble?
+            }
+        }
+    }
+}
+
+// MARK: - 高德小组件（数据源切换到高德时）
+
+extension WidgetWeatherFetcher {
+    /// 高德版小组件：逆地理编码拿 adcode，再实况 + 未来 4 天。
+    /// 高德没有逐小时，逐小时行留空；Key 通道同彩云。
+    static func fetchAmapEntry(place: Place,
+                               configuredKey: String?) async -> WeatherWidgetEntry {
+        let configured = configuredKey?
+            .components(separatedBy: .whitespacesAndNewlines).joined()
+        let key = (configured?.isEmpty == false ? configured : nil)
+            ?? SharedPlaceStore.loadAmapKey()
+        func emptyEntry(needsKey: Bool) -> WeatherWidgetEntry {
+            WeatherWidgetEntry(
+                date: Date(), placeName: place.name,
+                temperature: nil, weatherCode: nil, isDay: true,
+                high: nil, low: nil, precipitationProbability: nil,
+                hourly: [], rainHourly: [], usAQI: nil,
+                needsToken: needsKey)
+        }
+        guard let key else { return emptyEntry(needsKey: true) }
+
+        func fetch<T: Decodable>(_ type: T.Type, url: URL) async -> T? {
+            for attempt in 0..<3 {
+                if attempt > 0 {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 15
+                request.cachePolicy = .reloadIgnoringLocalCacheData
+                guard let (data, response) = try? await URLSession.shared.data(for: request),
+                      (response as? HTTPURLResponse)
+                        .map({ (200..<300).contains($0.statusCode) }) ?? false,
+                      let decoded = try? JSONDecoder().decode(T.self, from: data)
+                else { continue }
+                return decoded
+            }
+            return nil
+        }
+        func url(_ base: String, _ items: [URLQueryItem]) -> URL? {
+            var components = URLComponents(string: base)
+            components?.queryItems = items
+            return components?.url
+        }
+
+        guard let regeoURL = url("https://restapi.amap.com/v3/geocode/regeo", [
+                URLQueryItem(name: "key", value: key),
+                URLQueryItem(name: "location",
+                             value: "\(place.longitude),\(place.latitude)"),
+                URLQueryItem(name: "output", value: "JSON")]),
+              let regeo = await fetch(WidgetAmapRegeo.self, url: regeoURL),
+              regeo.status == "1",
+              let adcode = regeo.regeocode?.addressComponent?.adcode?.value,
+              !adcode.isEmpty else {
+            return emptyEntry(needsKey: false)
+        }
+        func weatherURL(_ extensions: String) -> URL? {
+            url("https://restapi.amap.com/v3/weather/weatherInfo", [
+                URLQueryItem(name: "key", value: key),
+                URLQueryItem(name: "city", value: adcode),
+                URLQueryItem(name: "extensions", value: extensions),
+                URLQueryItem(name: "output", value: "JSON")])
+        }
+        async let liveTask: WidgetAmapWeather? = {
+            guard let liveURL = weatherURL("base") else { return nil }
+            return await fetch(WidgetAmapWeather.self, url: liveURL)
+        }()
+        async let forecastTask: WidgetAmapWeather? = {
+            guard let forecastURL = weatherURL("all") else { return nil }
+            return await fetch(WidgetAmapWeather.self, url: forecastURL)
+        }()
+        let live = await liveTask
+        let forecast = await forecastTask
+        guard let item = live?.lives?.first, live?.status == "1" else {
+            return emptyEntry(needsKey: false)
+        }
+
+        let timeZone = TimeZone.current
+        let casts = forecast?.forecasts?.first?.casts ?? []
+        let today = casts.first
+        let code = TencentWeather.weatherCode(item.weather)
+        let hour = Calendar.current.component(.hour, from: Date())
+        let dailyWidgetItems = casts.prefix(5).enumerated().compactMap {
+            index, cast -> WeatherWidgetEntry.DailyItem? in
+            guard let dateText = cast.date,
+                  let date = APIDate.parse(dateText, timeZone: timeZone)
+            else { return nil }
+            return WeatherWidgetEntry.DailyItem(
+                label: APIDate.weekdayLabel(date, timeZone: timeZone,
+                                            isToday: index == 0),
+                weekday: APIDate.weekdayLabel(date, timeZone: timeZone,
+                                              isToday: false),
+                isToday: index == 0,
+                weatherCode: TencentWeather.weatherCode(
+                    index == 0 ? (cast.nightweather ?? cast.dayweather)
+                               : cast.dayweather),
+                low: [cast.daytempFloat?.value ?? cast.daytemp?.value,
+                      cast.nighttempFloat?.value ?? cast.nighttemp?.value]
+                    .compactMap { $0 }.min(),
+                high: [cast.daytempFloat?.value ?? cast.daytemp?.value,
+                       cast.nighttempFloat?.value ?? cast.nighttemp?.value]
+                    .compactMap { $0 }.max(),
+                precipitationProbability: nil)
+        }
+        return WeatherWidgetEntry(
+            date: Date(),
+            placeName: place.name,
+            temperature: item.temperatureFloat?.value
+                ?? item.temperature?.value,
+            weatherCode: code,
+            isDay: (7..<19).contains(hour),
+            high: [today?.daytempFloat?.value ?? today?.daytemp?.value,
+                   today?.nighttempFloat?.value ?? today?.nighttemp?.value]
+                .compactMap { $0 }.max(),
+            low: [today?.daytempFloat?.value ?? today?.daytemp?.value,
+                  today?.nighttempFloat?.value ?? today?.nighttemp?.value]
+                .compactMap { $0 }.min(),
+            precipitationProbability: nil,
+            hourly: [],
+            rainHourly: [],
+            usAQI: nil,
+            sceneCode: code,
+            windSpeed: TencentWeather.windSpeedKmh(item.windpower),
+            sunrise: nil,
+            sunset: nil,
+            daily: dailyWidgetItems
+        )
+    }
+}
+
+private struct WidgetAmapRegeo: Decodable {
+    var status: String?
+    var regeocode: Regeocode?
+    struct Regeocode: Decodable {
+        var addressComponent: AddressComponent?
+    }
+    struct AddressComponent: Decodable {
+        var adcode: WidgetFlexString?
+    }
+}
+
+private struct WidgetFlexString: Decodable {
+    var value: String?
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let text = try? container.decode(String.self) {
+            value = text
+        } else if let number = try? container.decode(Int.self) {
+            value = String(number)
+        } else {
+            value = nil
+        }
+    }
+}
+
+private struct WidgetAmapWeather: Decodable {
+    var status: String?
+    var lives: [Live]?
+    var forecasts: [Forecast]?
+    struct Live: Decodable {
+        var weather: String?
+        var temperature: WidgetFlexDouble?
+        var temperatureFloat: WidgetFlexDouble?
+        var windpower: String?
+        enum CodingKeys: String, CodingKey {
+            case weather, temperature, windpower
+            case temperatureFloat = "temperature_float"
+        }
+    }
+    struct Forecast: Decodable {
+        var casts: [Cast]?
+        struct Cast: Decodable {
+            var date: String?
+            var dayweather: String?
+            var nightweather: String?
+            var daytemp: WidgetFlexDouble?
+            var nighttemp: WidgetFlexDouble?
+            var daytempFloat: WidgetFlexDouble?
+            var nighttempFloat: WidgetFlexDouble?
+            enum CodingKeys: String, CodingKey {
+                case date, dayweather, nightweather, daytemp, nighttemp
+                case daytempFloat = "daytemp_float"
+                case nighttempFloat = "nighttemp_float"
             }
         }
     }

@@ -6,14 +6,27 @@ import Foundation
 /// ⚠️ 上架/自签前把 `appGroupID` 改成你自己的 App Group ID，
 /// 并确保主 App 与小组件两个 target 的 entitlements 里写的是同一个 ID，
 /// 且该 App Group 已在开发者后台注册、包含在描述文件里（见 README）。
-/// 数据源切换（da 2026-12-29 定版：设置里切换彩云/腾讯，心知已去掉）。
+/// 数据源切换（da 2026-12-29 定版：设置里切换彩云/腾讯/高德，心知已去掉）。
 /// 主 App 与小组件共用，选中的源同步到共享区，小组件跟随。
 enum WeatherDataSource: String, CaseIterable, Identifiable {
     case caiyun
     case tencent
+    case amap
     var id: String { rawValue }
-    var title: String { self == .caiyun ? "彩云天气" : "腾讯位置" }
-    var shortTitle: String { self == .caiyun ? "彩云" : "腾讯" }
+    var title: String {
+        switch self {
+        case .caiyun: return "彩云天气"
+        case .tencent: return "腾讯位置"
+        case .amap: return "高德地图"
+        }
+    }
+    var shortTitle: String {
+        switch self {
+        case .caiyun: return "彩云"
+        case .tencent: return "腾讯"
+        case .amap: return "高德"
+        }
+    }
 }
 
 enum SharedPlaceStore {
@@ -23,6 +36,7 @@ enum SharedPlaceStore {
     private static let placeKey = "weather.sharedPlace"
     private static let caiyunTokenKey = "weather.caiyunToken"
     private static let tencentKeyKey = "weather.tencentKey"
+    private static let amapKeyKey = "weather.amapKey"
     private static let dataSourceKey = "weather.dataSource"
 
     /// 候选共享区：占位 App Group + 按 Bundle ID 推导的 group。
@@ -83,6 +97,27 @@ enum SharedPlaceStore {
     static func loadTencentKey() -> String? {
         for defaults in suites {
             if let key = defaults.string(forKey: tencentKeyKey), !key.isEmpty {
+                return key
+            }
+        }
+        return nil
+    }
+
+    /// 高德 Key 同步到共享区供小组件读（只存本机，绝不进仓库）。
+    static func saveAmapKey(_ key: String?) {
+        let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines)
+        for defaults in suites {
+            if let trimmed, !trimmed.isEmpty {
+                defaults.set(trimmed, forKey: amapKeyKey)
+            } else {
+                defaults.removeObject(forKey: amapKeyKey)
+            }
+        }
+    }
+
+    static func loadAmapKey() -> String? {
+        for defaults in suites {
+            if let key = defaults.string(forKey: amapKeyKey), !key.isEmpty {
                 return key
             }
         }

@@ -19,12 +19,15 @@ struct WeatherWidgetConfigurationIntent: WidgetConfigurationIntent {
     @Parameter(title: "腾讯 Key", default: "")
     var tencentKey: String
 
+    @Parameter(title: "高德 Key", default: "")
+    var amapKey: String
+
     init() {}
 }
 
 /// 巴州天气小组件：桌面 systemSmall / systemMedium / systemLarge（苹果天气式），
 /// 锁屏 accessoryCircular / accessoryRectangular。
-/// 数据源跟随主 App 设置（彩云/腾讯切换），每 30 分钟刷新一次。
+/// 数据源跟随主 App 设置（彩云/腾讯/高德切换），每 30 分钟刷新一次。
 struct BazhouWeatherWidget: Widget {
     /// 与主 App 刷新时 reloadAllTimelines 对应；kind 不要随意改。
     let kind = "BazhouWeatherWidget"

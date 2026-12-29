@@ -360,7 +360,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("还没填数据源 Key")
                     .font(.footnote.weight(.semibold))
-                Text("当前数据源是\(ForecastService.selectedSource.title)。在设置里填上对应 Key 后才能显示天气，也可以切换彩云/腾讯。")
+                Text("当前数据源是\(ForecastService.selectedSource.title)。在设置里填上对应 Key 后才能显示天气，也可以切换彩云/腾讯/高德。")
                     .font(.footnote)
                     .foregroundStyle(AppTheme.secondaryInk)
             }

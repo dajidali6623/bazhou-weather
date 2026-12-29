@@ -217,11 +217,11 @@ enum TencentWeather {
         guard let text else { return nil }
         switch text {
         case "晴", "晴天": return 0
-        case "多云": return 2
+        case "多云", "晴间多云": return 2
         case "阴": return 3
         case "阵雨": return 80
         case "雷阵雨": return 95
-        case "雷阵雨伴有冰雹": return 96
+        case "雷阵雨伴有冰雹", "雷阵雨并伴有冰雹": return 96
         case "雨夹雪", "冻雨": return 66
         case "小雨", "小到中雨": return 61
         case "中雨", "中到大雨": return 63
@@ -243,7 +243,9 @@ enum TencentWeather {
 
     /// 风向描述（如「东北风」）→ 角度；无持续风向/旋转风为 nil。
     static func windDirectionDegrees(_ text: String?) -> Double? {
-        switch text {
+        // 高德风向不带「风」字（如「东北」），统一补齐再匹配。
+        let normalized = text.map { $0.hasSuffix("风") ? $0 : $0 + "风" }
+        switch normalized {
         case "北风": return 0
         case "东北风": return 45
         case "东风": return 90

@@ -7,6 +7,7 @@ enum ForecastServiceError: LocalizedError {
     case emptyResponse
     case caiyun(String)
     case tencent(String)
+    case amap(String)
 
     var errorDescription: String? {
         switch self {
@@ -15,11 +16,12 @@ enum ForecastServiceError: LocalizedError {
         case .emptyResponse: return "数据源没有返回数据。"
         case .caiyun(let message): return message
         case .tencent(let message): return message
+        case .amap(let message): return message
         }
     }
 }
 
-/// 数据层：设置里切换彩云/腾讯（da 2026-12-29 定版，心知已去掉），选哪个用哪个，
+/// 数据层：设置里切换彩云/腾讯/高德（da 2026-12-29 定版，心知已去掉），选哪个用哪个，
 /// 不混源（逐日不足 10 天时缺的天数补齐并在数据源名注明）。
 /// Key 由用户在设置里填，存 Keychain 并同步到 App Group 共享区供小组件读，
 /// 代码/仓库里绝不内置 Key。城市搜索仍用地理编码服务（非天气数据）。
@@ -55,6 +57,14 @@ struct ForecastService {
         return SharedPlaceStore.loadTencentKey()
     }
 
+    static func amapKey() -> String? {
+        if let key = KeychainStore.read(.amap) {
+            SharedPlaceStore.saveAmapKey(key)
+            return key
+        }
+        return SharedPlaceStore.loadAmapKey()
+    }
+
     /// 当前选中的数据源：主 App 设置优先，共享区兜底，默认彩云。
     static var selectedSource: WeatherDataSource {
         if let raw = UserDefaults.standard.string(forKey: SettingsKeys.dataSource),
@@ -64,12 +74,13 @@ struct ForecastService {
         return SharedPlaceStore.loadDataSource()
     }
 
-    // MARK: 完整抓取（按设置切换彩云/腾讯）
+    // MARK: 完整抓取（按设置切换彩云/腾讯/高德）
 
     func fetchBundle(for place: Place) async throws -> WeatherBundle {
         switch Self.selectedSource {
         case .caiyun: return try await fetchCaiyunBundle(for: place)
         case .tencent: return try await fetchTencentBundle(for: place)
+        case .amap: return try await fetchAmapBundle(for: place)
         }
     }
 
@@ -650,11 +661,177 @@ struct ForecastService {
     }
 
 
+    // MARK: 高德地图（设置切换到高德时）
+
+    /// 高德 Web 服务天气：先逆地理编码拿 adcode，再实况 + 未来 4 天并发。
+    /// 高德没有逐小时和空气质量，对应卡片留空；逐日不足 10 天补齐并注明。
+    private func fetchAmapBundle(for place: Place) async throws -> WeatherBundle {
+        let timeZone = TimeZone.current
+        guard let key = Self.amapKey() else {
+            return emptyBundle(place: place, source: .amap)
+        }
+        let adcode = try await fetchAmapAdcode(place: place, key: key)
+        async let liveTask = fetchAmapWeather(adcode: adcode, key: key,
+                                              extensions: "base")
+        async let forecastTask = fetchAmapWeather(adcode: adcode, key: key,
+                                                  extensions: "all")
+        let live = try await liveTask
+        let forecastResponse = try await forecastTask
+        guard live.lives?.first != nil
+                || !(forecastResponse.forecasts?.first?.casts ?? []).isEmpty
+        else {
+            throw ForecastServiceError.amap(
+                "高德返回异常，请检查 Key 是否正确、服务平台是否选了「Web服务」、额度是否用完。")
+        }
+
+        var forecast = Self.buildAmapForecast(live: live,
+                                              forecast: forecastResponse,
+                                              timeZone: timeZone)
+        let amapDailyCount = forecast.daily?.time.count ?? 0
+        print("[Forecast] amap returned daily=\(amapDailyCount)")
+        var supplemented = false
+        if amapDailyCount < 10,
+           let supplement = try? await fetchDailySupplement(place: place) {
+            forecast.daily = Self.mergeDaily(caiyun: forecast.daily,
+                                             supplement: supplement)
+            supplemented = (forecast.daily?.time.count ?? 0) > amapDailyCount
+        }
+        return WeatherBundle(
+            place: place,
+            timeZone: timeZone,
+            main: forecast,
+            consensus: ConsensusInfo(spread: nil, sourceCount: 1),
+            modelForecasts: [:],
+            modelPrecipitation: [:],
+            domesticToday: [],
+            airQuality: nil,
+            minutePrecipitation: nil,
+            dataSourceName: supplemented ? "高德地图（逐日不足部分补齐）" : "高德地图",
+            caiyunConfigured: true,
+            forecastKeypoint: nil,
+            fetchedAt: Date()
+        )
+    }
+
+    /// 经纬度 → adcode（高德天气只认城市编码）。
+    private func fetchAmapAdcode(place: Place, key: String) async throws -> String {
+        var components = URLComponents(
+            string: "https://restapi.amap.com/v3/geocode/regeo")
+        components?.queryItems = [
+            URLQueryItem(name: "key", value: key),
+            // 高德经纬度格式：经度,纬度
+            URLQueryItem(name: "location",
+                         value: "\(place.longitude),\(place.latitude)"),
+            URLQueryItem(name: "output", value: "JSON")
+        ]
+        guard let url = components?.url else { throw ForecastServiceError.badURL }
+        let response = try await get(url, as: AmapRegeoResponse.self, timeout: 10)
+        guard response.status == "1",
+              let adcode = response.regeocode?.addressComponent?.adcode?.value,
+              !adcode.isEmpty else {
+            throw ForecastServiceError.amap(
+                "高德定位城市失败（\(response.info ?? "未知错误")），请检查 Key 是否正确、服务平台是否选了「Web服务」。")
+        }
+        return adcode
+    }
+
+    private func fetchAmapWeather(adcode: String, key: String,
+                                  extensions: String) async throws -> AmapWeatherResponse {
+        var components = URLComponents(
+            string: "https://restapi.amap.com/v3/weather/weatherInfo")
+        components?.queryItems = [
+            URLQueryItem(name: "key", value: key),
+            URLQueryItem(name: "city", value: adcode),
+            URLQueryItem(name: "extensions", value: extensions),
+            URLQueryItem(name: "output", value: "JSON")
+        ]
+        guard let url = components?.url else { throw ForecastServiceError.badURL }
+        let response = try await get(url, as: AmapWeatherResponse.self, timeout: 10)
+        guard response.status == "1" else {
+            throw ForecastServiceError.amap(
+                "高德返回异常（\(response.info ?? "未知错误")），请检查 Key 是否正确、服务平台是否选了「Web服务」、额度是否用完。")
+        }
+        return response
+    }
+
+    /// 高德 → 内部预报结构。没有逐小时/空气质量/体感/气压，留空隐藏；
+    /// 日出/日落由补齐逐日填（见 mergeDaily）。
+    private static func buildAmapForecast(live: AmapWeatherResponse,
+                                          forecast: AmapWeatherResponse,
+                                          timeZone: TimeZone) -> ForecastResponse {
+        let casts = forecast.forecasts?.first?.casts ?? []
+
+        var current: CurrentWeather?
+        if let item = live.lives?.first {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = timeZone
+            formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
+            let hour = Calendar.current.component(.hour, from: Date())
+            current = CurrentWeather(
+                time: formatter.string(from: Date()),
+                temperature: item.temperatureFloat?.value
+                    ?? item.temperature?.value,
+                humidity: item.humidityFloat?.value ?? item.humidity?.value,
+                apparentTemperature: nil,
+                isDay: (7..<19).contains(hour) ? 1 : 0,
+                precipitation: nil,
+                weatherCode: TencentWeather.weatherCode(item.weather),
+                windSpeed: TencentWeather.windSpeedKmh(item.windpower),
+                windDirection: TencentWeather.windDirectionDegrees(
+                    item.winddirection),
+                windGusts: nil,
+                surfacePressure: nil,
+                pressureMSL: nil,
+                cloudCover: nil
+            )
+        }
+
+        var dailyWeather: DailyWeather?
+        if !casts.isEmpty {
+            dailyWeather = DailyWeather(
+                time: casts.map { $0.date ?? "" },
+                weatherCode: casts.map {
+                    TencentWeather.weatherCode($0.dayweather)
+                },
+                temperatureMax: casts.map { cast in
+                    [cast.daytempFloat?.value ?? cast.daytemp?.value,
+                     cast.nighttempFloat?.value ?? cast.nighttemp?.value]
+                        .compactMap { $0 }.max()
+                },
+                temperatureMin: casts.map { cast in
+                    [cast.daytempFloat?.value ?? cast.daytemp?.value,
+                     cast.nighttempFloat?.value ?? cast.nighttemp?.value]
+                        .compactMap { $0 }.min()
+                },
+                sunrise: casts.map { _ in nil },
+                sunset: casts.map { _ in nil },
+                uvIndexMax: casts.map { _ in nil },
+                precipitationProbabilityMax: casts.map { _ in nil },
+                windSpeedMax: casts.map {
+                    TencentWeather.windSpeedKmh($0.daypower)
+                },
+                windDirectionDominant: casts.map {
+                    TencentWeather.windDirectionDegrees($0.daywind)
+                },
+                usAQI: casts.map { _ in nil }
+            )
+        }
+
+        return ForecastResponse(timezone: timeZone.identifier,
+                                current: current, hourly: nil,
+                                daily: dailyWeather)
+    }
+
+
     // MARK: 城市列表摘要（按选中数据源，逐城市并发）
 
     func fetchSummaries(for places: [Place]) async -> [String: CitySummary] {
         if Self.selectedSource == .tencent {
             return await fetchTencentSummaries(for: places)
+        }
+        if Self.selectedSource == .amap {
+            return await fetchAmapSummaries(for: places)
         }
         guard !places.isEmpty, let token = Self.caiyunToken() else { return [:] }
         return await withTaskGroup(of: (String, CitySummary?).self) { group in
@@ -720,6 +897,54 @@ struct ForecastService {
         }
     }
 
+    /// 高德城市摘要：逐城市逆地理编码 + 实况 + 今日逐日。
+    private func fetchAmapSummaries(for places: [Place]) async -> [String: CitySummary] {
+        guard !places.isEmpty, let key = Self.amapKey() else { return [:] }
+        return await withTaskGroup(of: (String, CitySummary?).self) { group in
+            for place in places {
+                group.addTask {
+                    guard let adcode = try? await fetchAmapAdcode(
+                        place: place, key: key) else {
+                        return (place.favoriteKey, nil)
+                    }
+                    async let liveTask = try? fetchAmapWeather(
+                        adcode: adcode, key: key, extensions: "base")
+                    async let forecastTask = try? fetchAmapWeather(
+                        adcode: adcode, key: key, extensions: "all")
+                    let live = await liveTask
+                    let forecast = await forecastTask
+                    guard live != nil || forecast != nil else {
+                        return (place.favoriteKey, nil)
+                    }
+                    let item = live?.lives?.first
+                    let today = forecast?.forecasts?.first?.casts?.first
+                    let hour = Calendar.current.component(.hour, from: Date())
+                    return (place.favoriteKey, CitySummary(
+                        temperature: item?.temperatureFloat?.value
+                            ?? item?.temperature?.value,
+                        weatherCode: TencentWeather.weatherCode(item?.weather),
+                        isDay: (7..<19).contains(hour),
+                        high: [today?.daytempFloat?.value
+                                   ?? today?.daytemp?.value,
+                               today?.nighttempFloat?.value
+                                   ?? today?.nighttemp?.value]
+                            .compactMap { $0 }.max(),
+                        low: [today?.daytempFloat?.value
+                                  ?? today?.daytemp?.value,
+                              today?.nighttempFloat?.value
+                                  ?? today?.nighttemp?.value]
+                            .compactMap { $0 }.min(),
+                        fetchedAt: Date()))
+                }
+            }
+            var summaries: [String: CitySummary] = [:]
+            for await (key, summary) in group {
+                if let summary { summaries[key] = summary }
+            }
+            return summaries
+        }
+    }
+
     // MARK: 城市搜索（地理编码，非天气数据）
 
     func searchPlaces(keyword: String) async throws -> [Place] {
@@ -756,7 +981,7 @@ enum SettingsKeys {
     static let appearanceMode = "settings.appearanceMode"
     /// 上次彩云实际返回的逐日天数（诊断用，不含 Token）。
     static let lastCaiyunDailyCount = "settings.lastCaiyunDailyCount"
-    /// 数据源选择（WeatherDataSource.rawValue）：彩云 / 腾讯。
+    /// 数据源选择（WeatherDataSource.rawValue）：彩云 / 腾讯 / 高德。
     static let dataSource = "settings.dataSource"
 }
 
@@ -980,6 +1205,80 @@ struct TencentResponse: Decodable {
                     case windDirection = "wind_direction"
                     case windPower = "wind_power"
                 }
+            }
+        }
+    }
+}
+
+// MARK: - 高德响应结构
+
+/// 高德逆地理编码响应（只取 adcode；adcode 偶尔是空数组，容错解析）。
+struct AmapRegeoResponse: Decodable {
+    var status: String?
+    var info: String?
+    var regeocode: Regeocode?
+    struct Regeocode: Decodable {
+        var addressComponent: AddressComponent?
+    }
+    struct AddressComponent: Decodable {
+        var adcode: FlexString?
+    }
+}
+
+/// 字符串字段容错：字符串原样，数字转字符串，数组/其他为 nil。
+struct FlexString: Decodable {
+    var value: String?
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let text = try? container.decode(String.self) {
+            value = text
+        } else if let number = try? container.decode(Int.self) {
+            value = String(number)
+        } else {
+            value = nil
+        }
+    }
+}
+
+/// 高德天气响应：extensions=base 返回 lives，all 返回 forecasts。
+struct AmapWeatherResponse: Decodable {
+    var status: String?
+    var info: String?
+    var lives: [Live]?
+    var forecasts: [Forecast]?
+    struct Live: Decodable {
+        var weather: String?
+        var temperature: FlexDouble?
+        var temperatureFloat: FlexDouble?
+        var winddirection: String?
+        var windpower: String?
+        var humidity: FlexDouble?
+        var humidityFloat: FlexDouble?
+        enum CodingKeys: String, CodingKey {
+            case weather, temperature, winddirection, windpower, humidity
+            case temperatureFloat = "temperature_float"
+            case humidityFloat = "humidity_float"
+        }
+    }
+    struct Forecast: Decodable {
+        var casts: [Cast]?
+        struct Cast: Decodable {
+            var date: String?
+            var dayweather: String?
+            var nightweather: String?
+            var daytemp: FlexDouble?
+            var nighttemp: FlexDouble?
+            var daytempFloat: FlexDouble?
+            var nighttempFloat: FlexDouble?
+            var daywind: String?
+            var nightwind: String?
+            var daypower: String?
+            var nightpower: String?
+            enum CodingKeys: String, CodingKey {
+                case date, dayweather, nightweather, daytemp, nighttemp
+                case daywind, nightwind, daypower, nightpower
+                case daytempFloat = "daytemp_float"
+                case nighttempFloat = "nighttemp_float"
             }
         }
     }
