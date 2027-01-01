@@ -27,17 +27,13 @@ struct MinuteRainView: View {
 
     var body: some View {
         Group {
-            if let outlook {
+            if let minutely {
+                // 有分钟级数据就只画未来 2 小时（照晚霞），
+                // 不再叠 24 小时逐小时柱，跨度不再是 4/6 小时一格。
+                twoHourCard(minutely)
+            } else if let outlook {
+                // 无分钟级数据（腾讯/高德）退回逐小时预报卡。
                 forecastCard(outlook)
-            } else if let minutely, showsMinutely {
-                // 无逐小时数据时退回纯分钟级卡。
-                Card(title: "分钟级降水",
-                     systemImage: isSnow ? "cloud.snow.fill" : "cloud.rain.fill",
-                     trailing: "详情",
-                     trailingAction: { openDetail() },
-                     tint: .blue) {
-                    minuteSection(minutely)
-                }
             }
         }
         // 整卡任意处可点进降水详情（数据/口径与原来一致，只换界面）。
@@ -86,7 +82,117 @@ struct MinuteRainView: View {
             footerNote: "降水量为 mm 口径")
     }
 
-    // MARK: 降雨/降雪预报（天迹式）
+    // MARK: 未来 2 小时分钟降水（晚霞式）
+
+    /// 照晚霞：一句「约 10 分钟后开始降雨，40 分钟后渐停」+ 右 chevron，
+    /// 下方 2 小时细柱图，右侧大/中/小刻度，轴「现在/1 小时后/2 小时后」。
+    /// 强度用小中大表示，不标 mm。
+    private func twoHourCard(_ data: MinutePrecipitation) -> some View {
+        Card(tint: .blue) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(twoHourHeadline(data))
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(AppTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(AppTheme.tertiaryInk)
+            }
+            twoHourChart(data)
+            HStack(spacing: 0) {
+                Text("现在").frame(maxWidth: .infinity, alignment: .leading)
+                Text("1 小时后").frame(maxWidth: .infinity, alignment: .center)
+                Text("2 小时后").frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(AppTheme.secondaryInk)
+            .padding(.trailing, 26)
+        }
+    }
+
+    private func twoHourHeadline(_ data: MinutePrecipitation) -> String {
+        let wet = data.buckets.map { $0 >= MinutePrecipitation.wetThreshold }
+        guard let first = wet.firstIndex(of: true) else {
+            return "未来 2 小时无明显\(kind)"
+        }
+        // 连续段结束档（允许中间一档短暂间断不算停）。
+        var last = first
+        var gap = 0
+        for index in first..<wet.count {
+            if wet[index] {
+                last = index
+                gap = 0
+            } else {
+                gap += 1
+                if gap >= 2 { break }
+            }
+        }
+        let stopMinute = (last + 1) * 5
+        if first == 0 {
+            return last >= wet.count - 1
+                ? "正在\(kind)，2 小时内持续"
+                : "正在\(kind)，约 \(stopMinute) 分钟后渐停"
+        }
+        return last >= wet.count - 1
+            ? "约 \(first * 5) 分钟后开始\(kind)，2 小时内持续"
+            : "约 \(first * 5) 分钟后开始\(kind)，\(stopMinute) 分钟后渐停"
+    }
+
+    /// 24 档细柱（每档 5 分钟）：柱高按强度开方缩放，
+    /// 虚线网格对小（<2.5 mm/h）/中（2.5~8）/大（>8）三档。
+    private func twoHourChart(_ data: MinutePrecipitation) -> some View {
+        let chartHeight: CGFloat = 92
+        return HStack(alignment: .top, spacing: 4) {
+            Canvas { context, size in
+                let baseline = size.height - 1
+                // 网格：大档线近顶、中档线居中、底线为小档下限。
+                for fraction in [0.894, 0.5] {
+                    let y = baseline - CGFloat(fraction) * (chartHeight - 8)
+                    var line = Path()
+                    line.move(to: CGPoint(x: 0, y: y))
+                    line.addLine(to: CGPoint(x: size.width, y: y))
+                    context.stroke(line,
+                                   with: .color(AppTheme.secondaryInk.opacity(0.25)),
+                                   style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                }
+                var base = Path()
+                base.move(to: CGPoint(x: 0, y: baseline))
+                base.addLine(to: CGPoint(x: size.width, y: baseline))
+                context.stroke(base,
+                               with: .color(AppTheme.secondaryInk.opacity(0.35)),
+                               lineWidth: 1)
+                let count = max(data.buckets.count, 1)
+                let colW = size.width / CGFloat(count)
+                for (index, value) in data.buckets.enumerated() {
+                    guard value >= 0.05 else { continue }
+                    let fraction = sqrt(min(value, 10) / 10)
+                    let h = max(3, CGFloat(fraction) * (chartHeight - 8))
+                    let cx = colW * (CGFloat(index) + 0.5)
+                    let bar = Path(roundedRect: CGRect(
+                        x: cx - 1.6, y: baseline - h, width: 3.2, height: h),
+                        cornerRadius: 1.6)
+                    context.fill(bar, with: .linearGradient(
+                        Gradient(colors: [Color(red: 0.45, green: 0.66, blue: 0.85),
+                                          Color(red: 0.30, green: 0.52, blue: 0.78)]),
+                        startPoint: CGPoint(x: cx, y: baseline - h),
+                        endPoint: CGPoint(x: cx, y: baseline)))
+                }
+            }
+            .frame(height: chartHeight)
+            .clipped()
+            ZStack(alignment: .topTrailing) {
+                Text("大").offset(y: 0)
+                Text("中").offset(y: chartHeight * 0.42)
+                Text("小").offset(y: chartHeight - 18)
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(AppTheme.secondaryInk)
+            .frame(width: 22, height: chartHeight, alignment: .topTrailing)
+        }
+    }
+
+    // MARK: 降雨/降雪预报（无分钟数据时逐小时）
 
     private func forecastCard(_ outlook: RainOutlook) -> some View {
         Card(title: "\(kind)预报",
@@ -98,11 +204,6 @@ struct MinuteRainView: View {
                 .foregroundStyle(AppTheme.accent)
                 .fixedSize(horizontal: false, vertical: true)
 
-            // 照截图：2 小时分钟降水图在前，逐小时柱在后。
-            if let minutely, showsMinutely {
-                minuteSection(minutely)
-                Divider().overlay(AppTheme.hairline)
-            }
             hourlyBars(outlook)
         }
     }
@@ -279,117 +380,4 @@ struct MinuteRainView: View {
             : String(format: "%.1f", value)
     }
 
-    // MARK: 分钟级降水（彩云，附在卡内下半部分）
-
-    @ViewBuilder
-    private func minuteSection(_ data: MinutePrecipitation) -> some View {
-        Text("未来 2 小时\(kind) · \(data.headline(kind: kind))")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(AppTheme.accent)
-            .fixedSize(horizontal: false, vertical: true)
-
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("每 5 分钟雷达预报")
-                .font(.caption)
-                .foregroundStyle(AppTheme.secondaryInk)
-            Spacer(minLength: 0)
-            if data.peak > 0 {
-                Text("峰值 \(peakText(data.peak)) mm/h")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.accent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .glassCapsule()
-                    .fixedSize()
-            }
-        }
-
-        minuteBars(data)
-
-        // 时间轴：现在 / +30 / +60 / +90 / +120 分，与 24 档柱对齐
-        HStack(spacing: 0) {
-            axisLabel("现在", alignment: .leading)
-            axisLabel("+30 分")
-            axisLabel("+60 分")
-            axisLabel("+90 分")
-            axisLabel("+120 分", alignment: .trailing)
-        }
-
-        HStack(spacing: 14) {
-            legend(color: Self.lightColor, text: isSnow ? "微雪" : "微雨")
-            legend(color: Self.midColor, text: isSnow ? "小雪" : "小雨")
-            legend(color: Self.heavyColor, text: isSnow ? "中到大雪" : "中到大雨")
-            Spacer(minLength: 0)
-            if let percent = data.maxProbabilityPercent {
-                Text("最高概率 \(Format.percent(percent))")
-                    .font(.caption2)
-                    .foregroundStyle(AppTheme.tertiaryInk)
-            }
-        }
-
-        if let description = data.description {
-            Text(description)
-                .font(.caption2)
-                .foregroundStyle(AppTheme.tertiaryInk)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// 24 根圆头柱：柱高按强度开方缩放（小雨也看得见），按强度染色；
-    /// 无降水档留一根极淡的矮柱占位，时间轴不断。
-    private func minuteBars(_ data: MinutePrecipitation) -> some View {
-        let scale = max(data.peak, 2.5)
-        return HStack(alignment: .bottom, spacing: 4) {
-            ForEach(Array(data.buckets.enumerated()), id: \.offset) { _, value in
-                Capsule(style: .continuous)
-                    .fill(barColor(value))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: barHeight(value, scale: scale))
-            }
-        }
-        .frame(height: 72, alignment: .bottom)
-    }
-
-    private func barHeight(_ value: Double, scale: Double) -> CGFloat {
-        guard value >= MinutePrecipitation.wetThreshold else { return 5 }
-        return 12 + 60 * CGFloat(sqrt(min(value / scale, 1)))
-    }
-
-    // 强度染色（mm/h）：微 <1 青绿、小 1~2.5 浅蓝、中到大 ≥2.5 深蓝。
-    private static let lightColor = Color(red: 0.45, green: 0.78, blue: 0.72)
-    private static let midColor = Color(red: 0.55, green: 0.80, blue: 0.98)
-    private static let heavyColor = Color(red: 0.35, green: 0.68, blue: 1.0)
-
-    private func barColor(_ value: Double) -> Color {
-        if value < MinutePrecipitation.wetThreshold {
-            return AppTheme.paleBlue
-        } else if value < 1 {
-            return Self.lightColor
-        } else if value < 2.5 {
-            return Self.midColor
-        }
-        return Self.heavyColor
-    }
-
-    private func peakText(_ peak: Double) -> String {
-        peak < 1 ? String(format: "%.2f", peak) : String(format: "%.1f", peak)
-    }
-
-    private func axisLabel(_ text: String,
-                           alignment: Alignment = .center) -> some View {
-        Text(text)
-            .font(.caption2)
-            .foregroundStyle(AppTheme.tertiaryInk)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: alignment)
-    }
-
-    private func legend(color: Color, text: String) -> some View {
-        HStack(spacing: 4) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            Text(text)
-                .font(.caption2)
-                .foregroundStyle(AppTheme.secondaryInk)
-        }
-    }
 }

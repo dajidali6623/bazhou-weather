@@ -231,12 +231,17 @@ struct ContentView: View {
     /// 详情双列（内含日出光影+生活指数）→ 其余用户开启的卡。
     /// 空气/风/日出/生活独立卡在详情开启时已并入详情区，不重复出现；
     /// 详情关闭时它们按用户顺序照常显示。隐藏的卡不出现。
+    /// 降水卡是否显示：有雨（分钟级或逐小时）且用户没隐藏。
+    private func showsRainCard(_ bundle: WeatherBundle) -> Bool {
+        cardStore.visibleCards.contains(.minuteRain)
+            && (bundle.minutePrecipitation?.hasPrecipitation == true
+                || viewModel.rainOutlook(for: bundle)?.expectsRain == true)
+    }
+
     private func orderedCards(bundle: WeatherBundle) -> [HomeCard] {
         let visible = cardStore.visibleCards
-        let wet = bundle.minutePrecipitation?.hasPrecipitation == true
-            || viewModel.rainOutlook(for: bundle)?.expectsRain == true
         var sequence: [HomeCard] = []
-        if visible.contains(.minuteRain), wet { sequence.append(.minuteRain) }
+        // 降水卡已在速览上方单独渲染，不进此序列。
         if visible.contains(.hourly) { sequence.append(.hourly) }
         if visible.contains(.daily) { sequence.append(.daily) }
         if visible.contains(.details) { sequence.append(.details) }
@@ -283,6 +288,12 @@ struct ContentView: View {
                     currentCard(bundle)
                         .cardEntrance(0, appeared: appeared,
                                       enabled: !entranceFinished)
+                    // 照晚霞：2 小时降水卡在速览小卡上方。
+                    if showsRainCard(bundle) {
+                        cardWithMenu(.minuteRain, bundle: bundle)
+                            .cardEntrance(1, appeared: appeared,
+                                          enabled: !entranceFinished)
+                    }
                     Group { if topQuickCardEnabled { quickCards(bundle) } }
                         .cardEntrance(1, appeared: appeared,
                                       enabled: !entranceFinished)
