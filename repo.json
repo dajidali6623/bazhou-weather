@@ -1,0 +1,18 @@
+{
+ "name": "da 的插件源",
+ "description": "NotifyIsland 通知灵动岛",
+ "icon": "icon.png",
+ "packages": [
+  {
+   "id": "com.da.notifyisland",
+   "name": "NotifyIsland 通知灵动岛",
+   "version": "1.0",
+   "author": "da",
+   "description": "通知横幅改成灵动岛黑色胶囊样式。只改外观，不拦截通知。",
+   "section": "通知",
+   "file": "packages/com.da.notifyisland-1.0.json",
+   "sha256": "36a1aa7be942b121418ef79defee6a5c600e45dff2c2d71bc0147c3d27257bff",
+   "icon": "icons/com.da.notifyisland.png"
+  }
+ ]
+}

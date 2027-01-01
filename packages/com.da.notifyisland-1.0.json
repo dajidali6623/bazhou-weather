@@ -1,0 +1,33 @@
+{
+ "id": "com.da.notifyisland",
+ "name": "NotifyIsland 通知灵动岛",
+ "version": "1.0",
+ "author": "da",
+ "description": "通知横幅改成灵动岛黑色胶囊样式。只改外观，不拦截通知。",
+ "section": "通知",
+ "prefs": [
+  {
+   "default": 94,
+   "key": "opacity",
+   "kind": "slider",
+   "max": 100,
+   "min": 60,
+   "step": 1,
+   "title": "黑底不透明度 %"
+  },
+  {
+   "default": 34,
+   "key": "radius",
+   "kind": "slider",
+   "max": 60,
+   "min": 12,
+   "step": 1,
+   "title": "圆角"
+  },
+  {
+   "kind": "note",
+   "title": "只改顶部横幅，锁屏通知不动。关掉开关恢复，Respring 彻底还原。"
+  }
+ ],
+ "script": "// NotifyIsland - notification banners in Dynamic Island style.\n// Safety first: this only restyles the banner view's own appearance.\n// It never intercepts, suppresses, delays or reroutes a notification,\n// never touches frames/transforms/layout, and every private call is\n// guarded. If anything is unexpected it leaves the banner alone.\nlet on = true;\nlet logged = false;\nlet styling = false;\n\nfunction num(key, fallback, lo, hi) {\n  const raw = pref(key);\n  const v = raw == null || raw === \"\" ? fallback : Number(raw);\n  return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;\n}\n\nfunction isBanner(view) {\n  try {\n    if (!view || !view.respondsToSelector_(\"_isBanner\")) return false;\n    return !!view.call(\"_isBanner\");\n  } catch (e) { return false; }\n}\n\nfunction paintLabels(view, color, depth, budget) {\n  if (!view || depth > 6 || budget.n <= 0) return;\n  budget.n--;\n  try {\n    const labelClass = cls(\"UILabel\");\n    if (labelClass && view.isKindOfClass_(labelClass)) view.setTextColor_(color);\n    const subs = view.subviews() || [];\n    for (const sub of subs) paintLabels(sub, color, depth + 1, budget);\n  } catch (e) { /* one odd subview must not break the banner */ }\n}\n\nfunction style(view) {\n  if (!on || styling || !isBanner(view)) return;\n  styling = true;\n  try {\n    const frame = view.frame();\n    const height = frame && frame[3] ? frame[3] : 0;\n    if (!(height > 20 && height < 400)) return;\n    const radius = Math.min(height / 2, num(\"radius\", 34, 12, 60));\n    const layer = view.layer();\n    if (Math.abs(layer.cornerRadius() - radius) > 0.5) layer.setCornerRadius_(radius);\n    try { layer.setCornerCurve_(\"continuous\"); } catch (e) {}\n    view.setClipsToBounds_(true);\n    const alpha = num(\"opacity\", 94, 60, 100) / 100;\n    view.setBackgroundColor_(cls(\"UIColor\").colorWithWhite_alpha_(0, alpha));\n    // Hide the light material under the black capsule, if it is there.\n    try {\n      if (view.respondsToSelector_(\"backgroundMaterialView\")) {\n        const material = view.call(\"backgroundMaterialView\");\n        if (material) material.setAlpha_(0);\n      }\n    } catch (e) {}\n    paintLabels(view, cls(\"UIColor\").whiteColor(), 0, { n: 80 });\n  } catch (e) {\n    if (!logged) { logged = true; log(\"NotifyIsland: left a banner untouched:\", String(e)); }\n  } finally {\n    styling = false;\n  }\n}\n\nfunction restore(view) {\n  if (!isBanner(view)) return;\n  try {\n    view.setBackgroundColor_(cls(\"UIColor\").clearColor());\n    view.layer().setCornerRadius_(24);\n    if (view.respondsToSelector_(\"backgroundMaterialView\")) {\n      const material = view.call(\"backgroundMaterialView\");\n      if (material) material.setAlpha_(1);\n    }\n    paintLabels(view, cls(\"UIColor\").labelColor(), 0, { n: 80 });\n  } catch (e) { /* a respring restores everything regardless */ }\n}\n\nfunction refresh() {\n  try {\n    for (const view of views(\"NCNotificationShortLookView\")) {\n      if (on) style(view); else restore(view);\n    }\n  } catch (e) {}\n}\n\n// layoutSubviews only: no frame changes, so no layout loop; styling is\n// idempotent and cheap when nothing changed.\nif (cls(\"NCNotificationShortLookView\")) {\n  hook(\"NCNotificationShortLookView\", \"layoutSubviews\", (self, orig) => {\n    orig();\n    style(self);\n  });\n  log(\"NotifyIsland ready\");\n} else {\n  log(\"NotifyIsland: banner class not found, doing nothing\");\n}\n\nonPrefs(refresh);\nonSwitch(state => { on = state; refresh(); });\n"
+}
