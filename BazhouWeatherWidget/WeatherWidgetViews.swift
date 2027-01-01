@@ -313,7 +313,7 @@ private struct RightCard: View {
     var body: some View {
         VStack(spacing: 2) {
             ArcTemperatureGauge(entry: entry, palette: palette)
-                .frame(height: 42)
+                .frame(height: 46)
             if !entry.hourly.isEmpty {
                 HourlyColumns(entry: entry, palette: palette)
             } else if !entry.daily.isEmpty {
@@ -334,8 +334,8 @@ private struct RightCard: View {
                 Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.card,
                     in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -682,7 +682,7 @@ struct MediumWidgetView: View {
         }
         .padding(.leading, 18)
         .padding(.trailing, 10)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
