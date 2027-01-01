@@ -29,7 +29,7 @@ final class LocationManager: NSObject, ObservableObject {
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyKilometer // 天气够用，也省电
+        manager.desiredAccuracy = kCLLocationAccuracyBest // 要街道名，千米级反解不出 thoroughfare
     }
 
     var authorizationStatus: CLAuthorizationStatus {
@@ -86,7 +86,7 @@ final class LocationManager: NSObject, ObservableObject {
                 )
             }
             group.addTask {
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
                 geocoder.cancelGeocode()
                 return nil
             }
@@ -96,7 +96,13 @@ final class LocationManager: NSObject, ObservableObject {
         }
         guard let mark = placemarks?.first else { return (nil, nil) }
         // 名称优先区县，其次城市，再其次省；街道单独存 detail。
-        let street = mark.thoroughfare
+        // thoroughfare 常为空，依次退到 name/areasOfInterest 里的路名。
+        let candidates = [mark.thoroughfare, mark.name] + (mark.areasOfInterest ?? [])
+        let street = candidates.compactMap { $0 }.first {
+            !$0.isEmpty && $0 != mark.subLocality && $0 != mark.locality
+                && ($0.hasSuffix("路") || $0.hasSuffix("大道") || $0.hasSuffix("街")
+                    || $0.hasSuffix("巷") || $0.hasSuffix("桥") || $0.contains("大道"))
+        } ?? mark.thoroughfare
         return (mark.subLocality ?? mark.locality ?? mark.administrativeArea ?? mark.name,
                 (street?.isEmpty == false) ? street : nil)
     }

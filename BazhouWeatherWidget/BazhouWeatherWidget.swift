@@ -61,6 +61,7 @@ struct BazhouWeatherWidget: Widget {
         ) { entry in
             WeatherWidgetView(entry: entry)
         }
+        .contentMarginsDisabled()
         .configurationDisplayName("知时天气")
         .description("当前温度、今日高低温与未来几小时预报。数据源默认跟随 App，不用选；没数据时点「编辑小组件」把 App 里的 Key 粘进去即可。")
         .supportedFamilies([

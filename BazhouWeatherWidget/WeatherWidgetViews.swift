@@ -661,7 +661,8 @@ struct SmallWidgetView: View {
 
     var body: some View {
         LeftColumn(entry: entry, palette: palette, tempSize: 41)
-            .padding(.leading, 8)
+            .padding(.leading, 16)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 }
@@ -673,13 +674,15 @@ struct MediumWidgetView: View {
     var palette: WidgetPalette
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 12) {
             LeftColumn(entry: entry, palette: palette)
-                .padding(.leading, 8)
-                .frame(width: 130, alignment: .leading)
+                .frame(width: 122, alignment: .leading)
                 .layoutPriority(1)
             RightCard(entry: entry, palette: palette)
         }
+        .padding(.leading, 18)
+        .padding(.trailing, 10)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -724,6 +727,7 @@ struct LargeWidgetView: View {
                 Spacer(minLength: 0)
             }
         }
+        .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
