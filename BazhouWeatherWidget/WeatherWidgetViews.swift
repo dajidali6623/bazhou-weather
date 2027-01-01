@@ -225,7 +225,7 @@ private struct LeftColumn: View {
 
             Text(entry.apparentTemperature != nil
                  ? "体感 \(Format.temp(entry.apparentTemperature))"
-                 : "最高 \(Format.temp(entry.high)) · 最低 \(Format.temp(entry.low))")
+                 : "最高\(Format.temp(entry.high)) 最低\(Format.temp(entry.low))")
                 .font(.system(size: 12.5).monospacedDigit())
                 .foregroundStyle(palette.secondary)
                 .lineLimit(1)
@@ -264,7 +264,7 @@ private struct AQIBlock: View {
                 Text(entry.usAQI.map { "\(Int($0.rounded()))" } ?? "—")
                     .font(.system(size: 13, weight: .semibold).monospacedDigit())
                     .foregroundStyle(palette.ink)
-                Text(Format.aqiLevel(entry.usAQI))
+                Text(shortLevel)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(levelColor)
                     .lineLimit(1)
@@ -273,6 +273,18 @@ private struct AQIBlock: View {
             .frame(height: 14)
             tickScale
                 .frame(height: 9)
+        }
+    }
+
+    private var shortLevel: String {
+        guard let aqi = entry.usAQI else { return "—" }
+        switch aqi {
+        case ..<51: return "良好"
+        case ..<101: return "中等"
+        case ..<151: return "敏感人群"
+        case ..<201: return "不健康"
+        case ..<301: return "很不健康"
+        default: return "危险"
         }
     }
 
@@ -341,6 +353,7 @@ private struct RightCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.card,
                     in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: Color.black.opacity(0.06), radius: 6, y: 2)
     }
 
@@ -393,6 +406,7 @@ private struct ArcTemperatureGauge: View {
                     drawArc(context: &context, size: size)
                 }
                 .frame(width: width, height: arcHeight)
+                .clipped()
                 label(Format.temp(low), x: lowX, bold: false)
                     .offset(y: arcHeight + 2)
                 label(Format.temp(current), x: currentX, bold: true)
@@ -431,11 +445,11 @@ private struct ArcTemperatureGauge: View {
 
     private func drawArc(context: inout GraphicsContext, size: CGSize) {
         // 浅弧：半角 28°，圆心在弧下方。
-        let halfAngle = 28.0 * Double.pi / 180
+        let halfAngle = 22.0 * Double.pi / 180
         let inset: CGFloat = 8
         let radius = (size.width / 2 - inset) / CGFloat(sin(halfAngle))
         let center = CGPoint(x: size.width / 2,
-                             y: 7 + radius * CGFloat(cos(halfAngle)))
+                             y: 8 + radius)
         let start = Angle(radians: -Double.pi / 2 - halfAngle)
         let end = Angle(radians: -Double.pi / 2 + halfAngle)
         func angle(_ fraction: Double) -> Angle {
@@ -452,7 +466,7 @@ private struct ArcTemperatureGauge: View {
         // 底轨
         var track = Path()
         track.addArc(center: center, radius: radius,
-                     startAngle: start, endAngle: end, clockwise: true)
+                     startAngle: start, endAngle: end, clockwise: false)
         context.stroke(track, with: .color(palette.track),
                        style: StrokeStyle(lineWidth: 7, lineCap: .round))
 
@@ -475,7 +489,7 @@ private struct ArcTemperatureGauge: View {
             fill.addArc(center: center, radius: radius,
                         startAngle: angle(min(lowF, currentF)),
                         endAngle: angle(max(lowF, currentF)),
-                        clockwise: true)
+                        clockwise: false)
             context.stroke(fill, with: .color(palette.accent.opacity(0.85)),
                            style: StrokeStyle(lineWidth: 7, lineCap: .round))
         }

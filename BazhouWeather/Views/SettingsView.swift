@@ -740,19 +740,19 @@ struct AppIconPreview: View {
     var size: CGFloat = 34
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-                .fill(LinearGradient(
-                    colors: [Color(red: 0.35, green: 0.62, blue: 0.92),
-                             Color(red: 0.16, green: 0.38, blue: 0.72)],
-                    startPoint: .top, endPoint: .bottom))
-            Image(systemName: "cloud.sun.fill")
-                .font(.system(size: size * 0.52))
-                .symbolRenderingMode(.palette)
-                .foregroundStyle(Color.white,
-                                 Color(red: 1.0, green: 0.78, blue: 0.20))
+        let name = UIApplication.shared.alternateIconName
+            .map { "IconPreview-" + $0.replacingOccurrences(of: "AppIcon-", with: "") }
+            ?? "IconPreview-ClearSky"
+        Group {
+            if let image = UIImage(named: name) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                    .fill(Color(red: 0.35, green: 0.62, blue: 0.92))
+            }
         }
         .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
     }
 }
 
@@ -848,27 +848,27 @@ struct AppIconSettingsView: View {
     }
 
     private static let v1: [IconOption] = [
-        .init(id: "AppIcon-ClearSky", title: "澄澈晴空", assetName: "AppIcon-ClearSky"),
-        .init(id: "AppIcon-Prism", title: "虹彩棱镜", assetName: "AppIcon-Prism"),
-        .init(id: "AppIcon-ObsidianGold", title: "曜石暖金", assetName: "AppIcon-ObsidianGold"),
-        .init(id: "AppIcon-Mint", title: "瓷白薄荷", assetName: "AppIcon-Mint"),
-        .init(id: "AppIcon-ObsidianNight", title: "曜石星夜", assetName: "AppIcon-ObsidianNight"),
-        .init(id: "AppIcon-Sunset", title: "暖阳落日", assetName: "AppIcon-Sunset"),
-        .init(id: "AppIcon-Emerald", title: "翡翠极光", assetName: "AppIcon-Emerald"),
-        .init(id: "AppIcon-Sticker", title: "萌趣贴纸", assetName: "AppIcon-Sticker"),
-        .init(id: "AppIcon-MonoDark", title: "暗色单染", assetName: "AppIcon-MonoDark"),
+        .init(id: "AppIcon-ClearSky", title: "澄澈晴空", assetName: "IconPreview-ClearSky"),
+        .init(id: "AppIcon-Prism", title: "虹彩棱镜", assetName: "IconPreview-Prism"),
+        .init(id: "AppIcon-ObsidianGold", title: "曜石暖金", assetName: "IconPreview-ObsidianGold"),
+        .init(id: "AppIcon-Mint", title: "瓷白薄荷", assetName: "IconPreview-Mint"),
+        .init(id: "AppIcon-ObsidianNight", title: "曜石星夜", assetName: "IconPreview-ObsidianNight"),
+        .init(id: "AppIcon-Sunset", title: "暖阳落日", assetName: "IconPreview-Sunset"),
+        .init(id: "AppIcon-Emerald", title: "翡翠极光", assetName: "IconPreview-Emerald"),
+        .init(id: "AppIcon-Sticker", title: "萌趣贴纸", assetName: "IconPreview-Sticker"),
+        .init(id: "AppIcon-MonoDark", title: "暗色单染", assetName: "IconPreview-MonoDark"),
     ]
 
     private static let v2: [IconOption] = [
-        .init(id: "AppIcon-ClearSkyPure", title: "澄澈纯净", assetName: "AppIcon-ClearSkyPure"),
-        .init(id: "AppIcon-PrismPure", title: "虹彩纯净", assetName: "AppIcon-PrismPure"),
-        .init(id: "AppIcon-ObsidianGoldPure", title: "曜石纯净", assetName: "AppIcon-ObsidianGoldPure"),
-        .init(id: "AppIcon-MintPure", title: "瓷白纯净", assetName: "AppIcon-MintPure"),
-        .init(id: "AppIcon-ObsidianNightPure", title: "星夜纯净", assetName: "AppIcon-ObsidianNightPure"),
-        .init(id: "AppIcon-SunsetPure", title: "落日纯净", assetName: "AppIcon-SunsetPure"),
-        .init(id: "AppIcon-EmeraldPure", title: "极光纯净", assetName: "AppIcon-EmeraldPure"),
-        .init(id: "AppIcon-StickerPure", title: "贴纸纯净", assetName: "AppIcon-StickerPure"),
-        .init(id: "AppIcon-MonoDarkPure", title: "单染纯净", assetName: "AppIcon-MonoDarkPure"),
+        .init(id: "AppIcon-ClearSkyPure", title: "澄澈纯净", assetName: "IconPreview-ClearSkyPure"),
+        .init(id: "AppIcon-PrismPure", title: "虹彩纯净", assetName: "IconPreview-PrismPure"),
+        .init(id: "AppIcon-ObsidianGoldPure", title: "曜石纯净", assetName: "IconPreview-ObsidianGoldPure"),
+        .init(id: "AppIcon-MintPure", title: "瓷白纯净", assetName: "IconPreview-MintPure"),
+        .init(id: "AppIcon-ObsidianNightPure", title: "星夜纯净", assetName: "IconPreview-ObsidianNightPure"),
+        .init(id: "AppIcon-SunsetPure", title: "落日纯净", assetName: "IconPreview-SunsetPure"),
+        .init(id: "AppIcon-EmeraldPure", title: "极光纯净", assetName: "IconPreview-EmeraldPure"),
+        .init(id: "AppIcon-StickerPure", title: "贴纸纯净", assetName: "IconPreview-StickerPure"),
+        .init(id: "AppIcon-MonoDarkPure", title: "单染纯净", assetName: "IconPreview-MonoDarkPure"),
     ]
 
     var body: some View {
@@ -878,7 +878,7 @@ struct AppIconSettingsView: View {
                 SettingsCard(palette: palette) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3),
                               spacing: 18) {
-                        iconCell(.init(id: nil, title: "默认图标", assetName: "AppIcon"))
+                        iconCell(.init(id: nil, title: "默认图标", assetName: "IconPreview-ClearSky"))
                     }
                     .padding(.vertical, 16)
                 }
