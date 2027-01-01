@@ -158,6 +158,22 @@ struct WidgetPalette {
             cardIconOnLight = true
         }
     }
+        // 经典模式照晚霞截图：蓝灰渐变底+白字+深蓝透卡（雾霾仍中灰）。
+        if SharedPlaceStore.loadInterfaceMode() == "classic", !isHaze {
+            background = [Color(red: 0.42, green: 0.56, blue: 0.72),
+                          Color(red: 0.24, green: 0.40, blue: 0.60)]
+            ink = .white
+            secondary = Color.white.opacity(0.78)
+            card = Color(red: 0.16, green: 0.32, blue: 0.52).opacity(0.72)
+            cardInk = .white
+            cardSecondary = Color.white.opacity(0.72)
+            track = Color.white.opacity(0.30)
+            accent = Color(red: 0.45, green: 0.95, blue: 0.85)
+            precip = Color(red: 0.65, green: 0.85, blue: 1.0)
+            leftIconOnLight = false
+            cardIconOnLight = false
+        }
+    }
 }
 
 /// 背景：淡色渐变 + 右上柔光，清爽不抢字（不画场景云雨）。

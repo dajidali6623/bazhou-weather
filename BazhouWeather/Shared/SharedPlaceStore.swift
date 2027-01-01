@@ -39,6 +39,7 @@ enum SharedPlaceStore {
     private static let amapKeyKey = "weather.amapKey"
     private static let dataSourceKey = "weather.dataSource"
     private static let snapshotKey = "weather.sharedSnapshot"
+    private static let interfaceModeKey = "weather.interfaceMode"
 
     /// 候选共享区：占位 App Group + 按 Bundle ID 推导的 group。
     /// 有些签名工具会自动给 App 注册 `group.<BundleID>` 的 App Group
@@ -146,6 +147,17 @@ enum SharedPlaceStore {
             }
         }
         return nil
+    }
+
+    static func saveInterfaceMode(_ mode: String) {
+        for defaults in suites { defaults.set(mode, forKey: interfaceModeKey) }
+        UserDefaults.standard.set(mode, forKey: interfaceModeKey)
+    }
+    static func loadInterfaceMode() -> String {
+        for defaults in suites + [UserDefaults.standard] {
+            if let mode = defaults.string(forKey: interfaceModeKey) { return mode }
+        }
+        return "minimal"
     }
 
     /// 某数据源在共享区里的 Key（按源分槽存放，绝不拿一个源的 Key 打另一个源）。

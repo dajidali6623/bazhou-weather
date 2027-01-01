@@ -161,7 +161,7 @@ struct SettingsView: View {
                           trailing: interfaceModeRaw == "classic" ? "经典模式" : "极简模式")
             SettingsCard(palette: palette) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("免费切换 · 小组件同为极简风")
+                    Text("免费切换 · 同步桌面小组件")
                         .font(.subheadline)
                         .foregroundStyle(palette.secondary)
                         .padding(.bottom, 12)
@@ -170,7 +170,7 @@ struct SettingsView: View {
                         interfacePreview(mode: "minimal", title: "极简模式")
                     }
                     if interfaceModeRaw == "classic" {
-                        Text("已保存经典模式选择；主界面经典版式接入后自动生效，当前仍显示极简版式。")
+                        Text("经典模式已同步桌面小组件。")
                             .font(.footnote)
                             .foregroundStyle(palette.secondary)
                             .padding(.top, 10)
@@ -255,6 +255,8 @@ struct SettingsView: View {
         let selected = interfaceModeRaw == mode
         return Button {
             interfaceModeRaw = mode
+            SharedPlaceStore.saveInterfaceMode(mode)
+            WidgetCenter.shared.reloadAllTimelines()
         } label: {
             VStack(alignment: .leading, spacing: 10) {
                 ZStack {
