@@ -741,15 +741,16 @@ struct MediumWidgetView: View {
         if entry.styleRaw == "classic" || entry.styleRaw == "classicPorcelain" {
             ClassicMediumView(entry: entry, palette: palette)
         } else {
-            HStack(alignment: .center, spacing: 8) {
+            // 右边小卡片照晚霞占比加大：左栏收窄、右卡贴边。
+            HStack(alignment: .center, spacing: 6) {
                 LeftColumn(entry: entry, palette: palette)
-                    .frame(width: 108, alignment: .leading)
+                    .frame(width: 96, alignment: .leading)
                     .layoutPriority(1)
                 RightCard(entry: entry, palette: palette)
             }
             .padding(.leading, 16)
-            .padding(.trailing, 8)
-            .padding(.vertical, 6)
+            .padding(.trailing, 6)
+            .padding(.vertical, 5)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
