@@ -776,12 +776,15 @@ struct ArcTempGauge: View {
         .accessibilityLabel("今日最低 \(Format.temp(low))，最高 \(Format.temp(high))，当前 \(Format.temp(current))，体感 \(Format.temp(feels))")
     }
 
-    /// 刻度域：低/高外扩留白，区间段落在弧的中段（照截图比例）。
+    /// 刻度域：与小组件同一口径，两侧各外扩半个温差，
+    /// 低/高点落在弧约 25%/75%，当前=最高时指针到 75% 处，
+    /// 不被保底外扩压回中段。
     private var domain: (min: Double, max: Double) {
-        let lo = low ?? current ?? 0
-        let hi = high ?? current ?? lo + 1
+        let values = [low, high, current].compactMap { $0 }
+        let lo = values.min() ?? 0
+        let hi = values.max() ?? lo + 1
         let span = max(hi - lo, 1)
-        let pad = max(4.5, span * 0.55)
+        let pad = span * 0.5
         return (lo - pad, hi + pad)
     }
 
@@ -846,10 +849,11 @@ struct ArcTempGauge: View {
                            with: .color(AppTheme.tertiaryInk.opacity(0.45)),
                            lineWidth: 1)
         }
-        // 低~当前填充段
+        // 低~当前填充段（当前不高于低时低点左移留一小段，同小组件）
         if let low, let current {
-            let from = fraction(low)
             let to = fraction(current)
+            let from = to <= fraction(low)
+                ? max(to - 0.11, 0.02) : fraction(low)
             if to > from {
                 context.stroke(arcPath(from: from, to: to),
                                with: .color(fill.opacity(0.85)),

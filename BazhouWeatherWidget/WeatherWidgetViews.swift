@@ -391,14 +391,34 @@ private struct ArcTemperatureGauge: View {
     private var high: Double? { entry.high ?? entry.hourly.compactMap(\.temperature).max() }
     private var current: Double? { entry.temperature }
 
-    /// 刻度范围：低/高各外扩，弧两端留白（照截图 4°/7° 不贴边）。
+    /// 刻度范围：照晚霞低/高点落在弧约 25%/75% 处，
+    /// 两侧各外扩半个温差。小温差时不能再保底外扩 2°，
+    /// 否则当前=最高时指针只到 67%，和最高标签对不上。
     private var range: ClosedRange<Double> {
         let values = [low, high, current].compactMap { $0 }
         guard let minValue = values.min(), let maxValue = values.max() else {
             return 0...10
         }
-        let pad = max(2, (maxValue - minValue) * 0.45)
+        let span = max(maxValue - minValue, 1)
+        let pad = span * 0.5
         return (minValue - pad)...(maxValue + pad)
+    }
+
+    /// 低点位置：当前不高于最低时，低点左移留一小段填充
+    /// （照晚霞当前=最低时两点仍分开），其余按刻度。
+    private var lowFraction: Double {
+        let currentF = fraction(current)
+        let lowF = fraction(low)
+        if current != nil, low != nil, currentF <= lowF {
+            return max(currentF - 0.11, 0.02)
+        }
+        return lowF
+    }
+
+    /// 当前与最高四舍五入同值时只显粗体当前数，不再并排两个同数。
+    private var showHighLabel: Bool {
+        guard let current, let high else { return high != nil }
+        return Int(current.rounded()) != Int(high.rounded())
     }
 
     private func fraction(_ value: Double?) -> Double {
@@ -427,26 +447,37 @@ private struct ArcTemperatureGauge: View {
                     .offset(y: arcHeight + 2)
                 label(Format.temp(current), x: currentX, bold: true)
                     .offset(y: arcHeight - 1)
-                label(Format.temp(high), x: highX, bold: false)
-                    .offset(y: arcHeight + 2)
+                if showHighLabel {
+                    label(Format.temp(high), x: highX, bold: false)
+                        .offset(y: arcHeight + 2)
+                }
             }
         }
     }
 
-    /// 三数 x 按弧位置，间距不足 36 时向外让开，避免 4°/6°/7° 叠字。
+    /// 三数 x 按弧上点位对齐：当前数恒在指针正下方不挪，
+    /// 只有灰色低/高数在太近时向外让开，避免叠字。
     private func labelPositions(width: CGFloat)
         -> (low: CGFloat, current: CGFloat, high: CGFloat) {
-        var lowX = clampX(fraction(low), width: width)
-        var currentX = clampX(fraction(current), width: width)
+        var lowX = clampX(lowFraction, width: width)
+        let currentX = clampX(fraction(current), width: width)
         var highX = clampX(fraction(high), width: width)
-        if currentX - lowX < 36 { lowX = max(14, currentX - 36) }
-        if highX - currentX < 36 { highX = min(width - 14, currentX + 36) }
-        if highX - currentX < 36 { currentX = max(lowX + 36, highX - 36) }
+        if currentX - lowX < 34 { lowX = max(14, currentX - 34) }
+        if showHighLabel, highX - currentX < 34 {
+            highX = min(width - 14, currentX + 34)
+        }
         return (lowX, currentX, highX)
     }
 
+    /// 标签 x 与弧上点位同一映射（圆弧正弦投影），不用线性近似，
+    /// 免得指针和正下方数字错开几 pt。
     private func clampX(_ fraction: Double, width: CGFloat) -> CGFloat {
-        min(max(CGFloat(fraction) * width, 14), width - 14)
+        let halfAngle = 22.0 * Double.pi / 180
+        let inset: CGFloat = 8
+        let radius = (width / 2 - inset) / CGFloat(sin(halfAngle))
+        let angle = -Double.pi / 2 - halfAngle + 2 * halfAngle * fraction
+        let x = width / 2 + radius * CGFloat(cos(angle))
+        return min(max(x, 14), width - 14)
     }
 
     private func label(_ text: String, x: CGFloat, bold: Bool) -> some View {
@@ -497,8 +528,8 @@ private struct ArcTemperatureGauge: View {
                        with: .color(palette.cardSecondary.opacity(0.45)),
                        lineWidth: 1)
 
-        // 低 → 当前填充段（当前低于低时反向画，不丢段）
-        let lowF = fraction(low)
+        // 低 → 当前填充段（当前不高于低时低点左移留一小段）
+        let lowF = lowFraction
         let currentF = fraction(current)
         if low != nil, current != nil, abs(currentF - lowF) > 0.005 {
             var fill = Path()
