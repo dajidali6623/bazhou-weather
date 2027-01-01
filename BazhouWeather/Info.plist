@@ -14,6 +14,8 @@
 				<array>
 					<string>AppIcon-ClearSky</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-ClearSky</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -23,6 +25,8 @@
 				<array>
 					<string>AppIcon-ClearSkyPure</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-ClearSkyPure</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -32,6 +36,8 @@
 				<array>
 					<string>AppIcon-Emerald</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-Emerald</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -41,6 +47,8 @@
 				<array>
 					<string>AppIcon-EmeraldPure</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-EmeraldPure</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -50,6 +58,8 @@
 				<array>
 					<string>AppIcon-Mint</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-Mint</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -59,6 +69,8 @@
 				<array>
 					<string>AppIcon-MintPure</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-MintPure</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -68,6 +80,8 @@
 				<array>
 					<string>AppIcon-MonoDark</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-MonoDark</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -77,6 +91,8 @@
 				<array>
 					<string>AppIcon-MonoDarkPure</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-MonoDarkPure</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -86,6 +102,8 @@
 				<array>
 					<string>AppIcon-ObsidianGold</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-ObsidianGold</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -95,6 +113,8 @@
 				<array>
 					<string>AppIcon-ObsidianGoldPure</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-ObsidianGoldPure</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -104,6 +124,8 @@
 				<array>
 					<string>AppIcon-ObsidianNight</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-ObsidianNight</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -113,6 +135,8 @@
 				<array>
 					<string>AppIcon-ObsidianNightPure</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-ObsidianNightPure</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -122,6 +146,8 @@
 				<array>
 					<string>AppIcon-Prism</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-Prism</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -131,6 +157,8 @@
 				<array>
 					<string>AppIcon-PrismPure</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-PrismPure</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -140,6 +168,8 @@
 				<array>
 					<string>AppIcon-Sticker</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-Sticker</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -149,6 +179,8 @@
 				<array>
 					<string>AppIcon-StickerPure</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-StickerPure</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -158,6 +190,8 @@
 				<array>
 					<string>AppIcon-Sunset</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-Sunset</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
@@ -167,6 +201,8 @@
 				<array>
 					<string>AppIcon-SunsetPure</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIcon-SunsetPure</string>
 				<key>UIPrerenderedIcon</key>
 				<false/>
 			</dict>
