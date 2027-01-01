@@ -1,4 +1,32 @@
 import SwiftUI
+import UIKit
+
+/// 启动图缓存界面：退出/切后台时截一张当前界面存盘，
+/// 下次启动先全屏显示这张图（与上次界面一模一样），数据就绪后淡出。
+enum LaunchSnapshotStore {
+    private static var url: URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)
+            .first?.appendingPathComponent("launch-snapshot.png")
+    }
+    static func load() -> UIImage? {
+        guard let url, let data = try? Data(contentsOf: url) else { return nil }
+        return UIImage(data: data)
+    }
+    @MainActor static func capture() {
+        guard let scene = UIApplication.shared.connectedScenes
+                .first(where: { $0.activationState == .foregroundActive })
+                as? UIWindowScene,
+              let window = scene.windows.first(where: \.isKeyWindow),
+              let url else { return }
+        let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+        let image = renderer.image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+        }
+        if let data = image.pngData() {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+}
 
 /// 主界面（晚霞天气极简模式）：顶部菜单/城市/设置 → 状况词+大温度+
 /// 弧形温度条+页码点 → 速览小卡（体感/空气/降水）→ 降水卡（有雨时）→
@@ -150,26 +178,36 @@ struct ContentView: View {
             }
             .overlay {
                 if showSplash {
-                    LaunchWeatherView(snapshot: viewModel.cachedSnapshot,
-                                      isNight: isNight)
-                        .transition(.opacity)
-                        .zIndex(1)
+                    if let launchImage = LaunchSnapshotStore.load() {
+                        Image(uiImage: launchImage)
+                            .resizable()
+                            .scaledToFill()
+                            .ignoresSafeArea()
+                            .transition(.opacity)
+                            .zIndex(1)
+                    } else {
+                        LaunchWeatherView(snapshot: viewModel.cachedSnapshot,
+                                          isNight: isNight)
+                            .transition(.opacity)
+                            .zIndex(1)
+                    }
                 }
             }
             .task {
-                if viewModel.hasCachedBundle {
-                    showSplash = false
-                    await viewModel.start()
-                    return
-                }
                 async let minimum: Void = Task.sleep(nanoseconds: 300_000_000)
                 await viewModel.start()
                 _ = try? await minimum
                 splashReady = true
                 dismissSplashIfReady()
+                // 界面稳定后截一张存盘，下次启动图就是这张缓存界面。
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                if isSettled { LaunchSnapshotStore.capture() }
             }
             .onChange(of: isSettled) { _, _ in dismissSplashIfReady() }
             .onChange(of: scenePhase) { _, phase in
+                if phase == .inactive, isSettled, !showSplash {
+                    LaunchSnapshotStore.capture()
+                }
                 guard phase == .active,
                       case .loaded(let bundle) = viewModel.state,
                       Date().timeIntervalSince(bundle.fetchedAt) > 900
