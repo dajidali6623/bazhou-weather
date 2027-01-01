@@ -157,7 +157,6 @@ struct WidgetPalette {
             leftIconOnLight = true
             cardIconOnLight = true
         }
-    }
         // 经典模式照晚霞截图：蓝灰渐变底+白字+深蓝透卡（雾霾仍中灰）。
         if SharedPlaceStore.loadInterfaceMode() == "classic", !isHaze {
             background = [Color(red: 0.42, green: 0.56, blue: 0.72),
