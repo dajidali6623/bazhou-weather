@@ -94,7 +94,11 @@ final class LocationManager: NSObject, ObservableObject {
             group.cancelAll()
             return first
         }
-        guard let mark = placemarks?.first else { return (nil, nil) }
+        guard let mark = placemarks?.first else {
+            // 系统反解无结果：用用户自填的高德/腾讯 Key 逆地理兜底（国内街道准）。
+            let street = await streetFromMapProvider(for: location)
+            return (nil, street)
+        }
         // 名称优先区县，其次城市，再其次省；街道单独存 detail。
         // thoroughfare 常为空，依次退到 name/areasOfInterest 里的路名。
         let candidates = [mark.thoroughfare, mark.name] + (mark.areasOfInterest ?? [])
@@ -103,8 +107,57 @@ final class LocationManager: NSObject, ObservableObject {
                 && ($0.hasSuffix("路") || $0.hasSuffix("大道") || $0.hasSuffix("街")
                     || $0.hasSuffix("巷") || $0.hasSuffix("桥") || $0.contains("大道"))
         } ?? mark.thoroughfare
+        var resolvedStreet = (street?.isEmpty == false) ? street : nil
+        if resolvedStreet == nil {
+            // CLGeocoder 在国内常不给 thoroughfare：高德/腾讯逆地理补街道。
+            resolvedStreet = await streetFromMapProvider(for: location)
+        }
         return (mark.subLocality ?? mark.locality ?? mark.administrativeArea ?? mark.name,
-                (street?.isEmpty == false) ? street : nil)
+                resolvedStreet)
+    }
+
+    /// 用用户自己填的高德/腾讯 Key 做逆地理取街道名（只取街道，
+    /// 坐标只发给用户已在用的地图服务商；Key 不记录不外传）。
+    private func streetFromMapProvider(for location: CLLocation) async -> String? {
+        let lat = location.coordinate.latitude
+        let lng = location.coordinate.longitude
+        // 高德：regeocode.addressComponent.streetNumber.street
+        if let key = KeychainStore.read(.amap) ?? SharedPlaceStore.loadAmapKey() {
+            var components = URLComponents(string: "https://restapi.amap.com/v3/geocode/regeo")
+            components?.queryItems = [
+                URLQueryItem(name: "key", value: key),
+                URLQueryItem(name: "location", value: "\(lng),\(lat)"),
+                URLQueryItem(name: "extensions", value: "base")
+            ]
+            if let url = components?.url,
+               let (data, _) = try? await URLSession.shared.data(from: url),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let regeocode = json["regeocode"] as? [String: Any],
+               let component = regeocode["addressComponent"] as? [String: Any],
+               let streetNumber = component["streetNumber"] as? [String: Any],
+               let street = streetNumber["street"] as? String,
+               !street.isEmpty {
+                return street
+            }
+        }
+        // 腾讯：result.address_component.street
+        if let key = KeychainStore.read(.tencent) ?? SharedPlaceStore.loadTencentKey() {
+            var components = URLComponents(string: "https://apis.map.qq.com/ws/geocoder/v1/")
+            components?.queryItems = [
+                URLQueryItem(name: "location", value: "\(lat),\(lng)"),
+                URLQueryItem(name: "key", value: key)
+            ]
+            if let url = components?.url,
+               let (data, _) = try? await URLSession.shared.data(from: url),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let result = json["result"] as? [String: Any],
+               let component = result["address_component"] as? [String: Any],
+               let street = component["street"] as? String,
+               !street.isEmpty {
+                return street
+            }
+        }
+        return nil
     }
 
     private func scheduleTimeout(seconds: Double = 8) {

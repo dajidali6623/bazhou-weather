@@ -424,7 +424,9 @@ struct ContentView: View {
                             Image(systemName: "location.fill")
                                 .font(.system(size: 15, weight: .semibold))
                         }
-                        Text(bundle.place.name)
+                        Text(bundle.place.isCurrentLocation
+                             ? (bundle.place.detail ?? bundle.place.name)
+                             : bundle.place.name)
                             .font(.system(size: 21, weight: .semibold))
                             .lineLimit(1)
                             .truncationMode(.tail)

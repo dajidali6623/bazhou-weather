@@ -44,6 +44,8 @@ struct WeatherWidgetEntry: TimelineEntry {
     var failure: FailureKind? = nil
     /// 占位示例数据（添加小组件预览用），界面必须标「示例」，不当真天气。
     var isExample: Bool = false
+    /// 视觉风格 raw：minimal / classic / classicPorcelain（编辑里选，默认跟随 App）。
+    var styleRaw: String = "minimal"
 
     enum FailureKind {
         case missingKey        // 没填 Key
@@ -215,7 +217,9 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
     func snapshot(for configuration: WeatherWidgetConfigurationIntent,
                   in context: Context) async -> WeatherWidgetEntry {
         if context.isPreview {
-            return .placeholder()
+            var preview = WeatherWidgetEntry.placeholder()
+            preview.styleRaw = configuration.visualStyle.resolvedRaw
+            return preview
         }
         // snapshot 不拉网络。快照优先：只要有温度非空的快照就展示，
         // 不再因共享区数据源对不上/超过 6 小时就横线——快照本身就是
@@ -226,6 +230,7 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
            currentPlace == nil
                || snapshot.place.favoriteKey == currentPlace?.favoriteKey {
             var entry = WidgetWeatherFetcher.snapshotEntry(snapshot)
+            entry.styleRaw = configuration.visualStyle.resolvedRaw
             entry.isStaleFallback =
                 Date().timeIntervalSince(snapshot.fetchedAt) > 50 * 60
             return entry
@@ -239,14 +244,17 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
             hourly: [], rainHourly: [], usAQI: nil,
             isFailed: true, failure: .noData)
         entry.sourceTitle = source?.shortTitle
+        entry.styleRaw = configuration.visualStyle.resolvedRaw
         return entry
     }
 
     func timeline(for configuration: WeatherWidgetConfigurationIntent,
                   in context: Context) async -> Timeline<WeatherWidgetEntry> {
-        let entry = await WidgetWeatherFetcher.fetchEntry(
+        var entry = await WidgetWeatherFetcher.fetchEntry(
             configuredKey: configuration.caiyunToken,
-            configuredSource: configuration.dataSource.source)
+            configuredSource: configuration.dataSource.source,
+            followLocation: configuration.followLocation)
+        entry.styleRaw = configuration.visualStyle.resolvedRaw
         let minutes: Int
         if entry.temperature != nil {
             // 回退旧数据时早点重试抓新数据，不等满 20 分钟。
@@ -279,10 +287,16 @@ struct WeatherWidgetProvider: AppIntentTimelineProvider {
 /// - 城市优先共享区当前城市，其次快照城市，最后默认巴州区。
 enum WidgetWeatherFetcher {
     static func fetchEntry(configuredKey: String? = nil,
-                           configuredSource: WeatherDataSource? = nil) async -> WeatherWidgetEntry {
+                           configuredSource: WeatherDataSource? = nil,
+                           followLocation: Bool = true) async -> WeatherWidgetEntry {
         let sharedSource = SharedPlaceStore.loadDataSourceIfPresent()
-        let currentPlace = SharedPlaceStore.loadIfPresent()
+        let sharedPlace = SharedPlaceStore.loadIfPresent()
         let snapshot = SharedPlaceStore.loadSnapshot()
+        // 自动跟随当前定位：优先带街道的定位地点；关掉则用 App 里选定的城市。
+        let locatedPlace = [sharedPlace, snapshot?.place]
+            .compactMap { $0 }.first { $0.isCurrentLocation }
+        let currentPlace = followLocation
+            ? (locatedPlace ?? sharedPlace) : sharedPlace
         let place = currentPlace ?? snapshot?.place ?? .bazhou
         let snapshotMatchesPlace = snapshot != nil
             && (currentPlace == nil

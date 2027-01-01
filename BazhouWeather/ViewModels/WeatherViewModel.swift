@@ -187,9 +187,15 @@ final class WeatherViewModel: ObservableObject {
         UserDefaults.standard.set(true, forKey: Self.launchedKey)
         // 首次启动、当前是定位地点、或还是默认巴州区（回退值非用户选的）
         // 时都定位一次：小组件要定位箭头+街道名，旧定位地点也要刷新街道。
-        if firstLaunch || place.isCurrentLocation || place.id == Place.bazhou.id {
+        // 每次启动都定位刷新街道名（小组件/标题显街道）；当前在看
+        // 收藏城市时只更新定位地点、不切走。未授权时不弹框打扰。
+        let shouldSelect = firstLaunch || place.isCurrentLocation
+            || place.id == Place.bazhou.id
+        if shouldSelect || locationManager.authorizationStatus == .authorizedWhenInUse
+            || locationManager.authorizationStatus == .authorizedAlways {
             Task { await locate(fallbackNotice: firstLaunch,
-                                refreshOnFailure: false) }
+                                refreshOnFailure: false,
+                                selectResult: shouldSelect) }
         }
         await refresh()
     }
@@ -382,14 +388,23 @@ final class WeatherViewModel: ObservableObject {
     }
 
     /// 点定位按钮：成功切到当前位置，失败保持/回退默认地点并提示。
-    func locate(fallbackNotice: Bool = true, refreshOnFailure: Bool = true) async {
+    func locate(fallbackNotice: Bool = true, refreshOnFailure: Bool = true,
+                selectResult: Bool = true) async {
         do {
             let located = try await locationManager.currentPlace()
             locatedPlace = located
             if let data = try? JSONEncoder().encode(located) {
                 UserDefaults.standard.set(data, forKey: Self.locatedKey)
             }
-            await select(located)
+            if selectResult {
+                await select(located)
+            } else if place.isCurrentLocation {
+                // 定位地点街道刷新了但坐标没变：同步标题/快照地点。
+                place = located
+                persistPlace()
+                SharedPlaceStore.save(located)
+                WidgetCenter.shared.reloadAllTimelines()
+            }
         } catch {
             if Self.isCancellation(error) { return }
             if fallbackNotice {

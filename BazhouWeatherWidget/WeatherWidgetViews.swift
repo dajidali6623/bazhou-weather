@@ -157,8 +157,23 @@ struct WidgetPalette {
             leftIconOnLight = true
             cardIconOnLight = true
         }
+        // 经典瓷白：瓷白底+黑字（经典版式，浅色版）。
+        if entry.styleRaw == "classicPorcelain", !isHaze {
+            background = [Color(red: 0.98, green: 0.99, blue: 1.0),
+                          Color(red: 0.93, green: 0.95, blue: 0.97)]
+            ink = Color(red: 0.07, green: 0.09, blue: 0.12)
+            secondary = Color(red: 0.42, green: 0.47, blue: 0.53)
+            card = Color(red: 0.94, green: 0.96, blue: 0.98)
+            cardInk = ink
+            cardSecondary = secondary
+            track = Color(red: 0.84, green: 0.89, blue: 0.93)
+            accent = Color(red: 0.04, green: 0.54, blue: 0.47)
+            precip = Color(red: 0.10, green: 0.42, blue: 0.85)
+            leftIconOnLight = true
+            cardIconOnLight = true
+        }
         // 经典模式照晚霞截图：蓝灰渐变底+白字+深蓝透卡（雾霾仍中灰）。
-        if SharedPlaceStore.loadInterfaceMode() == "classic", !isHaze {
+        if entry.styleRaw == "classic", !isHaze {
             background = [Color(red: 0.42, green: 0.56, blue: 0.72),
                           Color(red: 0.24, green: 0.40, blue: 0.60)]
             ink = .white
@@ -689,16 +704,125 @@ struct MediumWidgetView: View {
     var palette: WidgetPalette
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            LeftColumn(entry: entry, palette: palette)
-                .frame(width: 122, alignment: .leading)
-                .layoutPriority(1)
-            RightCard(entry: entry, palette: palette)
+        if entry.styleRaw == "classic" || entry.styleRaw == "classicPorcelain" {
+            ClassicMediumView(entry: entry, palette: palette)
+        } else {
+            HStack(alignment: .center, spacing: 8) {
+                LeftColumn(entry: entry, palette: palette)
+                    .frame(width: 108, alignment: .leading)
+                    .layoutPriority(1)
+                RightCard(entry: entry, palette: palette)
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 10)
-        .padding(.vertical, 8)
+    }
+}
+
+/// 经典版式（照晚霞经典小组件截图）：左上地点+大温度，右上图标/状况/
+/// 最高最低，下排 6 个逐小时（现在起）。瓷白同版式浅色。
+private struct ClassicMediumView: View {
+    var entry: WeatherWidgetEntry
+    var palette: WidgetPalette
+
+    private var items: [WeatherWidgetEntry.HourlyItem] {
+        let rest = entry.hourly.filter { !$0.isSunset && !$0.isSunrise }
+        if rest.first?.label == "现在" { return Array(rest.prefix(6)) }
+        let now = WeatherWidgetEntry.HourlyItem(
+            label: "现在", temperature: entry.temperature,
+            weatherCode: entry.weatherCode, isDay: entry.isDay)
+        return [now] + Array(rest.prefix(5))
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 3) {
+                        Text(entry.streetName ?? entry.placeName)
+                            .font(.system(size: 16, weight: .semibold))
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                        if entry.isCurrentLocation || entry.streetName != nil {
+                            Image(systemName: "location.north.fill")
+                                .font(.system(size: 10, weight: .bold))
+                                .rotationEffect(.degrees(45))
+                        }
+                    }
+                    Text(Format.temp(entry.temperature))
+                        .font(.system(size: 40, weight: .light, design: .rounded)
+                            .monospacedDigit())
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 1) {
+                    WeatherIcon(code: entry.weatherCode, isDay: entry.isDay,
+                                size: 17,
+                                onLightBackground: palette.leftIconOnLight)
+                    Text(conditionText)
+                        .font(.system(size: 15, weight: .medium))
+                    HStack(spacing: 8) {
+                        highLow(label: "最高", value: entry.high)
+                        highLow(label: "最低", value: entry.low)
+                    }
+                }
+            }
+            .foregroundStyle(palette.ink)
+            HStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    VStack(spacing: 2) {
+                        Text(item.label)
+                            .font(.system(size: 12.5, weight: .medium)
+                                .monospacedDigit())
+                            .foregroundStyle(palette.secondary)
+                        WeatherIcon(code: item.weatherCode, isDay: item.isDay,
+                                    size: 15,
+                                    onLightBackground: palette.leftIconOnLight)
+                            .frame(height: 16)
+                        Text(precipText(item))
+                            .font(.system(size: 10, weight: .semibold)
+                                .monospacedDigit())
+                            .foregroundStyle(palette.precip)
+                            .frame(height: 12)
+                        Text(Format.temp(item.temperature))
+                            .font(.system(size: 14, weight: .medium)
+                                .monospacedDigit())
+                            .foregroundStyle(palette.ink)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func highLow(label: String, value: Double?) -> some View {
+        HStack(spacing: 2) {
+            Text(label)
+                .font(.system(size: 9))
+                .foregroundStyle(palette.secondary)
+                .frame(width: 11)
+                .lineLimit(2)
+            Text(Format.temp(value))
+                .font(.system(size: 15, weight: .medium).monospacedDigit())
+        }
+    }
+
+    private func precipText(_ item: WeatherWidgetEntry.HourlyItem) -> String {
+        guard let probability = item.precipitationProbability,
+              probability >= 10 else { return " " }
+        return Format.percent(probability)
+    }
+
+    private var conditionText: String {
+        switch entry.weatherCode {
+        case 3: return "阴天"
+        case 0: return entry.isDay ? "晴朗" : "晴夜"
+        default: return WeatherCodeInfo.text(entry.weatherCode)
+        }
     }
 }
 

@@ -29,10 +29,37 @@ enum WidgetDataSourceOption: String, AppEnum {
     }
 }
 
+/// 小组件视觉风格（照晚霞编辑页）：跟随应用模式 / 经典 / 极简 / 经典瓷白。
+enum WidgetVisualStyleOption: String, AppEnum {
+    case followApp, classic, minimal, classicPorcelain
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "视觉风格"
+    static var caseDisplayRepresentations: [WidgetVisualStyleOption: DisplayRepresentation] = [
+        .followApp: "跟随应用模式",
+        .classic: "经典模式",
+        .minimal: "极简模式",
+        .classicPorcelain: "经典瓷白"
+    ]
+    /// 解析成实际样式 raw：跟随应用时读 App 设置的界面模式。
+    var resolvedRaw: String {
+        switch self {
+        case .followApp: return SharedPlaceStore.loadInterfaceMode()
+        case .classic: return "classic"
+        case .minimal: return "minimal"
+        case .classicPorcelain: return "classicPorcelain"
+        }
+    }
+}
+
 struct WeatherWidgetConfigurationIntent: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource = "知时天气"
+    static var title: LocalizedStringResource = "实况天气"
     static var description = IntentDescription(
-        "默认跟随 App 的数据源，不用选。没数据时把 App 设置里用的那个 Key 粘到下面即可，小组件会自动识别对应数据源。")
+        "同步经典模式、极简模式与经典瓷白三风格，实时呈现气温、逐时趋势与多日预报。")
+
+    @Parameter(title: "自动跟随当前定位", default: true)
+    var followLocation: Bool
+
+    @Parameter(title: "视觉风格", default: .followApp)
+    var visualStyle: WidgetVisualStyleOption
 
     // 属性名保留 caiyunToken：已填好的值升级后不丢、不用重粘，
     // 含义是「数据源 Key」，跟随模式下按自动识别的源使用。
@@ -63,7 +90,7 @@ struct BazhouWeatherWidget: Widget {
         }
         .contentMarginsDisabled()
         .configurationDisplayName("知时天气")
-        .description("当前温度、今日高低温与未来几小时预报。数据源默认跟随 App，不用选；没数据时点「编辑小组件」把 App 里的 Key 粘进去即可。")
+        .description("同步经典模式、极简模式与经典瓷白三风格，实时呈现气温、逐时趋势与多日预报。")
         .supportedFamilies([
             .systemSmall,
             .systemMedium,
