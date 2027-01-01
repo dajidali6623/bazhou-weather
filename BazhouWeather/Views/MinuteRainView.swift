@@ -27,15 +27,17 @@ struct MinuteRainView: View {
 
     var body: some View {
         Group {
-            if let minutely {
-                // 有分钟级数据就只画未来 2 小时（照晚霞），
+            if let minutely, minutely.hasBucketPrecipitation {
+                // 未来 2 小时真有降水才画分钟图（照晚霞），
                 // 不再叠 24 小时逐小时柱，跨度不再是 4/6 小时一格。
                 twoHourCard(minutely)
-            } else if let outlook {
-                // 无分钟级数据时首页也只画未来 2 小时（用逐小时量折算），
-                // 绝不再出现长跨度逐小时柱；24 小时明细在点进详情里。
+            } else if let outlook, outlook.expectsRainWithinTwoHours {
+                // 无分钟级降水、但当前/近 2 小时逐小时确有降水时，
+                // 用逐小时量折算未来 2 小时；绝不再出现长跨度逐小时柱。
                 twoHourCard(Self.twoHourFromHourly(outlook))
             }
+            // 无降雨时整卡不显示，首页直接显示逐小时预报，
+            // 不再摆「未来 2 小时无明显降雨」的空图。
         }
         // 整卡任意处可点进降水详情（数据/口径与原来一致，只换界面）。
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -197,10 +199,24 @@ struct MinuteRainView: View {
     /// 首页跨度恒为 2 小时。
     private static func twoHourFromHourly(_ outlook: RainOutlook) -> MinutePrecipitation {
         let hours = outlook.hours
-        let buckets = (0..<24).map { index -> Double in
-            let hourIndex = min(index / 12, max(hours.count - 1, 0))
-            guard hours.indices.contains(hourIndex) else { return 0 }
-            return hours[hourIndex].amount
+        let now = Date()
+        var buckets = (0..<24).map { index -> Double in
+            // 按真实时刻落到对应整点时段：未来 2 小时可能跨到第三个整点，
+            // 不能只取前两个小时，否则判定有雨、图却还是空的。
+            let bucketDate = now.addingTimeInterval(TimeInterval(index * 5 * 60))
+            guard let hour = hours.last(where: { $0.date <= bucketDate })
+                    ?? hours.first else { return 0 }
+            // 毛毛雨可能只有降水代码、量为 0，也要画得出柱，
+            // 不能标题说有雨、图却是空的。
+            if hour.amount <= 0,
+               WeatherSceneResolver.isPrecipitation(hour.weatherCode) {
+                return MinutePrecipitation.wetThreshold
+            }
+            return hour.amount
+        }
+        if outlook.isCurrentlyPrecipitating, !buckets.isEmpty {
+            buckets[0] = max(buckets[0], outlook.currentAmount,
+                             MinutePrecipitation.wetThreshold)
         }
         return MinutePrecipitation(buckets: buckets, probability: [],
                                    description: nil)

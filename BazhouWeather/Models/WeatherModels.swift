@@ -314,6 +314,16 @@ struct RainOutlook {
                     || WeatherSceneResolver.isPrecipitation($0.weatherCode)
             }
     }
+    /// 未来 2 小时内是否有实际降水。hours[0] 是当前整点，
+    /// hours[2] 的时段也会落进未来 2 小时；只看降水量/天气代码，
+    /// 不让单纯概率把一张空的 2 小时降水图顶到首页。
+    var expectsRainWithinTwoHours: Bool {
+        isCurrentlyPrecipitating
+            || hours.prefix(3).contains {
+                $0.amount > 0
+                    || WeatherSceneResolver.isPrecipitation($0.weatherCode)
+            }
+    }
     /// 明显降水小时以雪代码为主时按降雪表述（如乌鲁木齐下雪不说降雨）。
     var isSnow: Bool {
         let wet = hours.filter {
@@ -355,8 +365,10 @@ struct MinutePrecipitation: Codable {
     static let wetThreshold = 0.1
 
     var peak: Double { buckets.max() ?? 0 }
+    /// 未来 2 小时分钟强度里是否真有降水（不含单纯概率）。
+    var hasBucketPrecipitation: Bool { peak >= Self.wetThreshold }
     var hasPrecipitation: Bool {
-        peak >= Self.wetThreshold || (probability.max() ?? 0) >= 0.3
+        hasBucketPrecipitation || (probability.max() ?? 0) >= 0.3
     }
     /// 最高半小时概率（%），无数据 nil。
     var maxProbabilityPercent: Double? {

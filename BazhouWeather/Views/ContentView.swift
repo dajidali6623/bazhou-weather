@@ -231,11 +231,17 @@ struct ContentView: View {
     /// 详情双列（内含日出光影+生活指数）→ 其余用户开启的卡。
     /// 空气/风/日出/生活独立卡在详情开启时已并入详情区，不重复出现；
     /// 详情关闭时它们按用户顺序照常显示。隐藏的卡不出现。
-    /// 降水卡是否显示：有雨（分钟级或逐小时）且用户没隐藏。
+    /// 降水卡是否显示：只在未来 2 小时真有降雨/降雪时显示。
+    /// 无降雨时不摆一张空的 2 小时图，首页直接接速览与逐小时预报；
+    /// 2 小时后才下的雨仍在逐小时卡里看得到。
     private func showsRainCard(_ bundle: WeatherBundle) -> Bool {
-        cardStore.visibleCards.contains(.minuteRain)
-            && (bundle.minutePrecipitation?.hasPrecipitation == true
-                || viewModel.rainOutlook(for: bundle)?.expectsRain == true)
+        guard cardStore.visibleCards.contains(.minuteRain) else { return false }
+        let outlook = viewModel.rainOutlook(for: bundle)
+        if outlook?.isCurrentlyPrecipitating == true { return true }
+        if let minutely = bundle.minutePrecipitation {
+            return minutely.hasBucketPrecipitation
+        }
+        return outlook?.expectsRainWithinTwoHours == true
     }
 
     private func orderedCards(bundle: WeatherBundle) -> [HomeCard] {
