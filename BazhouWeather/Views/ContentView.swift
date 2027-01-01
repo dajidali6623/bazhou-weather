@@ -238,7 +238,7 @@ struct ContentView: View {
                     currentCard(bundle)
                         .cardEntrance(0, appeared: appeared,
                                       enabled: !entranceFinished)
-                    if topQuickCardEnabled { quickCards(bundle) }
+                    Group { if topQuickCardEnabled { quickCards(bundle) } }
                         .cardEntrance(1, appeared: appeared,
                                       enabled: !entranceFinished)
                     ForEach(Array(orderedCards(bundle: bundle).enumerated()),

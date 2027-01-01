@@ -1060,6 +1060,7 @@ struct LifeIndexView: View {
 
 // MARK: - 指标详情数据组装（只读 bundle 现有字段）
 
+@MainActor
 enum MetricSheetBuilder {
     // 逐小时行/柱小工具
     static func hourRows(bundle: WeatherBundle,
