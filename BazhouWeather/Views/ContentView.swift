@@ -212,9 +212,14 @@ struct ContentView: View {
     }
 
     private func loadedView(_ bundle: WeatherBundle) -> some View {
-        ScrollView {
+        VStack(spacing: 0) {
+            // 顶栏固定：不随内容滚动（da 定版）。
+            headerBar(bundle)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 6)
+            ScrollView {
             LazyVStack(spacing: 14) {
-                headerBar(bundle)
                 if let notice = viewModel.notice {
                     noticeBanner(notice)
                 }
@@ -253,10 +258,11 @@ struct ContentView: View {
                 footer(bundle)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
+            .padding(.top, 4)
             .padding(.bottom, 30)
+            }
+            .refreshable { await viewModel.refresh() }
         }
-        .refreshable { await viewModel.refresh() }
         .modifier(ScrollPhaseTracker(isScrolling: $isScrolling))
         .simultaneousGesture(citySwipeGesture)
         .overlay(alignment: .top) {

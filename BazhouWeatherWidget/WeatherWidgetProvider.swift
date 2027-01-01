@@ -302,12 +302,13 @@ enum WidgetWeatherFetcher {
             && (currentPlace == nil
                 || snapshot?.place.favoriteKey == currentPlace?.favoriteKey)
 
-        // 快照优先：50 分钟内同城市直接用，与首页完全一致。
+        // 快照优先：2 小时内同城市直接用，与首页完全一致（da 定版：
+        // 小组件和主界面一致，不各查各的对不上）。
         // 不校验共享区数据源——共享源可能是过期的旧值（主 App 已切
         // 腾讯、共享区还停在彩云），快照才是最近一次成功抓取的实据，
         // 源名在更新行如实标注。
         if let snapshot, snapshotMatchesPlace,
-           Date().timeIntervalSince(snapshot.fetchedAt) <= 50 * 60 {
+           Date().timeIntervalSince(snapshot.fetchedAt) <= 2 * 3600 {
             return await supplementDaily(snapshotEntry(snapshot), place: place)
         }
 

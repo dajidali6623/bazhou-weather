@@ -336,7 +336,45 @@ struct SettingsView: View {
                         .foregroundStyle(palette.secondary)
                         .padding(.bottom, 6)
                     rowDivider
-                    keyField
+                    NavigationLink {
+                        keyDetailPage
+                    } label: {
+                        HStack {
+                            Text("数据源 Key")
+                                .font(.body)
+                                .foregroundStyle(palette.ink)
+                            Spacer()
+                            Text(keyStatusText)
+                                .font(.subheadline)
+                                .foregroundStyle(palette.secondary)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(palette.secondary)
+                        }
+                        .padding(.vertical, 14)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var keyStatusText: String {
+        let filled = [caiyunKey, tencentKey, amapKey]
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+        return filled == 0 ? "未填写" : "已填 \(filled) 个"
+    }
+
+    /// Key 二级页：三家 Key 分开填，保存后同步共享区供小组件跟随。
+    private var keyDetailPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                sectionHeader("数据源 Key")
+                SettingsCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        keyField
+                        rowDivider
                     Button { save() } label: {
                         Text("保存")
                             .font(.body.weight(.semibold))
@@ -355,9 +393,16 @@ struct SettingsView: View {
                             .foregroundStyle(Color(red: 0.10, green: 0.60, blue: 0.34))
                             .padding(.bottom, 14)
                     }
+                    }
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 28)
         }
+        .background(palette.pageBackground.ignoresSafeArea())
+        .navigationTitle("数据源 Key")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder
