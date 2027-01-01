@@ -690,10 +690,44 @@ struct SmallWidgetView: View {
     var palette: WidgetPalette
 
     var body: some View {
-        LeftColumn(entry: entry, palette: palette, tempSize: 41)
+        if entry.styleRaw == "classic" || entry.styleRaw == "classicPorcelain" {
+            // 经典小号：地点/大温度/状况/高低，照经典版式收紧。
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 3) {
+                    Text(entry.streetName ?? entry.placeName)
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                    if entry.isCurrentLocation || entry.streetName != nil {
+                        Image(systemName: "location.north.fill")
+                            .font(.system(size: 9, weight: .bold))
+                            .rotationEffect(.degrees(45))
+                    }
+                }
+                Text(Format.temp(entry.temperature))
+                    .font(.system(size: 42, weight: .light, design: .rounded)
+                        .monospacedDigit())
+                HStack(spacing: 4) {
+                    WeatherIcon(code: entry.weatherCode, isDay: entry.isDay,
+                                size: 14,
+                                onLightBackground: palette.leftIconOnLight)
+                    Text(entry.weatherCode == 3 ? "阴天"
+                         : WeatherCodeInfo.text(entry.weatherCode))
+                        .font(.system(size: 14, weight: .medium))
+                }
+                Text("最高\(Format.temp(entry.high)) 最低\(Format.temp(entry.low))")
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(palette.secondary)
+            }
+            .foregroundStyle(palette.ink)
             .padding(.leading, 16)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        } else {
+            LeftColumn(entry: entry, palette: palette, tempSize: 41)
+                .padding(.leading, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -834,14 +868,19 @@ struct LargeWidgetView: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
-                LeftColumn(entry: entry, palette: palette, tempSize: 43)
-                    .padding(.leading, 8)
-                    .frame(width: 140, alignment: .leading)
-                    .layoutPriority(1)
-                RightCard(entry: entry, palette: palette)
+            if entry.styleRaw == "classic" || entry.styleRaw == "classicPorcelain" {
+                ClassicMediumView(entry: entry, palette: palette)
+                    .frame(height: 148)
+            } else {
+                HStack(alignment: .center, spacing: 10) {
+                    LeftColumn(entry: entry, palette: palette, tempSize: 43)
+                        .padding(.leading, 8)
+                        .frame(width: 140, alignment: .leading)
+                        .layoutPriority(1)
+                    RightCard(entry: entry, palette: palette)
+                }
+                .frame(height: 148)
             }
-            .frame(height: 148)
 
             if !entry.daily.isEmpty {
                 VStack(spacing: 0) {
