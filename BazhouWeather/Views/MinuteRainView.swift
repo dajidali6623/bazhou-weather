@@ -185,58 +185,48 @@ struct MinuteRainView: View {
         let plotHeight: CGFloat = 122 // 柱高 104 + 数字标注区 18
         return HStack(alignment: .top, spacing: 4) {
             VStack(spacing: 2) {
-                ZStack(alignment: .bottomLeading) {
-                    // 0 / 半档 / 满档 mm 网格线，与柱高同一刻度。
-                    ForEach([0.0, ceiling / 2, ceiling], id: \.self) { value in
-                        Rectangle()
-                            .fill(AppTheme.secondaryInk.opacity(0.18))
-                            .frame(height: 1)
-                            .offset(y: -CGFloat(value / ceiling) * barMaxHeight)
+                // Canvas 固定底线绘柱：柱底恒在 plotHeight，不穿底；整体裁剪。
+                Canvas { context, size in
+                    let baseline = size.height
+                    let topPad = size.height - barMaxHeight
+                    let count = max(hours.count, 1)
+                    let colW = size.width / CGFloat(count)
+                    // 网格线：半档/满档（0 刻度不画，底线即 0）。
+                    for value in [ceiling / 2, ceiling] {
+                        let y = baseline - CGFloat(value / ceiling) * barMaxHeight
+                        var line = Path()
+                        line.move(to: CGPoint(x: 0, y: y))
+                        line.addLine(to: CGPoint(x: size.width, y: y))
+                        context.stroke(line, with: .color(AppTheme.secondaryInk.opacity(0.18)), lineWidth: 1)
                     }
-                    HStack(alignment: .bottom, spacing: 0) {
-                        ForEach(Array(hours.enumerated()), id: \.offset) { index, hour in
-                            let wet = isWet(hour, index: index, outlook: outlook)
-                            // 微量也画矮柱（最低 16pt、宽 8pt），不再是圆点；
-                            // 干小时不画填充，避免底部一条虚线。
-                            // 量为 0 不画假柱（概率高≠下了）；微量最低 6pt。
-                            let barHeight = hour.amount > 0
-                                ? max(6, CGFloat(hour.amount / ceiling) * barMaxHeight)
-                                : 0
-                            ZStack(alignment: .bottom) {
-                                // 淡色轨道衬底，柱子更醒目、列宽更清楚。
-                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                                    .fill(AppTheme.mutedFill)
-                                    .frame(width: 8, height: barMaxHeight)
-                                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                    .fill(LinearGradient(
-                                        colors: [Color(red: 0.30, green: 0.62, blue: 0.90),
-                                                 Color(red: 0.15, green: 0.50, blue: 0.95)],
-                                        startPoint: .bottom, endPoint: .top))
-                                    .frame(width: 8, height: barHeight)
-                                // 只标峰值柱：overlay 贴柱顶上方，
-                                // 不参与列宽计算，免得把整卡撑出屏幕边；
-                                // 峰值在首尾列时往里挪，不贴边溢出。
-                                if index == peakIndex {
-                                    Color.clear
-                                        .overlay(alignment: .bottom) {
-                                            Text(Format.mm(hour.amount))
-                                                .font(.system(size: 11, weight: .semibold)
-                                                    .monospacedDigit())
-                                                .foregroundStyle(AppTheme.secondaryInk)
-                                                .lineLimit(1)
-                                                .fixedSize()
-                                                .offset(x: index <= 1 ? 14
-                                                        : (index >= hours.count - 2 ? -14 : 0),
-                                                        y: -(barHeight + 3))
-                                        }
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: plotHeight)
+                    for (index, hour) in hours.enumerated() {
+                        let cx = colW * (CGFloat(index) + 0.5)
+                        let track = Path(roundedRect: CGRect(x: cx - 4, y: topPad, width: 8, height: barMaxHeight), cornerRadius: 4.5)
+                        context.fill(track, with: .color(AppTheme.mutedFill))
+                        let h = hour.amount > 0 ? max(6, CGFloat(hour.amount / ceiling) * barMaxHeight) : 0
+                        if h > 0 {
+                            let bar = Path(roundedRect: CGRect(x: cx - 4, y: baseline - h, width: 8, height: h), cornerRadius: 3)
+                            context.fill(bar, with: .linearGradient(
+                                Gradient(colors: [Color(red: 0.30, green: 0.62, blue: 0.90),
+                                                  Color(red: 0.15, green: 0.50, blue: 0.95)]),
+                                startPoint: CGPoint(x: cx, y: baseline),
+                                endPoint: CGPoint(x: cx, y: baseline - h)))
+                        }
+                        if index == peakIndex {
+                            let label = Text(Format.mm(hour.amount))
+                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(AppTheme.secondaryInk)
+                            let resolved = context.resolve(label)
+                            let labelSize = resolved.measure(in: CGSize(width: 80, height: 20))
+                            // 标签完整夹在画布内，不截断。
+                            let lx = min(max(cx, labelSize.width / 2 + 1), size.width - labelSize.width / 2 - 1)
+                            let ly = max(labelSize.height / 2, baseline - h - 3 - labelSize.height / 2)
+                            context.draw(resolved, at: CGPoint(x: lx, y: ly), anchor: .center)
                         }
                     }
                 }
                 .frame(height: plotHeight)
+                .clipped()
                 // 时间轴：与柱子同一等分列，每 6 小时标一个时刻居中对齐。
                 HStack(spacing: 0) {
                     ForEach(Array(hours.enumerated()), id: \.offset) { index, hour in
@@ -262,11 +252,10 @@ struct MinuteRainView: View {
                     }
                 }
             }
-            // Y 轴刻度：与网格线同高对齐（满档/半档/0）。
+            // Y 轴刻度：满档/半档，0 不标。
             ZStack(alignment: .topTrailing) {
                 Text(axisText(ceiling)).offset(y: 11)
                 Text(axisText(ceiling / 2)).offset(y: 63)
-                Text("0").offset(y: 115)
             }
             .font(.caption2.weight(.medium))
             .foregroundStyle(AppTheme.secondaryInk)

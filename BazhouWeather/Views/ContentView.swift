@@ -584,7 +584,7 @@ struct ContentView: View {
                 case .air:
                     quickCard(icon: item.systemImage, label: item.title,
                               value: aqi.map { "\(Int($0.rounded()))" } ?? "—",
-                              word: aqi.map { Format.aqiLevel($0) } ?? "暂无") {
+                              word: aqi.map { Format.aqiLevelShort($0) } ?? "暂无") {
                         quickSheet = MetricSheetBuilder.air(bundle: bundle)
                     }
                 case .precip:

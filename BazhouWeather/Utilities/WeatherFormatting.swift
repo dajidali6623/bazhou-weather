@@ -408,6 +408,19 @@ enum Format {
         }
     }
 
+    /// 速览小卡短等级词（US 标准），长词会截断。
+    static func aqiLevelShort(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        switch value {
+        case ..<51: return "良好"
+        case ..<101: return "中等"
+        case ..<151: return "敏感"
+        case ..<201: return "不健康"
+        case ..<301: return "很不健康"
+        default: return "危险"
+        }
+    }
+
     static func uvLevel(_ value: Double?) -> String {
         guard let value else { return "—" }
         switch value {
