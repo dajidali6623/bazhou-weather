@@ -113,7 +113,7 @@ struct SettingsView: View {
                     unitsSection
                     notificationSection
                     aboutSection
-                    Text("知时 \(versionText)")
+                    Text("知时天气 \(versionText)")
                         .font(.footnote)
                         .foregroundStyle(palette.secondary)
                         .frame(maxWidth: .infinity)
@@ -1037,7 +1037,7 @@ struct FeedbackView: View {
     var sourceTitle: String
 
     private var diagnostics: String {
-        "知时 \(versionText)\n数据源：\(sourceTitle)\n系统：iOS \(UIDevice.current.systemVersion)"
+        "知时天气 \(versionText)\n数据源：\(sourceTitle)\n系统：iOS \(UIDevice.current.systemVersion)"
     }
 
     var body: some View {

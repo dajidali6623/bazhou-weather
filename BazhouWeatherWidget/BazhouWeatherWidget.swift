@@ -30,7 +30,7 @@ enum WidgetDataSourceOption: String, AppEnum {
 }
 
 struct WeatherWidgetConfigurationIntent: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource = "知时"
+    static var title: LocalizedStringResource = "知时天气"
     static var description = IntentDescription(
         "默认跟随 App 的数据源，不用选。没数据时把 App 设置里用的那个 Key 粘到下面即可，小组件会自动识别对应数据源。")
 
@@ -46,7 +46,7 @@ struct WeatherWidgetConfigurationIntent: WidgetConfigurationIntent {
     init() {}
 }
 
-/// 知时小组件：桌面 systemSmall / systemMedium / systemLarge（苹果天气式），
+/// 知时天气小组件：桌面 systemSmall / systemMedium / systemLarge（苹果天气式），
 /// 锁屏 accessoryCircular / accessoryRectangular。
 /// 数据源默认跟随主 App 设置（彩云/腾讯/高德切换），不用在编辑里选。
 struct BazhouWeatherWidget: Widget {
@@ -61,7 +61,7 @@ struct BazhouWeatherWidget: Widget {
         ) { entry in
             WeatherWidgetView(entry: entry)
         }
-        .configurationDisplayName("知时")
+        .configurationDisplayName("知时天气")
         .description("当前温度、今日高低温与未来几小时预报。数据源默认跟随 App，不用选；没数据时点「编辑小组件」把 App 里的 Key 粘进去即可。")
         .supportedFamilies([
             .systemSmall,

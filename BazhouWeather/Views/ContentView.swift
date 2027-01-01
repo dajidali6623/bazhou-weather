@@ -888,7 +888,7 @@ struct LaunchWeatherView: View {
                 } else {
                     WeatherIcon(code: 2, isDay: !isNight, size: 54,
                                 onLightBackground: !isNight)
-                    Text("知时")
+                    Text("知时天气")
                         .font(.title.weight(.semibold))
                         .foregroundStyle(AppTheme.ink)
                     Text("正在获取实时天气…")
