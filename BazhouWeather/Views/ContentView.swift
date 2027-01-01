@@ -223,7 +223,9 @@ struct ContentView: View {
                 }
                 if bundle.main.current == nil, bundle.main.daily == nil {
                     VStack(spacing: 10) {
-                        Text(bundle.place.name)
+                        Text(bundle.place.isCurrentLocation
+                             ? (bundle.place.detail ?? bundle.place.name)
+                             : bundle.place.name)
                             .font(.system(size: 32))
                             .lineLimit(1)
                         Text("填好数据源 Key 后显示天气")

@@ -183,26 +183,26 @@ private struct WidgetBackdrop: View {
 private struct LeftColumn: View {
     var entry: WeatherWidgetEntry
     var palette: WidgetPalette
-    var tempSize: CGFloat = 40
+    var tempSize: CGFloat = 37
     var showAQI: Bool = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 4) {
-                if entry.isCurrentLocation {
+            HStack(spacing: 3) {
+                if entry.isCurrentLocation || entry.streetName != nil {
                     Image(systemName: "location.north.fill")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(palette.accent)
                         .rotationEffect(.degrees(45))
                 }
-                Text(entry.placeName)
-                    .font(.system(size: 16, weight: .semibold))
+                Text(entry.streetName ?? entry.placeName)
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(palette.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
                     .allowsTightening(true)
             }
-            .frame(height: 18)
+            .frame(height: 17)
 
             Text(Format.temp(entry.temperature))
                 .font(.system(size: tempSize, weight: .medium, design: .rounded)
@@ -214,19 +214,19 @@ private struct LeftColumn: View {
 
             HStack(spacing: 4) {
                 WeatherIcon(code: entry.weatherCode, isDay: entry.isDay,
-                            size: 15, onLightBackground: palette.leftIconOnLight)
-                Text(WeatherCodeInfo.text(entry.weatherCode))
-                    .font(.system(size: 15, weight: .semibold))
+                            size: 13, onLightBackground: palette.leftIconOnLight)
+                Text(conditionText)
+                    .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(palette.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .frame(height: 17)
+            .frame(height: 16)
 
+            // 只显体感，不显最高/最低（da 定版）；体感缺失时留空行保版式。
             Text(entry.apparentTemperature != nil
-                 ? "体感 \(Format.temp(entry.apparentTemperature))"
-                 : "最高\(Format.temp(entry.high)) 最低\(Format.temp(entry.low))")
-                .font(.system(size: 12.5).monospacedDigit())
+                 ? "体感 \(Format.temp(entry.apparentTemperature))" : " ")
+                .font(.system(size: 12).monospacedDigit())
                 .foregroundStyle(palette.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -237,19 +237,22 @@ private struct LeftColumn: View {
             if showAQI {
                 AQIBlock(entry: entry, palette: palette)
             }
-            if let updated = entry.updatedText {
-                Text(updated)
-                    .font(.system(size: 8.5))
-                    .foregroundStyle(palette.secondary.opacity(0.85))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(height: 9)
-            }
         }
     }
 }
 
-/// US AQI 数值 + US 等级词 + 小刻度条（位置按 AQI/300，颜色随等级段）。
+extension LeftColumn {
+    /// 状况词照晚霞：阴→阴天、晴→晴朗/晴夜，其余原词。
+    var conditionText: String {
+        switch entry.weatherCode {
+        case 3: return "阴天"
+        case 0: return entry.isDay ? "晴朗" : "晴夜"
+        default: return WeatherCodeInfo.text(entry.weatherCode)
+        }
+    }
+}
+
+/// US AQI 数值 + 小刻度条（位置按 AQI/300，颜色随等级段）。
 /// 口径为 US AQI（da 定版：数据国内、标准国外），不用中国 AQI 分级词。
 private struct AQIBlock: View {
     var entry: WeatherWidgetEntry
@@ -259,32 +262,15 @@ private struct AQIBlock: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Text("US AQI")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(palette.secondary)
                 Text(entry.usAQI.map { "\(Int($0.rounded()))" } ?? "—")
-                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .foregroundStyle(palette.ink)
-                Text(shortLevel)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(levelColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
             }
             .frame(height: 14)
             tickScale
                 .frame(height: 9)
-        }
-    }
-
-    private var shortLevel: String {
-        guard let aqi = entry.usAQI else { return "—" }
-        switch aqi {
-        case ..<51: return "良好"
-        case ..<101: return "中等"
-        case ..<151: return "敏感人群"
-        case ..<201: return "不健康"
-        case ..<301: return "很不健康"
-        default: return "危险"
         }
     }
 
@@ -435,7 +421,7 @@ private struct ArcTemperatureGauge: View {
 
     private func label(_ text: String, x: CGFloat, bold: Bool) -> some View {
         Text(text)
-            .font(.system(size: bold ? 15 : 13,
+            .font(.system(size: bold ? 13.5 : 12,
                           weight: bold ? .bold : .regular).monospacedDigit())
             .foregroundStyle(bold ? palette.cardInk : palette.cardSecondary)
             .lineLimit(1)
@@ -524,32 +510,46 @@ private struct HourlyColumns: View {
     var entry: WeatherWidgetEntry
     var palette: WidgetPalette
 
+    /// 照晚霞第一格「现在」：旧快照逐小时从下一整点起时，
+    /// 用实况温度/状况补第一格，后面接 3 个整点。
+    private var displayItems: [WeatherWidgetEntry.HourlyItem] {
+        if entry.hourly.first?.label == "现在" {
+            return Array(entry.hourly.prefix(4))
+        }
+        let now = WeatherWidgetEntry.HourlyItem(
+            label: "现在", temperature: entry.temperature,
+            weatherCode: entry.weatherCode, isDay: entry.isDay,
+            precipitationProbability: nil)
+        let rest = entry.hourly.filter { !$0.isSunset && !$0.isSunrise }
+        return [now] + Array(rest.prefix(3))
+    }
+
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(Array(entry.hourly.prefix(4).enumerated()),
+            ForEach(Array(displayItems.enumerated()),
                     id: \.offset) { _, item in
                 VStack(spacing: 2) {
                     Text(item.label)
-                        .font(.system(size: 13,
+                        .font(.system(size: 12,
                                       weight: item.label == "现在" ? .bold : .medium)
                             .monospacedDigit())
                         .foregroundStyle(item.label == "现在"
                                          ? palette.accent : palette.cardSecondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .frame(height: 16)
+                        .frame(height: 15)
                     icon(for: item)
-                        .frame(width: 28, height: 21)
+                        .frame(width: 24, height: 17)
                     Text(precipText(for: item))
-                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(palette.precip)
                         .lineLimit(1)
                         .frame(height: 13)
                     Text(Format.temp(item.temperature))
-                        .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                        .font(.system(size: 14.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(palette.cardInk)
                         .lineLimit(1)
-                        .frame(height: 19)
+                        .frame(height: 17)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -560,12 +560,12 @@ private struct HourlyColumns: View {
     private func icon(for item: WeatherWidgetEntry.HourlyItem) -> some View {
         if item.isSunset || item.isSunrise {
             Image(systemName: item.isSunset ? "sunset.fill" : "sunrise.fill")
-                .font(.system(size: 19))
+                .font(.system(size: 16))
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(Color(red: 1.0, green: 0.72, blue: 0.10),
                                  palette.cardSecondary)
         } else {
-            WeatherIcon(code: item.weatherCode, isDay: item.isDay, size: 20,
+            WeatherIcon(code: item.weatherCode, isDay: item.isDay, size: 16,
                         onLightBackground: palette.cardIconOnLight)
         }
     }
@@ -660,7 +660,7 @@ struct SmallWidgetView: View {
     var palette: WidgetPalette
 
     var body: some View {
-        LeftColumn(entry: entry, palette: palette, tempSize: 44)
+        LeftColumn(entry: entry, palette: palette, tempSize: 41)
             .padding(.leading, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
@@ -693,7 +693,7 @@ struct LargeWidgetView: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
-                LeftColumn(entry: entry, palette: palette, tempSize: 46)
+                LeftColumn(entry: entry, palette: palette, tempSize: 43)
                     .padding(.leading, 8)
                     .frame(width: 140, alignment: .leading)
                     .layoutPriority(1)

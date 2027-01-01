@@ -39,11 +39,12 @@ final class LocationManager: NSObject, ObservableObject {
     /// 获取当前位置并反解出城市名，组装成 Place。
     func currentPlace() async throws -> Place {
         let location = try await requestLocation()
-        let name = await reverseGeocodeName(for: location)
+        let resolved = await reverseGeocode(for: location)
         return Place(
             id: "current-location",
-            name: name ?? "当前位置",
-            detail: nil,
+            name: resolved.name ?? "当前位置",
+            // detail 存街道名（如秦巴大道），小组件标题照晚霞显街道。
+            detail: resolved.street,
             latitude: location.coordinate.latitude,
             longitude: location.coordinate.longitude,
             isCurrentLocation: true
@@ -74,7 +75,7 @@ final class LocationManager: NSObject, ObservableObject {
         }
     }
 
-    private func reverseGeocodeName(for location: CLLocation) async -> String? {
+    private func reverseGeocode(for location: CLLocation) async -> (name: String?, street: String?) {
         let geocoder = CLGeocoder()
         // 反解城市名最多等 4 秒，超时就用「当前位置」，不拖住天气显示。
         let placemarks = await withTaskGroup(of: [CLPlacemark]?.self) { group in
@@ -93,9 +94,11 @@ final class LocationManager: NSObject, ObservableObject {
             group.cancelAll()
             return first
         }
-        guard let mark = placemarks?.first else { return nil }
-        // 优先区县，其次城市，再其次省。
-        return mark.subLocality ?? mark.locality ?? mark.administrativeArea ?? mark.name
+        guard let mark = placemarks?.first else { return (nil, nil) }
+        // 名称优先区县，其次城市，再其次省；街道单独存 detail。
+        let street = mark.thoroughfare
+        return (mark.subLocality ?? mark.locality ?? mark.administrativeArea ?? mark.name,
+                (street?.isEmpty == false) ? street : nil)
     }
 
     private func scheduleTimeout(seconds: Double = 8) {

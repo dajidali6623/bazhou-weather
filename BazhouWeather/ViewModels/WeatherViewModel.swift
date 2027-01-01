@@ -185,8 +185,11 @@ final class WeatherViewModel: ObservableObject {
     func start() async {
         let firstLaunch = !UserDefaults.standard.bool(forKey: Self.launchedKey)
         UserDefaults.standard.set(true, forKey: Self.launchedKey)
-        if firstLaunch {
-            Task { await locate(fallbackNotice: true, refreshOnFailure: false) }
+        // 首次启动、当前是定位地点、或还是默认巴州区（回退值非用户选的）
+        // 时都定位一次：小组件要定位箭头+街道名，旧定位地点也要刷新街道。
+        if firstLaunch || place.isCurrentLocation || place.id == Place.bazhou.id {
+            Task { await locate(fallbackNotice: firstLaunch,
+                                refreshOnFailure: false) }
         }
         await refresh()
     }
@@ -282,12 +285,20 @@ final class WeatherViewModel: ObservableObject {
     private func sharedSnapshot(_ bundle: WeatherBundle) -> SharedWeatherSnapshot {
         let points = hourlyPoints(for: bundle)
         var hours: [(date: Date, hour: SharedWeatherSnapshot.Hour)] = []
-        for point in points.dropFirst().prefix(5) {
+        // 第一格「现在」照晚霞：用实况温度/状况，后面接未来整点。
+        for (index, point) in points.prefix(5).enumerated() {
             hours.append((point.date, .init(
-                label: APIDate.hourLabel(point.date, timeZone: bundle.timeZone),
-                temperature: point.temperature,
-                weatherCode: point.weatherCode, isDay: point.isDay,
-                precipitationProbability: point.precipitationProbability)))
+                label: index == 0 ? "现在"
+                    : APIDate.hourLabel(point.date, timeZone: bundle.timeZone),
+                temperature: index == 0
+                    ? (bundle.main.current?.temperature ?? point.temperature)
+                    : point.temperature,
+                weatherCode: index == 0
+                    ? (bundle.main.current?.weatherCode ?? point.weatherCode)
+                    : point.weatherCode,
+                isDay: point.isDay,
+                precipitationProbability: index == 0
+                    ? nil : point.precipitationProbability)))
         }
         // 日落/日出格：未来 6 小时内插入，与小组件原版式一致。
         let daily = bundle.main.daily
@@ -343,7 +354,13 @@ final class WeatherViewModel: ObservableObject {
             sourceRaw: ForecastService.selectedSource.rawValue,
             fetchedAt: bundle.fetchedAt,
             temperature: bundle.main.current?.temperature,
-            apparentTemperature: bundle.main.current?.apparentTemperature,
+            apparentTemperature: bundle.main.current?.apparentTemperature
+                ?? bundle.main.hourly?.apparentTemperature?.first.flatMap { $0 }
+                ?? ApparentTemperature.estimate(
+                    temperature: bundle.main.current?.temperature,
+                    humidityPercent: bundle.main.current?.humidity,
+                    windKmh: bundle.main.current?.windSpeed),
+            humidity: bundle.main.current?.humidity,
             weatherCode: bundle.main.current?.weatherCode,
             isDay: (bundle.main.current?.isDay ?? 1) == 1,
             high: daily?.temperatureMax?[safe: 0] ?? nil,

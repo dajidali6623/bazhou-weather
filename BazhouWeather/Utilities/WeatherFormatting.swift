@@ -1,6 +1,20 @@
 import Foundation
 import SwiftUI
 
+/// 体感温度估算（Steadman/BOM 公式）：数据源不给体感时
+/// 用气温+湿度+风速算，不拿最高/最低冒充。湿度为百分比，风速 km/h。
+enum ApparentTemperature {
+    static func estimate(temperature: Double?, humidityPercent: Double?,
+                         windKmh: Double?) -> Double? {
+        guard let temperature, let humidityPercent else { return nil }
+        let rh = min(max(humidityPercent, 0), 100)
+        let vapour = rh / 100 * 6.105
+            * exp(17.27 * temperature / (237.7 + temperature))
+        let windMs = max(windKmh ?? 0, 0) / 3.6
+        return temperature + 0.33 * vapour - 0.70 * windMs - 4.0
+    }
+}
+
 /// WMO 天气代码 → 中文描述与 SF Symbol。
 enum WeatherCodeInfo {
     static func text(_ code: Int?) -> String {

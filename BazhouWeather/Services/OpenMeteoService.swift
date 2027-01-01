@@ -213,7 +213,12 @@ struct ForecastService {
                 time: nowText,
                 temperature: rt.temperature,
                 humidity: rt.humidity.map { $0 <= 1 ? $0 * 100 : $0 },
-                apparentTemperature: rt.apparentTemperature,
+                apparentTemperature: rt.apparentTemperature
+                    ?? body?.hourly?.apparentTemperature?.first?.value
+                    ?? ApparentTemperature.estimate(
+                        temperature: rt.temperature,
+                        humidityPercent: rt.humidity.map { $0 <= 1 ? $0 * 100 : $0 },
+                        windKmh: rt.wind?.speed),
                 isDay: CaiyunSkycon.isDay(rt.skycon, date: Date(),
                                          latitude: place.latitude,
                                          longitude: place.longitude) ? 1 : 0,
@@ -575,7 +580,11 @@ struct ForecastService {
                 time: formatter.string(from: Date()),
                 temperature: info.temperature?.value,
                 humidity: info.humidity?.value,
-                apparentTemperature: nil,
+                apparentTemperature: ApparentTemperature.estimate(
+                    temperature: info.temperature?.value,
+                    humidityPercent: info.humidity?.value,
+                    windKmh: TencentWeather.windSpeedKmh(
+                        info.windPowerV2 ?? info.windPower)),
                 isDay: SolarDaylight.isDay(date: Date(), latitude: place.latitude,
                                            longitude: place.longitude) ? 1 : 0,
                 precipitation: nil,
@@ -820,7 +829,12 @@ struct ForecastService {
                 temperature: item.temperatureFloat?.value
                     ?? item.temperature?.value,
                 humidity: item.humidityFloat?.value ?? item.humidity?.value,
-                apparentTemperature: nil,
+                apparentTemperature: ApparentTemperature.estimate(
+                    temperature: item.temperatureFloat?.value
+                        ?? item.temperature?.value,
+                    humidityPercent: item.humidityFloat?.value
+                        ?? item.humidity?.value,
+                    windKmh: TencentWeather.windSpeedKmh(item.windpower)),
                 isDay: SolarDaylight.isDay(date: Date(), latitude: place.latitude,
                                            longitude: place.longitude) ? 1 : 0,
                 precipitation: nil,

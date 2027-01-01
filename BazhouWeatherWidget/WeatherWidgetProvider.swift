@@ -6,6 +6,9 @@ import WidgetKit
 struct WeatherWidgetEntry: TimelineEntry {
     var date: Date
     var placeName: String
+    /// 定位街道名（如秦巴大道），小组件标题照晚霞显街道+箭头。
+    var streetName: String? = nil
+    var humidity: Double? = nil
     var temperature: Double?
     var apparentTemperature: Double? = nil
     var weatherCode: Int?
@@ -163,6 +166,7 @@ struct WeatherWidgetEntry: TimelineEntry {
             date: date,
             placeName: Place.bazhou.name,
             temperature: 8,
+            apparentTemperature: 5,
             weatherCode: 2,
             isDay: true,
             high: 11,
@@ -432,6 +436,7 @@ enum WidgetWeatherFetcher {
             fetchedAt: entry.date,
             temperature: entry.temperature,
             apparentTemperature: entry.apparentTemperature,
+            humidity: entry.humidity,
             weatherCode: entry.weatherCode,
             isDay: entry.isDay,
             high: entry.high, low: entry.low,
@@ -553,6 +558,14 @@ enum WidgetWeatherFetcher {
         return .noData
     }
 
+    /// detail 里存的街道名校验：带「·」的是省市说明，不是街道。
+    static func streetName(from detail: String?) -> String? {
+        guard let detail, !detail.isEmpty, !detail.contains("·") else {
+            return nil
+        }
+        return detail
+    }
+
     static func snapshotEntry(_ snapshot: SharedWeatherSnapshot) -> WeatherWidgetEntry {
         // 快照跨天时逐日整体前移：昨天那行不能还标「今天」。
         let elapsedDays = Calendar.current.dateComponents(
@@ -570,8 +583,15 @@ enum WidgetWeatherFetcher {
         return WeatherWidgetEntry(
             date: snapshot.fetchedAt,
             placeName: snapshot.place.name,
+            streetName: snapshot.place.isCurrentLocation
+                ? Self.streetName(from: snapshot.place.detail) : nil,
+            humidity: snapshot.humidity,
             temperature: snapshot.temperature,
-            apparentTemperature: snapshot.apparentTemperature,
+            apparentTemperature: snapshot.apparentTemperature
+                ?? ApparentTemperature.estimate(
+                    temperature: snapshot.temperature,
+                    humidityPercent: snapshot.humidity,
+                    windKmh: snapshot.windSpeed),
             weatherCode: snapshot.weatherCode,
             isDay: snapshot.isDay,
             high: snapshot.high, low: snapshot.low,
@@ -626,8 +646,15 @@ enum WidgetWeatherFetcher {
         return WeatherWidgetEntry(
             date: Date(),
             placeName: place.name,
+            streetName: place.isCurrentLocation
+                ? streetName(from: place.detail) : nil,
+            humidity: rt?.humidity.map { $0 <= 1 ? $0 * 100 : $0 },
             temperature: rt?.temperature,
-            apparentTemperature: rt?.apparentTemperature,
+            apparentTemperature: rt?.apparentTemperature
+                ?? ApparentTemperature.estimate(
+                    temperature: rt?.temperature,
+                    humidityPercent: rt?.humidity.map { $0 <= 1 ? $0 * 100 : $0 },
+                    windKmh: rt?.wind?.speed),
             weatherCode: code,
             isDay: CaiyunSkycon.isDay(rt?.skycon, date: Date(),
                                       latitude: place.latitude,
@@ -836,11 +863,12 @@ private struct WidgetCaiyunResponse: Decodable {
     struct Realtime: Decodable {
         var temperature: Double?
         var apparentTemperature: Double?
+        var humidity: Double?
         var skycon: String?
         var wind: Wind?
         var airQuality: AirQuality?
         enum CodingKeys: String, CodingKey {
-            case temperature, skycon, wind
+            case temperature, humidity, skycon, wind
             case apparentTemperature = "apparent_temperature"
             case airQuality = "air_quality"
         }
@@ -1029,7 +1057,15 @@ extension WidgetWeatherFetcher {
         return WeatherWidgetEntry(
             date: Date(),
             placeName: place.name,
+            streetName: place.isCurrentLocation
+                ? streetName(from: place.detail) : nil,
+            humidity: info.humidity?.value,
             temperature: info.temperature?.value,
+            apparentTemperature: ApparentTemperature.estimate(
+                temperature: info.temperature?.value,
+                humidityPercent: info.humidity?.value,
+                windKmh: TencentWeather.windSpeedKmh(
+                    info.windPowerV2 ?? info.windPower)),
             weatherCode: code,
             isDay: isDay,
             high: [today?.day?.temperature?.value,
@@ -1084,10 +1120,11 @@ private struct WidgetTencentResponse: Decodable {
         struct Info: Decodable {
             var weather: String?
             var temperature: WidgetFlexDouble?
+            var humidity: WidgetFlexDouble?
             var windPower: String?
             var windPowerV2: String?
             enum CodingKeys: String, CodingKey {
-                case weather, temperature
+                case weather, temperature, humidity
                 case windPower = "wind_power"
                 case windPowerV2 = "wind_power_v2"
             }
@@ -1230,8 +1267,17 @@ extension WidgetWeatherFetcher {
         return WeatherWidgetEntry(
             date: Date(),
             placeName: place.name,
+            streetName: place.isCurrentLocation
+                ? streetName(from: place.detail) : nil,
+            humidity: item.humidityFloat?.value ?? item.humidity?.value,
             temperature: item.temperatureFloat?.value
                 ?? item.temperature?.value,
+            apparentTemperature: ApparentTemperature.estimate(
+                temperature: item.temperatureFloat?.value
+                    ?? item.temperature?.value,
+                humidityPercent: item.humidityFloat?.value
+                    ?? item.humidity?.value,
+                windKmh: TencentWeather.windSpeedKmh(item.windpower)),
             weatherCode: code,
             isDay: SolarDaylight.isDay(date: Date(),
                                        latitude: place.latitude,
@@ -1290,10 +1336,13 @@ private struct WidgetAmapWeather: Decodable {
         var weather: String?
         var temperature: WidgetFlexDouble?
         var temperatureFloat: WidgetFlexDouble?
+        var humidity: WidgetFlexDouble?
+        var humidityFloat: WidgetFlexDouble?
         var windpower: String?
         enum CodingKeys: String, CodingKey {
-            case weather, temperature, windpower
+            case weather, temperature, humidity, windpower
             case temperatureFloat = "temperature_float"
+            case humidityFloat = "humidity_float"
         }
     }
     struct Forecast: Decodable {

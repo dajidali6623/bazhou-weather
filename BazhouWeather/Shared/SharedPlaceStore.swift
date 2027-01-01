@@ -277,6 +277,7 @@ struct SharedWeatherSnapshot: Codable {
     var fetchedAt: Date
     var temperature: Double?
     var apparentTemperature: Double? = nil
+    var humidity: Double? = nil
     var weatherCode: Int?
     var isDay: Bool
     var high: Double?
