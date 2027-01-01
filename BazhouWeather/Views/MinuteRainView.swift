@@ -32,8 +32,9 @@ struct MinuteRainView: View {
                 // 不再叠 24 小时逐小时柱，跨度不再是 4/6 小时一格。
                 twoHourCard(minutely)
             } else if let outlook {
-                // 无分钟级数据（腾讯/高德）退回逐小时预报卡。
-                forecastCard(outlook)
+                // 无分钟级数据时首页也只画未来 2 小时（用逐小时量折算），
+                // 绝不再出现长跨度逐小时柱；24 小时明细在点进详情里。
+                twoHourCard(Self.twoHourFromHourly(outlook))
             }
         }
         // 整卡任意处可点进降水详情（数据/口径与原来一致，只换界面）。
@@ -190,6 +191,19 @@ struct MinuteRainView: View {
             .foregroundStyle(AppTheme.secondaryInk)
             .frame(width: 22, height: chartHeight, alignment: .topTrailing)
         }
+    }
+
+    /// 无分钟数据时把未来 2 小时逐小时量折成 24 档（每档 5 分钟），
+    /// 首页跨度恒为 2 小时。
+    private static func twoHourFromHourly(_ outlook: RainOutlook) -> MinutePrecipitation {
+        let hours = outlook.hours
+        let buckets = (0..<24).map { index -> Double in
+            let hourIndex = min(index / 12, max(hours.count - 1, 0))
+            guard hours.indices.contains(hourIndex) else { return 0 }
+            return hours[hourIndex].amount
+        }
+        return MinutePrecipitation(buckets: buckets, probability: [],
+                                   description: nil)
     }
 
     // MARK: 降雨/降雪预报（无分钟数据时逐小时）

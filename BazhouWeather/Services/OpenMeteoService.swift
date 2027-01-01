@@ -82,11 +82,39 @@ struct ForecastService {
     // MARK: 完整抓取（按设置切换彩云/腾讯/高德）
 
     func fetchBundle(for place: Place) async throws -> WeatherBundle {
+        var bundle: WeatherBundle
         switch Self.selectedSource {
-        case .caiyun: return try await fetchCaiyunBundle(for: place)
-        case .tencent: return try await fetchTencentBundle(for: place)
-        case .amap: return try await fetchAmapBundle(for: place)
+        case .caiyun: bundle = try await fetchCaiyunBundle(for: place)
+        case .tencent: bundle = try await fetchTencentBundle(for: place)
+        case .amap: bundle = try await fetchAmapBundle(for: place)
         }
+        // 降雨图必须是未来 2 小时分钟级（da 多次强调，他是分钟级数据源）。
+        // 综合接口没带 minutely、或当前选的不是彩云时，只要填了彩云
+        // Token 就单独请求分钟接口补上，首页不再退回长跨度逐小时柱。
+        if bundle.minutePrecipitation == nil,
+           let token = Self.caiyunToken(),
+           let minutely = try? await fetchCaiyunMinutely(place: place,
+                                                          token: token) {
+            bundle.minutePrecipitation = minutely
+        }
+        return bundle
+    }
+
+    /// 彩云分钟级降水专用接口（综合接口不带 minutely 时的补数路径）。
+    private func fetchCaiyunMinutely(place: Place,
+                                     token: String) async throws -> MinutePrecipitation {
+        let urlString = "https://api.caiyunapp.com/v2.6/\(token)/\(place.longitude),\(place.latitude)/minutely"
+        var components = URLComponents(string: urlString)
+        components?.queryItems = [
+            URLQueryItem(name: "unit", value: "metric:v2"),
+            URLQueryItem(name: "lang", value: "zh_CN")
+        ]
+        guard let url = components?.url else { throw ForecastServiceError.badURL }
+        let response = try await get(url, as: CaiyunResponse.self, timeout: 10)
+        guard let minutely = Self.parseMinutely(response.result) else {
+            throw ForecastServiceError.emptyResponse
+        }
+        return minutely
     }
 
     private func emptyBundle(place: Place, source: WeatherDataSource) -> WeatherBundle {
@@ -346,10 +374,10 @@ struct ForecastService {
     /// 也兼容 24 个（每 5 分钟）/ 60 个（逐分钟 1 小时）等长度；
     /// 数组元素可为 null，概率可为 0~1 或 0~100。解析不出返回 nil。
     private static func parseMinutely(_ result: CaiyunResponse.ResultBody?) -> MinutePrecipitation? {
-        guard let minutely = result?.minutely,
-              minutely.status == nil || minutely.status == "ok" else { return nil }
+        // 不以 status 把关：有降水数组就用，状态字段各套餐写法不一。
+        guard let minutely = result?.minutely else { return nil }
         let raw = (minutely.precipitation2h ?? minutely.precipitation ?? [])
-            .map { max($0 ?? 0, 0) }
+            .map { max($0?.value ?? 0, 0) }
         guard !raw.isEmpty else { return nil }
         let minutesPerItem = raw.count == 24 ? 5 : 1
         var sums = [Double](repeating: 0, count: 24)
@@ -363,7 +391,7 @@ struct ForecastService {
         let buckets = zip(sums, counts).map { pair in
             pair.1 > 0 ? pair.0 / Double(pair.1) : 0
         }
-        let probability = (minutely.probability ?? []).compactMap { $0 }.map {
+        let probability = (minutely.probability ?? []).compactMap { $0?.value }.map {
             min(max($0 > 1 ? $0 / 100 : $0, 0), 1)
         }
         let description = [minutely.description, result?.forecastKeypoint]
@@ -1123,9 +1151,10 @@ private struct CaiyunResponse: Decodable {
     struct Minutely: Decodable {
         var status: String?
         var description: String?
-        var probability: [Double?]?
-        var precipitation2h: [Double?]?
-        var precipitation: [Double?]?
+        // 数值容错：元素可能是数字也可能是字符串，统一 FlexDouble。
+        var probability: [FlexDouble?]?
+        var precipitation2h: [FlexDouble?]?
+        var precipitation: [FlexDouble?]?
         enum CodingKeys: String, CodingKey {
             case status, description, probability, precipitation
             case precipitation2h = "precipitation_2h"
