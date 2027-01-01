@@ -78,9 +78,10 @@ struct WeatherWidgetConfigurationIntent: WidgetConfigurationIntent {
 /// 数据源默认跟随主 App 设置（彩云/腾讯/高德切换），不用在编辑里选。
 struct BazhouWeatherWidget: Widget {
     /// 与主 App 刷新时 reloadAllTimelines 对应；kind 不要随意改。
-    // 改名知时天气后换 kind：旧小组件标签缓存「巴州天气」不刷新，
-    // 换 kind 后需删旧小组件重新添加，标签即为知时天气。
-    let kind = "ZhishiWeatherWidget"
+    // kind 必须保持原值：换 kind 会让桌面上已添加的小组件变成孤儿
+    // （数据停更、长按没有「编辑小组件」、选不了视觉风格）。
+    // 显示名靠 configurationDisplayName「知时天气」，不用换 kind。
+    let kind = "BazhouWeatherWidget"
 
     var body: some WidgetConfiguration {
         AppIntentConfiguration(
