@@ -343,6 +343,7 @@ final class WeatherViewModel: ObservableObject {
             sourceRaw: ForecastService.selectedSource.rawValue,
             fetchedAt: bundle.fetchedAt,
             temperature: bundle.main.current?.temperature,
+            apparentTemperature: bundle.main.current?.apparentTemperature,
             weatherCode: bundle.main.current?.weatherCode,
             isDay: (bundle.main.current?.isDay ?? 1) == 1,
             high: daily?.temperatureMax?[safe: 0] ?? nil,

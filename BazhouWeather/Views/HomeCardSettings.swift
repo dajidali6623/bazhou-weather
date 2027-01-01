@@ -141,10 +141,28 @@ final class HomeCardStore: ObservableObject {
     }
 }
 
-/// 首页卡片自定义页：开关显示/隐藏 + 拖动排序 + 恢复默认。
+/// 首页卡片布局页（晚霞白卡风，深浅跟随外观）：开关显示/隐藏 + 拖动排序 + 恢复默认。
 struct HomeCardSettingsView: View {
     @ObservedObject var store: HomeCardStore
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showResetConfirm = false
+
+    private var isDark: Bool { colorScheme == .dark }
+    private var pageBackground: Color {
+        isDark ? Color(red: 0.07, green: 0.09, blue: 0.13)
+               : Color(red: 0.90, green: 0.93, blue: 0.96)
+    }
+    private var cardBackground: Color {
+        isDark ? Color(red: 0.15, green: 0.17, blue: 0.21) : .white
+    }
+    private var ink: Color {
+        isDark ? .white : Color(red: 0.07, green: 0.09, blue: 0.12)
+    }
+    private var secondary: Color {
+        isDark ? Color.white.opacity(0.62)
+               : Color(red: 0.42, green: 0.47, blue: 0.53)
+    }
+    private var accent: Color { Color(red: 0.10, green: 0.66, blue: 0.57) }
 
     var body: some View {
         List {
@@ -152,13 +170,14 @@ struct HomeCardSettingsView: View {
                 ForEach(store.configs) { config in
                     HStack(spacing: 12) {
                         Image(systemName: config.card.systemImage)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 24)
+                            .foregroundStyle(accent)
+                            .frame(width: 26)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(config.card.title)
+                                .foregroundStyle(ink)
                             Text(config.card.subtitle)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(secondary)
                         }
                         Spacer()
                         Toggle("", isOn: Binding(
@@ -166,27 +185,38 @@ struct HomeCardSettingsView: View {
                             set: { store.setVisible($0, for: config.card) }
                         ))
                         .labelsHidden()
+                        .tint(accent)
                     }
                     .opacity(config.isVisible ? 1 : 0.45)
+                    .listRowBackground(cardBackground)
                 }
                 .onMove { store.move(fromOffsets: $0, toOffset: $1) }
             } header: {
                 Text("首页卡片")
+                    .foregroundStyle(secondary)
             } footer: {
                 Text("打开开关显示、关掉隐藏；点右上角「编辑」后拖动右侧把手可调整顺序。当前天气头部固定显示，不可删除。降水预报卡片只在有明显降雨时出现，配了彩云 Token 会附分钟级降水图。也可以在首页长按任意卡片直接隐藏。")
+                    .foregroundStyle(secondary)
             }
 
             Section {
                 Button("恢复默认", role: .destructive) {
                     showResetConfirm = true
                 }
+                .listRowBackground(cardBackground)
             }
         }
-        .navigationTitle("自定义首页卡片")
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(pageBackground.ignoresSafeArea())
+        .navigationTitle("首页卡片布局")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(pageBackground, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 EditButton()
+                    .foregroundStyle(ink)
             }
         }
         .confirmationDialog("恢复默认卡片顺序与显示？",

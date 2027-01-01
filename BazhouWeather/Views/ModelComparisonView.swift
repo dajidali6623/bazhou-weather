@@ -4,16 +4,21 @@ import SwiftUI
 /// 界面只呈现最终采用的预报，不逐个列数据源、不做对比表格。
 struct SmartForecastView: View {
     var bundle: WeatherBundle
+    @Environment(\.isNightAppearance) private var isNight
+    @State private var sheet: MetricSheetData?
 
     var body: some View {
-        Card(title: "智能预报", systemImage: "sparkles", tint: .purple) {
+        Card(title: "智能预报", systemImage: "sparkles",
+             trailing: "详情", trailingAction: { openDetail() },
+             tint: .purple) {
             let daily = bundle.main.daily
             let low = daily?.temperatureMin?[safe: 0] ?? nil
             let high = daily?.temperatureMax?[safe: 0] ?? nil
             let rain = daily?.precipitationProbabilityMax?[safe: 0] ?? nil
 
             HStack(alignment: .center, spacing: 10) {
-                WeatherIcon(code: daily?.weatherCode?[safe: 0] ?? nil, size: 30)
+                WeatherIcon(code: daily?.weatherCode?[safe: 0] ?? nil, size: 30,
+                            onLightBackground: !isNight)
                 // 温度区间必须一行显示：负温组合（如 -16°~-8°）自动缩字号不折行。
                 Text("\(Format.temp(low))~\(Format.temp(high))")
                     .font(.system(size: 34, weight: .semibold))
@@ -45,6 +50,59 @@ struct SmartForecastView: View {
                 .foregroundStyle(AppTheme.tertiaryInk)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        // 整卡任意处可点进智能预报详情。
+        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .onTapGesture { openDetail() }
+        .accessibilityAddTraits(.isButton)
+        .metricSheet(item: $sheet, isNight: isNight)
+    }
+
+    private func openDetail() {
+        let daily = bundle.main.daily
+        let low = daily?.temperatureMin?[safe: 0] ?? nil
+        let high = daily?.temperatureMax?[safe: 0] ?? nil
+        let rain = daily?.precipitationProbabilityMax?[safe: 0] ?? nil
+        var rows: [DetailRowData] = [
+            DetailRowData(id: "range", label: "今日温度区间",
+                          value: "\(Format.temp(low))~\(Format.temp(high))",
+                          systemImage: "thermometer.medium"),
+            DetailRowData(id: "condition", label: "当前状况",
+                          value: bundle.conditionText,
+                          sub: "当前 \(Format.temp(bundle.main.current?.temperature)) · 体感 \(Format.temp(bundle.main.current?.apparentTemperature))",
+                          weatherCode: bundle.main.current?.weatherCode),
+            DetailRowData(id: "rain", label: "降水",
+                          value: rainText(rain),
+                          systemImage: "cloud.rain.fill"),
+            DetailRowData(id: "source", label: "数据源",
+                          value: bundle.dataSourceName,
+                          systemImage: "antenna.radiowaves.left.and.right")
+        ]
+        // 逐日温度区间（有数据才列）
+        if let daily {
+            for (index, key) in daily.time.enumerated() {
+                guard let date = APIDate.parse(key, timeZone: bundle.timeZone)
+                else { continue }
+                let dayLow = daily.temperatureMin?[safe: index] ?? nil
+                let dayHigh = daily.temperatureMax?[safe: index] ?? nil
+                rows.append(DetailRowData(
+                    id: "day-\(index)",
+                    label: "\(APIDate.weekdayLabel(date, timeZone: bundle.timeZone, isToday: index == 0)) \(APIDate.dateLabel(date, timeZone: bundle.timeZone))",
+                    value: "\(Format.temp(dayLow))~\(Format.temp(dayHigh))",
+                    sub: WeatherCodeInfo.text(daily.weatherCode?[safe: index] ?? nil),
+                    weatherCode: daily.weatherCode?[safe: index] ?? nil))
+            }
+        }
+        sheet = MetricSheetData(
+            id: "smart", title: "智能预报", systemImage: "sparkles",
+            bigValue: "\(Format.temp(low))~\(Format.temp(high))",
+            subtitle: "今日温度区间 · \(rainText(rain))",
+            explanation: [bundle.forecastKeypoint, confidenceSentence]
+                .compactMap { $0 }
+                .filter { !$0.isEmpty }
+                .joined(separator: " "),
+            rowsTitle: "预报详情",
+            rows: rows,
+            footerNote: "数据来源：\(bundle.dataSourceName)")
     }
 
     /// 降水文案必须与当前/未来实际状况一致：正在下毛毛雨时，

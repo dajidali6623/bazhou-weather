@@ -7,6 +7,7 @@ struct WeatherWidgetEntry: TimelineEntry {
     var date: Date
     var placeName: String
     var temperature: Double?
+    var apparentTemperature: Double? = nil
     var weatherCode: Int?
     var isDay: Bool
     var high: Double?
@@ -430,6 +431,7 @@ enum WidgetWeatherFetcher {
             sourceRaw: source.rawValue,
             fetchedAt: entry.date,
             temperature: entry.temperature,
+            apparentTemperature: entry.apparentTemperature,
             weatherCode: entry.weatherCode,
             isDay: entry.isDay,
             high: entry.high, low: entry.low,
@@ -569,6 +571,7 @@ enum WidgetWeatherFetcher {
             date: snapshot.fetchedAt,
             placeName: snapshot.place.name,
             temperature: snapshot.temperature,
+            apparentTemperature: snapshot.apparentTemperature,
             weatherCode: snapshot.weatherCode,
             isDay: snapshot.isDay,
             high: snapshot.high, low: snapshot.low,
@@ -624,6 +627,7 @@ enum WidgetWeatherFetcher {
             date: Date(),
             placeName: place.name,
             temperature: rt?.temperature,
+            apparentTemperature: rt?.apparentTemperature,
             weatherCode: code,
             isDay: CaiyunSkycon.isDay(rt?.skycon, date: Date(),
                                       latitude: place.latitude,
@@ -831,11 +835,13 @@ private struct WidgetCaiyunResponse: Decodable {
     struct Wind: Decodable { var speed: Double?; var direction: Double? }
     struct Realtime: Decodable {
         var temperature: Double?
+        var apparentTemperature: Double?
         var skycon: String?
         var wind: Wind?
         var airQuality: AirQuality?
         enum CodingKeys: String, CodingKey {
             case temperature, skycon, wind
+            case apparentTemperature = "apparent_temperature"
             case airQuality = "air_quality"
         }
         struct AirQuality: Decodable {

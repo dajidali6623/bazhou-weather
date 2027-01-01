@@ -8,6 +8,8 @@ struct MinuteRainView: View {
     var outlook: RainOutlook?
     var minutely: MinutePrecipitation?
     var timeZone: TimeZone
+    @Environment(\.isNightAppearance) private var isNight
+    @State private var sheet: MetricSheetData?
 
     private var isSnow: Bool { outlook?.isSnow ?? false }
     private var kind: String { isSnow ? "降雪" : "降雨" }
@@ -24,17 +26,64 @@ struct MinuteRainView: View {
     }
 
     var body: some View {
-        if let outlook {
-            forecastCard(outlook)
-        } else if let minutely, showsMinutely {
-            // 无逐小时数据时退回纯分钟级卡。
-            Card(title: "分钟级降水",
-                 systemImage: isSnow ? "cloud.snow.fill" : "cloud.rain.fill",
-                 tint: .blue) {
-                minuteSection(minutely)
+        Group {
+            if let outlook {
+                forecastCard(outlook)
+            } else if let minutely, showsMinutely {
+                // 无逐小时数据时退回纯分钟级卡。
+                Card(title: "分钟级降水",
+                     systemImage: isSnow ? "cloud.snow.fill" : "cloud.rain.fill",
+                     trailing: "详情",
+                     trailingAction: { openDetail() },
+                     tint: .blue) {
+                    minuteSection(minutely)
+                }
             }
-            .accessibilityElement(children: .combine)
         }
+        // 整卡任意处可点进降水详情（数据/口径与原来一致，只换界面）。
+        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .onTapGesture { openDetail() }
+        .accessibilityAddTraits(.isButton)
+        .metricSheet(item: $sheet, isNight: isNight)
+    }
+
+    private func openDetail() {
+        let hours = outlook?.hours ?? []
+        let peak = max(hours.map(\.amount).max() ?? 0, 0.1)
+        var rows = hours.enumerated().map { index, hour in
+            DetailRowData(
+                id: "row-\(index)",
+                label: index == 0 ? "现在" : hourText(hour.date),
+                value: Format.mm(hour.amount),
+                sub: "\(WeatherCodeInfo.text(hour.weatherCode)) · 概率 \(Format.percent(hour.probability))",
+                weatherCode: hour.weatherCode)
+        }
+        if let minutely, showsMinutely {
+            rows.append(DetailRowData(
+                id: "minutely", label: "分钟级降水",
+                value: minutely.headline(kind: kind),
+                sub: minutely.description,
+                systemImage: "cloud.rain.fill"))
+        }
+        sheet = MetricSheetData(
+            id: "minute-rain", title: "\(kind)预报",
+            systemImage: isSnow ? "snowflake" : "cloud.rain.fill",
+            bigValue: outlook.map { String(format: "%.1f", $0.totalAmount) }
+                ?? "—",
+            bigUnit: "mm",
+            subtitle: "未来 24 小时累计",
+            explanation: outlook.map { headline($0) },
+            barsTitle: "逐小时降水量",
+            bars: hours.enumerated().map { index, hour in
+                DetailBarData(
+                    id: "bar-\(index)",
+                    label: index == 0 ? "现在" : hourText(hour.date),
+                    valueText: Format.mm(hour.amount),
+                    fraction: hour.amount / peak)
+            },
+            rowsTitle: "逐小时降水",
+            rows: rows,
+            footerNote: "降水量为 mm 口径")
     }
 
     // MARK: 降雨/降雪预报（天迹式）
@@ -56,7 +105,6 @@ struct MinuteRainView: View {
                 minuteSection(minutely)
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
     /// 标题右侧累计量，如「累计 6.7 mm」；微量不写成 0mm。
@@ -157,12 +205,12 @@ struct MinuteRainView: View {
                             ZStack(alignment: .bottom) {
                                 // 淡色轨道衬底，柱子更醒目、列宽更清楚。
                                 RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                                    .fill(AppTheme.accent.opacity(0.08))
+                                    .fill(AppTheme.mutedFill)
                                     .frame(width: 8, height: barMaxHeight)
                                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                                     .fill(LinearGradient(
-                                        colors: [Color(red: 0.45, green: 0.78, blue: 0.86),
-                                                 Color(red: 0.40, green: 0.72, blue: 1.0)],
+                                        colors: [Color(red: 0.30, green: 0.62, blue: 0.90),
+                                                 Color(red: 0.15, green: 0.50, blue: 0.95)],
                                         startPoint: .bottom, endPoint: .top))
                                     .frame(width: 8, height: barHeight)
                                 // 只标峰值柱：overlay 贴柱顶上方，

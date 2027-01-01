@@ -1,19 +1,22 @@
 import SwiftUI
 import WidgetKit
 
-/// 小组件视图：照苹果天气小组件做（da 2026-12-28「小组件也改成一模一样」）。
-/// - 背景与主 App 新背景一致：全天气场景渐变（上深下浅三段，色值同
-///   AnimatedWeatherBackground）+ 太阳/月亮光晕 + 晴天镜头光斑 + 羽化云团，
-///   雨丝/雪点/雾带/星星静态点缀；不用写实照片云。统一白字。
-/// - 版式照苹果：城市、温度、图标+状况、最高/最低，逐小时一排
-///   （时刻/图标/降水概率/温度）。中尺寸左栏当前天气、右栏 5 小时；
-///   大尺寸上当前+逐小时、下 5 日预报温度条。
-/// - 保留 da 定版：未来 5 小时、显示更新时间不显示时钟、多色图标、
-///   跟随系统深色（深色时背景整体压暗、白字不变）。
+/// 小组件视图：照晚霞天气中号小组件版式复刻（布局借鉴，不抄素材）。
+/// - 浅色：淡蓝灰底 + 黑字，右栏白色圆角内卡（弧形温度条 + 4 个逐小时）。
+/// - 深色系统：深海军蓝底 + 白字，右卡深灰蓝。
+/// - 真雾霾（数据源真报霾、代码 49）：中灰底（保留 build-128 规则，
+///   AQI 高本身不切雾霾），左栏白字、右卡仍白卡黑字保可读。
+/// - 数据逻辑/Provider 不动：逐小时、降水概率、更新时间/源名照旧取 entry。
+/// - 注：entry 目前没有体感温度字段，左栏该行暂显今日高/低；
+///   Provider 补 apparentTemperature 后把 highLowLine 换成「体感 x°」即可。
 struct WeatherWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.colorScheme) private var colorScheme
     var entry: WeatherWidgetEntry
+
+    private var palette: WidgetPalette {
+        WidgetPalette(entry: entry, isDark: colorScheme == .dark)
+    }
 
     var body: some View {
         content
@@ -29,22 +32,15 @@ struct WeatherWidgetView: View {
                         .minimumScaleFactor(0.75)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
-                        .background(Color.black.opacity(0.35), in: Capsule())
+                        .background(Color.black.opacity(0.55), in: Capsule())
                         .padding(.bottom, 6)
                 }
             }
             .containerBackground(for: .widget) {
-                // 真报霾（代码 49）时夜间版也用雾霾中灰底（照苹果），
-                // 不被夜间版深蓝底盖掉（da 2026-12-29：小组件没有雾霾颜色）。
-                if family == .systemMedium, colorScheme == .dark, !entry.daily.isEmpty,
-                   (entry.sceneCode ?? entry.weatherCode) != 49 {
-                    // 夜间版深色底（照苹果天气小组件夜间样式，da 2026-12-28 截图）。
-                    LinearGradient(
-                        colors: [Color(red: 0.12, green: 0.15, blue: 0.23),
-                                 Color(red: 0.19, green: 0.23, blue: 0.32)],
-                        startPoint: .top, endPoint: .bottom)
+                if family == .accessoryCircular || family == .accessoryRectangular {
+                    Color.clear
                 } else {
-                    WidgetWeatherBackground(entry: adjustedEntry, isSystemDark: colorScheme == .dark)
+                    WidgetBackdrop(palette: palette)
                 }
             }
     }
@@ -83,546 +79,463 @@ struct WeatherWidgetView: View {
 
     @ViewBuilder
     private var content: some View {
-        // 当前图标/背景昼夜随系统外观，与主 App 一致。
         let entry = adjustedEntry
         switch family {
         case .systemMedium:
-            MediumWidgetView(entry: entry)
+            MediumWidgetView(entry: entry, palette: palette)
         case .systemLarge:
-            LargeWidgetView(entry: entry)
+            LargeWidgetView(entry: entry, palette: palette)
         case .accessoryCircular:
             CircularWidgetView(entry: entry)
         case .accessoryRectangular:
             RectangularWidgetView(entry: entry)
         default:
-            SmallWidgetView(entry: entry)
+            SmallWidgetView(entry: entry, palette: palette)
         }
     }
 }
 
-// MARK: - 场景（与主 App AnimatedWeatherBackground.Scene 同判定、同色值）
+// MARK: - 配色（晚霞式：浅色淡蓝灰/深色海军蓝/真雾霾中灰）
 
-private enum WidgetScene {
-    case clear, cloudy, overcast, rain, thunder, snow, fog, haze, dust, wind, night, dawn, dusk
+struct WidgetPalette {
+    var background: [Color]
+    var ink: Color
+    var secondary: Color
+    var card: Color
+    var cardInk: Color
+    var cardSecondary: Color
+    var track: Color
+    var accent: Color
+    var precip: Color
+    /// 左栏图标是否在浅底上（云体加深）；雾霾灰底用浅云+白雾线。
+    var leftIconOnLight: Bool
+    /// 右卡图标是否在浅底上（白卡时 true，深灰卡时 false）。
+    var cardIconOnLight: Bool
+    var isHaze: Bool
 
-    init(entry: WeatherWidgetEntry, isSystemDark: Bool) {
-        let code = entry.sceneCode ?? entry.weatherCode
-        // 晨昏优先于晴/多云（降水/雾/阴不切晨昏）；系统深色时不启用，与主 App 一致。
-        if entry.isDay, !isSystemDark,
-           code == 0 || code == 1 || code == 2,
-           let phase = Self.sunPhase(entry: entry) {
-            self = phase
-            return
-        }
-        // 雾霾：只有数据源真报霾（代码 49）才用中灰背景，AQI 高不切。
-        if code == 49 {
-            self = .haze
-            return
-        }
-        if let code, [50, 101, 102, 104, 105].contains(code) {
-            self = .dust
-            return
-        }
-        if code == 103 {
-            self = entry.isDay ? .wind : .night
-            return
-        }
-        switch code {
-        case 95, 96, 99:
-            self = .thunder
-        case 71, 73, 75, 77, 85, 86:
-            self = .snow
-        case 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82:
-            self = .rain
-        case 45, 48:
-            self = .fog
-        case 3:
-            self = .overcast
-        case 0, 1:
-            self = entry.isDay ? .clear : .night
-        case 2:
-            self = entry.isDay ? .cloudy : .night
-        default:
-            self = entry.isDay ? .cloudy : .night
-        }
-    }
-
-    /// 日出/日落 ±45 分钟内（按 entry 的日出日落时刻与抓取时间算）。
-    private static func sunPhase(entry: WeatherWidgetEntry) -> WidgetScene? {
-        func minutes(_ text: String?) -> Int? {
-            guard let text else { return nil }
-            let parts = text.split(separator: ":")
-            guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1])
-            else { return nil }
-            return h * 60 + m
-        }
-        let now = Calendar.current.dateComponents([.hour, .minute], from: entry.date)
-        let nowMinutes = (now.hour ?? 0) * 60 + (now.minute ?? 0)
-        if let sunrise = minutes(entry.sunrise), abs(nowMinutes - sunrise) <= 45 {
-            return .dawn
-        }
-        if let sunset = minutes(entry.sunset), abs(nowMinutes - sunset) <= 45 {
-            return .dusk
-        }
-        return nil
-    }
-
-    /// 苹果式场景渐变（上深下浅三段），色值与主 App gradientStops 完全一致。
-    func gradientStops(isDay: Bool) -> [Gradient.Stop] {
-        func stops(_ top: (Double, Double, Double),
-                   _ mid: (Double, Double, Double),
-                   _ bottom: (Double, Double, Double)) -> [Gradient.Stop] {
-            [
-                .init(color: Color(red: top.0, green: top.1, blue: top.2), location: 0),
-                .init(color: Color(red: mid.0, green: mid.1, blue: mid.2), location: 0.45),
-                .init(color: Color(red: bottom.0, green: bottom.1, blue: bottom.2), location: 1)
-            ]
-        }
-        if !isDay {
-            switch self {
-            case .snow:
-                return stops((0.13, 0.20, 0.33), (0.22, 0.32, 0.46), (0.34, 0.44, 0.58))
-            case .fog:
-                return stops((0.16, 0.17, 0.19), (0.25, 0.26, 0.27), (0.36, 0.36, 0.34))
-            case .haze:
-                // 夜间雾霾照苹果小组件：中性中灰（不偏蓝、不压成深蓝夜底），
-                // 只比白天雾霾略深，白字/白雾线仍清楚。
-                return stops((0.42, 0.42, 0.41), (0.38, 0.38, 0.37), (0.34, 0.34, 0.33))
-            case .dust:
-                return stops((0.26, 0.24, 0.21), (0.37, 0.34, 0.30), (0.47, 0.43, 0.38))
-            case .rain:
-                return stops((0.09, 0.14, 0.23), (0.16, 0.23, 0.34), (0.26, 0.35, 0.47))
-            case .thunder:
-                return stops((0.06, 0.09, 0.17), (0.12, 0.17, 0.27), (0.20, 0.27, 0.39))
-            default:
-                return stops((0.03, 0.07, 0.19), (0.07, 0.14, 0.33), (0.13, 0.23, 0.44))
-            }
-        }
-        switch self {
-        case .clear:
-            return stops((0.13, 0.38, 0.72), (0.27, 0.55, 0.85), (0.36, 0.58, 0.82))
-        case .cloudy:
-            return stops((0.20, 0.42, 0.66), (0.40, 0.60, 0.79), (0.45, 0.60, 0.74))
-        case .overcast:
-            return stops((0.33, 0.42, 0.52), (0.50, 0.59, 0.68), (0.48, 0.56, 0.65))
-        case .fog:
-            return stops((0.44, 0.46, 0.44), (0.58, 0.60, 0.56), (0.52, 0.53, 0.50))
-        case .rain:
-            return stops((0.18, 0.27, 0.39), (0.32, 0.42, 0.55), (0.46, 0.57, 0.69))
-        case .thunder:
-            return stops((0.12, 0.17, 0.28), (0.22, 0.30, 0.43), (0.34, 0.44, 0.57))
-        case .snow:
-            return stops((0.38, 0.50, 0.64), (0.55, 0.66, 0.78), (0.52, 0.63, 0.74))
-        case .haze:
-            return stops((0.66, 0.65, 0.62), (0.62, 0.61, 0.59), (0.57, 0.56, 0.54))
-        case .dust:
-            return stops((0.72, 0.64, 0.52), (0.68, 0.60, 0.49), (0.62, 0.54, 0.44))
-        case .wind:
-            return stops((0.24, 0.44, 0.66), (0.42, 0.60, 0.78), (0.48, 0.61, 0.74))
-        case .dawn:
-            return stops((0.16, 0.24, 0.48), (0.52, 0.42, 0.58), (0.96, 0.60, 0.36))
-        case .dusk:
-            return stops((0.10, 0.16, 0.38), (0.42, 0.30, 0.50), (0.92, 0.48, 0.28))
-        case .night:
-            return stops((0.03, 0.07, 0.19), (0.07, 0.14, 0.33), (0.13, 0.23, 0.44))
+    init(entry: WeatherWidgetEntry, isDark: Bool) {
+        // 雾霾判定与 build-128 一致：只有真报霾（代码 49）才切中灰，
+        // AQI 高不切；深色系统下雾霾也保持中灰，不被海军蓝盖掉。
+        isHaze = (entry.sceneCode ?? entry.weatherCode) == 49
+        if isHaze {
+            background = [Color(red: 0.58, green: 0.58, blue: 0.56),
+                          Color(red: 0.47, green: 0.47, blue: 0.45)]
+            ink = .white
+            secondary = Color.white.opacity(0.80)
+            card = Color.white.opacity(0.96)
+            cardInk = Color(red: 0.08, green: 0.10, blue: 0.13)
+            cardSecondary = Color(red: 0.42, green: 0.47, blue: 0.53)
+            track = Color(red: 0.84, green: 0.88, blue: 0.92)
+            accent = Color(red: 0.04, green: 0.52, blue: 0.46)
+            precip = Color(red: 0.10, green: 0.42, blue: 0.85)
+            leftIconOnLight = false
+            cardIconOnLight = true
+        } else if isDark {
+            background = [Color(red: 0.05, green: 0.09, blue: 0.18),
+                          Color(red: 0.08, green: 0.14, blue: 0.25)]
+            ink = .white
+            secondary = Color.white.opacity(0.66)
+            card = Color(red: 0.15, green: 0.20, blue: 0.29)
+            cardInk = .white
+            cardSecondary = Color.white.opacity(0.62)
+            track = Color.white.opacity(0.20)
+            accent = Color(red: 0.30, green: 0.85, blue: 0.74)
+            precip = Color(red: 0.55, green: 0.80, blue: 1.0)
+            leftIconOnLight = false
+            cardIconOnLight = false
+        } else {
+            background = [Color(red: 0.89, green: 0.93, blue: 0.97),
+                          Color(red: 0.79, green: 0.87, blue: 0.94)]
+            ink = Color(red: 0.07, green: 0.09, blue: 0.12)
+            secondary = Color(red: 0.40, green: 0.46, blue: 0.53)
+            card = .white
+            cardInk = Color(red: 0.07, green: 0.09, blue: 0.12)
+            cardSecondary = Color(red: 0.42, green: 0.47, blue: 0.53)
+            track = Color(red: 0.84, green: 0.89, blue: 0.93)
+            accent = Color(red: 0.04, green: 0.54, blue: 0.47)
+            precip = Color(red: 0.10, green: 0.42, blue: 0.85)
+            leftIconOnLight = true
+            cardIconOnLight = true
         }
     }
 }
 
-// MARK: - 背景：渐变 + 光晕/光斑 + 羽化云团 + 静态粒子（与主 App 同一套）
-
-struct WidgetWeatherBackground: View {
-    var entry: WeatherWidgetEntry
-    var isSystemDark: Bool = false
+/// 背景：淡色渐变 + 右上柔光，清爽不抢字（不画场景云雨）。
+private struct WidgetBackdrop: View {
+    var palette: WidgetPalette
 
     var body: some View {
-        GeometryReader { geometry in
-            let size = geometry.size
-            let scene = WidgetScene(entry: entry, isSystemDark: isSystemDark)
-            ZStack {
-                LinearGradient(stops: scene.gradientStops(isDay: entry.isDay),
-                               startPoint: .top, endPoint: .bottom)
-
-                softClouds(scene: scene, size: size)
-
-                switch scene {
-                case .clear:
-                    sunGlow(size: size, strength: 1.0)
-                    lensFlare(size: size)
-                case .cloudy, .wind:
-                    sunGlow(size: size, strength: 0.45)
-                case .haze, .dust:
-                    if entry.isDay { sunGlow(size: size, strength: 0.55) }
-                case .dawn, .dusk:
-                    horizonGlow(size: size)
-                case .night:
-                    moonGlow(size: size)
-                    stars(size: size)
-                case .overcast:
-                    if !entry.isDay {
-                        moonGlow(size: size)
-                    }
-                default:
-                    EmptyView()
-                }
-
-                particles(scene: scene, size: size)
-
-                // 可读性压暗：顶部与底部略深，与主 App 一致。
-                LinearGradient(
-                    stops: [
-                        .init(color: Color.black.opacity(0.10), location: 0),
-                        .init(color: Color.black.opacity(0.0), location: 0.35),
-                        .init(color: Color.black.opacity(0.06), location: 0.75),
-                        .init(color: Color.black.opacity(0.18), location: 1)
-                    ],
-                    startPoint: .top, endPoint: .bottom)
-
-                // 系统深色：保留场景色相整体压暗（夜景本身已深，只轻压）。
-                // 雾霾中灰已按夜间定值，不再叠黑压暗，否则又变回深色无雾霾感。
-                if isSystemDark, scene != .haze {
-                    Color.black.opacity(scene == .night ? 0.15 : 0.34)
-                }
-            }
-            .frame(width: size.width, height: size.height)
-            .clipped()
+        ZStack {
+            LinearGradient(colors: palette.background,
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(
+                colors: [Color.white.opacity(palette.isHaze ? 0.10 : 0.35),
+                         Color.clear],
+                center: UnitPoint(x: 0.92, y: 0.02),
+                startRadius: 0, endRadius: 220)
         }
-    }
-
-    /// 羽化云团布局同主 App softClouds（晴天一团没有，保持干净）。
-    private func softClouds(scene: WidgetScene, size: CGSize) -> some View {
-        struct Blob { var x: CGFloat; var y: CGFloat; var width: CGFloat
-                      var opacity: Double; var tint: Color }
-        let white = Color.white
-        let blobs: [Blob]
-        switch scene {
-        case .clear:
-            blobs = []
-        case .cloudy, .wind:
-            blobs = [
-                Blob(x: 0.18, y: 0.06, width: 1.15, opacity: 0.50, tint: white),
-                Blob(x: 0.82, y: 0.13, width: 1.05, opacity: 0.44, tint: white),
-                Blob(x: 0.45, y: 0.24, width: 1.25, opacity: 0.34, tint: white),
-                Blob(x: 0.95, y: 0.34, width: 0.95, opacity: 0.26, tint: white)
-            ]
-        case .overcast:
-            let grey = entry.isDay ? Color(red: 0.82, green: 0.86, blue: 0.90)
-                                   : Color(red: 0.35, green: 0.42, blue: 0.55)
-            blobs = [
-                Blob(x: 0.25, y: 0.05, width: 1.30, opacity: 0.55, tint: grey),
-                Blob(x: 0.85, y: 0.16, width: 1.20, opacity: 0.48, tint: grey),
-                Blob(x: 0.40, y: 0.28, width: 1.35, opacity: 0.40, tint: grey),
-                Blob(x: 0.90, y: 0.42, width: 1.05, opacity: 0.30, tint: grey)
-            ]
-        case .rain, .thunder:
-            let dark = scene == .thunder
-                ? Color(red: 0.30, green: 0.36, blue: 0.46)
-                : Color(red: 0.42, green: 0.50, blue: 0.60)
-            blobs = [
-                Blob(x: 0.30, y: 0.04, width: 1.35, opacity: 0.60, tint: dark),
-                Blob(x: 0.88, y: 0.14, width: 1.20, opacity: 0.52, tint: dark),
-                Blob(x: 0.45, y: 0.26, width: 1.30, opacity: 0.42, tint: dark)
-            ]
-        case .snow:
-            blobs = [
-                Blob(x: 0.25, y: 0.07, width: 1.20, opacity: 0.36, tint: white),
-                Blob(x: 0.85, y: 0.18, width: 1.10, opacity: 0.30, tint: white),
-                Blob(x: 0.45, y: 0.32, width: 1.20, opacity: 0.22, tint: white)
-            ]
-        case .fog:
-            let tint = Color(red: 0.88, green: 0.88, blue: 0.84)
-            blobs = [
-                Blob(x: 0.30, y: 0.10, width: 1.30, opacity: 0.30, tint: tint),
-                Blob(x: 0.85, y: 0.30, width: 1.20, opacity: 0.26, tint: tint),
-                Blob(x: 0.40, y: 0.55, width: 1.35, opacity: 0.24, tint: tint)
-            ]
-        case .haze, .dust:
-            let tint = Color(red: 0.93, green: 0.93, blue: 0.92)
-            blobs = [
-                Blob(x: 0.30, y: 0.10, width: 1.30, opacity: 0.08, tint: tint),
-                Blob(x: 0.85, y: 0.32, width: 1.20, opacity: 0.06, tint: tint),
-                Blob(x: 0.40, y: 0.58, width: 1.35, opacity: 0.05, tint: tint)
-            ]
-        case .dawn, .dusk:
-            let tint = Color(red: 1.0, green: 0.78, blue: 0.66)
-            blobs = [
-                Blob(x: 0.25, y: 0.12, width: 1.20, opacity: 0.30, tint: tint),
-                Blob(x: 0.85, y: 0.24, width: 1.10, opacity: 0.26, tint: tint),
-                Blob(x: 0.45, y: 0.40, width: 1.25, opacity: 0.20, tint: tint)
-            ]
-        case .night:
-            let tint = Color(red: 0.55, green: 0.65, blue: 0.85)
-            blobs = [
-                Blob(x: 0.80, y: 0.10, width: 1.10, opacity: 0.16, tint: tint),
-                Blob(x: 0.25, y: 0.26, width: 1.20, opacity: 0.13, tint: tint),
-                Blob(x: 0.85, y: 0.44, width: 1.00, opacity: 0.10, tint: tint)
-            ]
-        }
-        return ZStack {
-            ForEach(Array(blobs.enumerated()), id: \.offset) { _, blob in
-                Ellipse()
-                    .fill(blob.tint.opacity(blob.opacity))
-                    .frame(width: size.width * blob.width,
-                           height: size.width * blob.width * 0.42)
-                    .blur(radius: max(14, min(size.width, size.height) * 0.16))
-                    .position(x: size.width * blob.x, y: size.height * blob.y)
-            }
-        }
-        .frame(width: size.width, height: size.height)
-        .clipped()
-    }
-
-    /// 晴天太阳光晕：左上角，白芯 + 暖黄大光晕（静态版，位置同主 App）。
-    private func sunGlow(size: CGSize, strength: Double) -> some View {
-        let radius = max(size.width, size.height) * 0.62
-        return ZStack {
-            Circle()
-                .fill(RadialGradient(
-                    colors: [Color(red: 1.0, green: 0.92, blue: 0.72)
-                                .opacity(0.55 * strength),
-                             Color(red: 1.0, green: 0.88, blue: 0.60)
-                                .opacity(0.22 * strength),
-                             Color.clear],
-                    center: .center, startRadius: 0, endRadius: radius / 2))
-                .frame(width: radius, height: radius)
-            Circle()
-                .fill(RadialGradient(
-                    colors: [Color.white.opacity(0.90 * strength),
-                             Color(red: 1.0, green: 0.95, blue: 0.82)
-                                .opacity(0.45 * strength),
-                             Color.clear],
-                    center: .center, startRadius: 0, endRadius: radius * 0.18))
-                .frame(width: radius * 0.36, height: radius * 0.36)
-        }
-        .position(x: size.width * 0.04, y: size.height * 0.10)
-    }
-
-    /// 镜头光斑：沿太阳对角线的 faint 光圈，同主 App。
-    private func lensFlare(size: CGSize) -> some View {
-        let orbs: [(t: CGFloat, d: CGFloat, a: Double)] = [
-            (0.30, 0.07, 0.16), (0.48, 0.17, 0.10), (0.62, 0.11, 0.12),
-            (0.78, 0.23, 0.07), (0.94, 0.14, 0.09)
-        ]
-        let sun = CGPoint(x: size.width * 0.04, y: size.height * 0.10)
-        let far = CGPoint(x: size.width * 0.96, y: size.height * 0.58)
-        let scale = max(size.width, size.height)
-        return ZStack {
-            ForEach(Array(orbs.enumerated()), id: \.offset) { _, orb in
-                Circle()
-                    .fill(RadialGradient(
-                        colors: [Color.white.opacity(orb.a),
-                                 Color(red: 0.75, green: 0.85, blue: 1.0)
-                                    .opacity(orb.a * 0.5),
-                                 Color.clear],
-                        center: .center, startRadius: 0, endRadius: orb.d * scale / 2))
-                    .frame(width: orb.d * scale, height: orb.d * scale)
-                    .position(x: sun.x + (far.x - sun.x) * orb.t,
-                              y: sun.y + (far.y - sun.y) * orb.t)
-            }
-        }
-        .frame(width: size.width, height: size.height)
-    }
-
-    /// 晨昏地平线光晕：低位暖橙大光团。
-    private func horizonGlow(size: CGSize) -> some View {
-        let radius = max(size.width, size.height) * 0.70
-        return ZStack {
-            Circle()
-                .fill(RadialGradient(
-                    colors: [Color(red: 1.0, green: 0.62, blue: 0.32).opacity(0.48),
-                             Color(red: 1.0, green: 0.55, blue: 0.38).opacity(0.20),
-                             Color.clear],
-                    center: .center, startRadius: 0, endRadius: radius / 2))
-                .frame(width: radius, height: radius)
-            Circle()
-                .fill(RadialGradient(
-                    colors: [Color(red: 1.0, green: 0.85, blue: 0.60).opacity(0.72),
-                             Color.clear],
-                    center: .center, startRadius: 0, endRadius: radius * 0.15))
-                .frame(width: radius * 0.30, height: radius * 0.30)
-        }
-        .position(x: size.width * 0.50, y: size.height * 0.52)
-    }
-
-    /// 夜晚月光晕：左上清冷微光。
-    private func moonGlow(size: CGSize) -> some View {
-        let radius = max(size.width, size.height) * 0.44
-        return ZStack {
-            Circle()
-                .fill(RadialGradient(
-                    colors: [Color(red: 0.85, green: 0.90, blue: 1.0).opacity(0.30),
-                             Color(red: 0.75, green: 0.84, blue: 1.0).opacity(0.10),
-                             Color.clear],
-                    center: .center, startRadius: 0, endRadius: radius / 2))
-                .frame(width: radius, height: radius)
-            Circle()
-                .fill(RadialGradient(
-                    colors: [Color.white.opacity(0.75), Color.clear],
-                    center: .center, startRadius: 0, endRadius: radius * 0.11))
-                .frame(width: radius * 0.22, height: radius * 0.22)
-        }
-        .position(x: size.width * 0.16, y: size.height * 0.09)
-    }
-
-    /// 夜晚星星：静态星点（小组件不跑动画）。
-    private func stars(size: CGSize) -> some View {
-        Canvas { context, canvasSize in
-            for index in 0..<48 {
-                let seedX = Self.unit(index, salt: 400)
-                let seedY = Self.unit(index, salt: 401)
-                let seedR = Self.unit(index, salt: 402)
-                let radius = 0.6 + seedR * 1.1
-                let center = CGPoint(x: seedX * canvasSize.width,
-                                     y: canvasSize.height * (0.02 + seedY * 0.62))
-                let rect = CGRect(x: center.x - radius, y: center.y - radius,
-                                  width: radius * 2, height: radius * 2)
-                context.fill(Path(ellipseIn: rect),
-                             with: .color(Color.white.opacity(0.35 + seedR * 0.40)))
-            }
-        }
-        .frame(width: size.width, height: size.height)
-    }
-
-    /// 雨丝/雪点/雾带静态层，密度克制不糊字。
-    @ViewBuilder
-    private func particles(scene: WidgetScene, size: CGSize) -> some View {
-        switch scene {
-        case .rain, .thunder:
-            Canvas { context, canvasSize in
-                var path = Path()
-                for index in 0..<70 {
-                    let seedX = Self.unit(index, salt: 21)
-                    let seedY = Self.unit(index, salt: 22)
-                    let length = 9 + Self.unit(index, salt: 23) * 14
-                    let x = seedX * (canvasSize.width + 40) - 20
-                    let y = seedY * canvasSize.height
-                    path.move(to: CGPoint(x: x, y: y))
-                    path.addLine(to: CGPoint(x: x - length * 0.22, y: y + length))
-                }
-                context.stroke(path,
-                               with: .color(Color(red: 0.75, green: 0.86, blue: 0.98)
-                                   .opacity(0.38)),
-                               lineWidth: 1)
-            }
-            .frame(width: size.width, height: size.height)
-        case .snow:
-            Canvas { context, canvasSize in
-                for index in 0..<56 {
-                    let seedX = Self.unit(index, salt: 31)
-                    let seedY = Self.unit(index, salt: 32)
-                    let radius = 1.0 + Self.unit(index, salt: 34) * 1.8
-                    let center = CGPoint(x: seedX * canvasSize.width,
-                                         y: seedY * canvasSize.height)
-                    let rect = CGRect(x: center.x - radius, y: center.y - radius,
-                                      width: radius * 2, height: radius * 2)
-                    context.fill(Path(ellipseIn: rect),
-                                 with: .color(Color.white.opacity(0.55)))
-                }
-            }
-            .frame(width: size.width, height: size.height)
-        case .fog, .haze, .dust:
-            ZStack {
-                ForEach(0..<4, id: \.self) { layer in
-                    Ellipse()
-                        .fill(Color(red: 0.94, green: 0.94, blue: 0.93)
-                            .opacity(0.14 + Double(layer) * 0.05))
-                        .frame(width: size.width * 1.25,
-                               height: size.height * 0.30)
-                        .blur(radius: max(12, min(size.width, size.height) * 0.14))
-                        .position(x: size.width * (layer % 2 == 0 ? 0.35 : 0.68),
-                                  y: size.height * (0.30 + Double(layer) * 0.20))
-                }
-            }
-            .frame(width: size.width, height: size.height)
-            .clipped()
-        default:
-            Color.clear
-        }
-    }
-
-    /// 确定性伪随机 0–1（同主 App Particles.unit 思路，静态布局每次一致）。
-    private static func unit(_ index: Int, salt: Int) -> Double {
-        var hash = UInt64(bitPattern: Int64(index &* 374761393 &+ salt &* 668265263))
-        hash = (hash ^ (hash >> 13)) &* 1274126177
-        hash ^= hash >> 16
-        return Double(hash % 10000) / 10000.0
     }
 }
 
-// MARK: - 共用小件（苹果式：白字、多色图标）
+// MARK: - 共用小件
 
-/// 当前天气块：城市 / 大温度 / 图标+状况 / 最高最低（+更新时间）。
-private struct CurrentWeatherBlock: View {
+/// 左栏：定位箭头+城市 / 大温度 / 图标+状况 / 高低（体感位）/ AQI+刻度 / 更新。
+private struct LeftColumn: View {
     var entry: WeatherWidgetEntry
-    var tempSize: CGFloat = 46
-    var showUpdated: Bool = true
+    var palette: WidgetPalette
+    var tempSize: CGFloat = 40
+    var showAQI: Bool = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 3) {
-                Text(entry.placeName)
-                    .font(.system(size: 17, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                if entry.isCurrentLocation {
-                    Image(systemName: "location.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-            }
-            Text(Format.temp(entry.temperature))
-                .font(.system(size: tempSize, weight: .light).monospacedDigit())
-                .lineLimit(1)
-            Spacer(minLength: 4)
             HStack(spacing: 4) {
-                WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: 17)
-                Text(WeatherCodeInfo.text(entry.weatherCode))
-                    .font(.system(size: 15, weight: .semibold))
+                if entry.isCurrentLocation {
+                    Image(systemName: "location.north.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(palette.accent)
+                        .rotationEffect(.degrees(45))
+                }
+                Text(entry.placeName)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(palette.ink)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .allowsTightening(true)
             }
-            Text("最高 \(Format.temp(entry.high)) 最低 \(Format.temp(entry.low))")
-                .font(.system(size: 14).monospacedDigit())
+            .frame(height: 18)
+
+            Text(Format.temp(entry.temperature))
+                .font(.system(size: tempSize, weight: .medium, design: .rounded)
+                    .monospacedDigit())
+                .foregroundStyle(palette.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-            if showUpdated, let updated = entry.updatedText {
-                Text(updated)
-                    .font(.system(size: 10))
-                    .opacity(0.65)
+                .frame(height: tempSize + 3, alignment: .leading)
+
+            HStack(spacing: 4) {
+                WeatherIcon(code: entry.weatherCode, isDay: entry.isDay,
+                            size: 15, onLightBackground: palette.leftIconOnLight)
+                Text(WeatherCodeInfo.text(entry.weatherCode))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.ink)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(height: 17)
+
+            Text(entry.apparentTemperature != nil
+                 ? "体感 \(Format.temp(entry.apparentTemperature))"
+                 : "最高 \(Format.temp(entry.high)) · 最低 \(Format.temp(entry.low))")
+                .font(.system(size: 12.5).monospacedDigit())
+                .foregroundStyle(palette.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(height: 14)
+
+            Spacer(minLength: 2)
+
+            if showAQI {
+                AQIBlock(entry: entry, palette: palette)
+            }
+            if let updated = entry.updatedText {
+                Text(updated)
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(palette.secondary.opacity(0.85))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(height: 9)
             }
         }
-        .foregroundStyle(.white)
     }
 }
 
-/// 逐小时整行（苹果式）：时刻 / 图标 / 温度，等宽列；
-/// 降水概率 ≥10% 时图标下蓝字标概率（定高占位，温度始终对齐）；
-/// 日落/日出格用日落/日出图标、时刻标 HH:mm。
-private struct HourlyRow: View {
+/// US AQI 数值 + US 等级词 + 小刻度条（位置按 AQI/300，颜色随等级段）。
+/// 口径为 US AQI（da 定版：数据国内、标准国外），不用中国 AQI 分级词。
+private struct AQIBlock: View {
     var entry: WeatherWidgetEntry
-    var compact: Bool = false
+    var palette: WidgetPalette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text("US AQI")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.secondary)
+                Text(entry.usAQI.map { "\(Int($0.rounded()))" } ?? "—")
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(palette.ink)
+                Text(Format.aqiLevel(entry.usAQI))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(levelColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(height: 14)
+            tickScale
+                .frame(height: 9)
+        }
+    }
+
+    private var levelColor: Color {
+        guard let aqi = entry.usAQI else { return palette.secondary }
+        switch aqi {
+        case ..<51: return Color(red: 0.10, green: 0.62, blue: 0.35)
+        case ..<101: return Color(red: 0.75, green: 0.62, blue: 0.05)
+        case ..<151: return Color(red: 0.92, green: 0.50, blue: 0.10)
+        case ..<201: return Color(red: 0.88, green: 0.25, blue: 0.22)
+        case ..<301: return Color(red: 0.58, green: 0.30, blue: 0.72)
+        default: return Color(red: 0.55, green: 0.16, blue: 0.25)
+        }
+    }
+
+    /// 15 根小竖刻度，当前 AQI 所在根加高加粗并染等级色。
+    private var tickScale: some View {
+        let count = 15
+        let active: Int? = entry.usAQI.map {
+            min(count - 1, max(0, Int($0 / 300 * Double(count))))
+        }
+        return HStack(alignment: .center, spacing: 3) {
+            ForEach(0..<count, id: \.self) { index in
+                Capsule()
+                    .fill(index == active ? levelColor
+                          : palette.secondary.opacity(0.35))
+                    .frame(width: index == active ? 3.5 : 2.5,
+                           height: index == active ? 9 : 6)
+            }
+        }
+    }
+}
+
+/// 右栏内卡：弧形温度条（低/当前/高）+ 4 个逐小时（现在起）。
+/// 无逐小时（如高德）时下半截换 3 天行，不留空白。降水逻辑不变。
+private struct RightCard: View {
+    var entry: WeatherWidgetEntry
+    var palette: WidgetPalette
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ArcTemperatureGauge(entry: entry, palette: palette)
+                .frame(height: 42)
+            if !entry.hourly.isEmpty {
+                HourlyColumns(entry: entry, palette: palette)
+            } else if !entry.daily.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(entry.daily.prefix(3).enumerated()),
+                            id: \.offset) { _, day in
+                        DailyRow(day: day, range: dailyRange,
+                                 current: entry.temperature,
+                                 palette: palette, compact: true)
+                            .frame(maxHeight: .infinity)
+                    }
+                }
+            } else {
+                Spacer(minLength: 0)
+                Text("暂无逐小时预报")
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.cardSecondary)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(palette.card,
+                    in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: Color.black.opacity(0.06), radius: 6, y: 2)
+    }
+
+    private var dailyRange: ClosedRange<Double> {
+        let lows = entry.daily.prefix(5).compactMap(\.low)
+        let highs = entry.daily.prefix(5).compactMap(\.high)
+        let low = lows.min() ?? 0
+        return low...max(highs.max() ?? low + 1, low + 1)
+    }
+}
+
+/// 弧形温度条：浅弧刻度轨 + 低→当前青绿填充段 + 两端圆点，
+/// 下方低（灰）/当前（粗黑）/高（灰）三数按位置对齐。
+private struct ArcTemperatureGauge: View {
+    var entry: WeatherWidgetEntry
+    var palette: WidgetPalette
+
+    private var low: Double? { entry.low ?? entry.hourly.compactMap(\.temperature).min() }
+    private var high: Double? { entry.high ?? entry.hourly.compactMap(\.temperature).max() }
+    private var current: Double? { entry.temperature }
+
+    /// 刻度范围：低/高各外扩，弧两端留白（照截图 4°/7° 不贴边）。
+    private var range: ClosedRange<Double> {
+        let values = [low, high, current].compactMap { $0 }
+        guard let minValue = values.min(), let maxValue = values.max() else {
+            return 0...10
+        }
+        let pad = max(2, (maxValue - minValue) * 0.45)
+        return (minValue - pad)...(maxValue + pad)
+    }
+
+    private func fraction(_ value: Double?) -> Double {
+        guard let value else { return 0 }
+        let span = range.upperBound - range.lowerBound
+        guard span > 0 else { return 0 }
+        return min(max((value - range.lowerBound) / span, 0), 1)
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let arcHeight: CGFloat = 24
+            let xs = labelPositions(width: width)
+            let lowX = xs.low
+            let currentX = xs.current
+            let highX = xs.high
+            ZStack(alignment: .topLeading) {
+                Canvas { context, size in
+                    var context = context
+                    drawArc(context: &context, size: size)
+                }
+                .frame(width: width, height: arcHeight)
+                label(Format.temp(low), x: lowX, bold: false)
+                    .offset(y: arcHeight + 2)
+                label(Format.temp(current), x: currentX, bold: true)
+                    .offset(y: arcHeight - 1)
+                label(Format.temp(high), x: highX, bold: false)
+                    .offset(y: arcHeight + 2)
+            }
+        }
+    }
+
+    /// 三数 x 按弧位置，间距不足 36 时向外让开，避免 4°/6°/7° 叠字。
+    private func labelPositions(width: CGFloat)
+        -> (low: CGFloat, current: CGFloat, high: CGFloat) {
+        var lowX = clampX(fraction(low), width: width)
+        var currentX = clampX(fraction(current), width: width)
+        var highX = clampX(fraction(high), width: width)
+        if currentX - lowX < 36 { lowX = max(14, currentX - 36) }
+        if highX - currentX < 36 { highX = min(width - 14, currentX + 36) }
+        if highX - currentX < 36 { currentX = max(lowX + 36, highX - 36) }
+        return (lowX, currentX, highX)
+    }
+
+    private func clampX(_ fraction: Double, width: CGFloat) -> CGFloat {
+        min(max(CGFloat(fraction) * width, 14), width - 14)
+    }
+
+    private func label(_ text: String, x: CGFloat, bold: Bool) -> some View {
+        Text(text)
+            .font(.system(size: bold ? 15 : 13,
+                          weight: bold ? .bold : .regular).monospacedDigit())
+            .foregroundStyle(bold ? palette.cardInk : palette.cardSecondary)
+            .lineLimit(1)
+            .frame(width: 36, height: 16)
+            .position(x: x, y: 8)
+    }
+
+    private func drawArc(context: inout GraphicsContext, size: CGSize) {
+        // 浅弧：半角 28°，圆心在弧下方。
+        let halfAngle = 28.0 * Double.pi / 180
+        let inset: CGFloat = 8
+        let radius = (size.width / 2 - inset) / CGFloat(sin(halfAngle))
+        let center = CGPoint(x: size.width / 2,
+                             y: 7 + radius * CGFloat(cos(halfAngle)))
+        let start = Angle(radians: -Double.pi / 2 - halfAngle)
+        let end = Angle(radians: -Double.pi / 2 + halfAngle)
+        func angle(_ fraction: Double) -> Angle {
+            Angle(radians: start.radians
+                  + (end.radians - start.radians) * fraction)
+        }
+        func point(_ fraction: Double, radiusOffset: CGFloat = 0) -> CGPoint {
+            let a = angle(fraction).radians
+            let r = radius + radiusOffset
+            return CGPoint(x: center.x + r * CGFloat(cos(a)),
+                           y: center.y + r * CGFloat(sin(a)))
+        }
+
+        // 底轨
+        var track = Path()
+        track.addArc(center: center, radius: radius,
+                     startAngle: start, endAngle: end, clockwise: true)
+        context.stroke(track, with: .color(palette.track),
+                       style: StrokeStyle(lineWidth: 7, lineCap: .round))
+
+        // 刻度小线（轨内侧）
+        var ticks = Path()
+        for index in 0...24 {
+            let f = Double(index) / 24
+            ticks.move(to: point(f, radiusOffset: -7))
+            ticks.addLine(to: point(f, radiusOffset: index % 6 == 0 ? 1 : -2))
+        }
+        context.stroke(ticks,
+                       with: .color(palette.cardSecondary.opacity(0.45)),
+                       lineWidth: 1)
+
+        // 低 → 当前填充段（当前低于低时反向画，不丢段）
+        let lowF = fraction(low)
+        let currentF = fraction(current)
+        if low != nil, current != nil, abs(currentF - lowF) > 0.005 {
+            var fill = Path()
+            fill.addArc(center: center, radius: radius,
+                        startAngle: angle(min(lowF, currentF)),
+                        endAngle: angle(max(lowF, currentF)),
+                        clockwise: true)
+            context.stroke(fill, with: .color(palette.accent.opacity(0.85)),
+                           style: StrokeStyle(lineWidth: 7, lineCap: .round))
+        }
+
+        // 低点（小白芯）与当前点（大环）
+        if low != nil {
+            let p = point(lowF)
+            context.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3,
+                                                width: 6, height: 6)),
+                         with: .color(palette.card))
+            context.stroke(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3,
+                                                  width: 6, height: 6)),
+                           with: .color(palette.accent), lineWidth: 1.6)
+        }
+        if current != nil {
+            let p = point(currentF)
+            context.fill(Path(ellipseIn: CGRect(x: p.x - 6, y: p.y - 6,
+                                                width: 12, height: 12)),
+                         with: .color(palette.card))
+            context.stroke(Path(ellipseIn: CGRect(x: p.x - 6, y: p.y - 6,
+                                                  width: 12, height: 12)),
+                           with: .color(palette.accent), lineWidth: 3)
+            context.fill(Path(ellipseIn: CGRect(x: p.x - 2.2, y: p.y - 2.2,
+                                                width: 4.4, height: 4.4)),
+                         with: .color(palette.accent))
+        }
+    }
+}
+
+/// 4 个逐小时列：现在（青绿粗）/时刻 · 图标 · 降水%（蓝，定高）· 温度。
+private struct HourlyColumns: View {
+    var entry: WeatherWidgetEntry
+    var palette: WidgetPalette
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(Array(entry.hourly.enumerated()), id: \.offset) { _, item in
-                VStack(spacing: compact ? 2 : 4) {
+            ForEach(Array(entry.hourly.prefix(4).enumerated()),
+                    id: \.offset) { _, item in
+                VStack(spacing: 2) {
                     Text(item.label)
-                        .font(.system(size: compact ? 12 : 13, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.85))
+                        .font(.system(size: 13,
+                                      weight: item.label == "现在" ? .bold : .medium)
+                            .monospacedDigit())
+                        .foregroundStyle(item.label == "现在"
+                                         ? palette.accent : palette.cardSecondary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .frame(height: compact ? 14 : 16)
+                        .minimumScaleFactor(0.8)
+                        .frame(height: 16)
                     icon(for: item)
-                        .frame(width: 30, height: compact ? 20 : 24)
+                        .frame(width: 28, height: 21)
                     Text(precipText(for: item))
-                        .font(.system(size: compact ? 10 : 11, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Color(red: 0.62, green: 0.85, blue: 1.0))
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(palette.precip)
                         .lineLimit(1)
-                        .frame(height: compact ? 11 : 13)
+                        .frame(height: 13)
                     Text(Format.temp(item.temperature))
-                        .font(.system(size: compact ? 15 : 16, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.white)
+                        .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(palette.cardInk)
                         .lineLimit(1)
-                        .frame(height: compact ? 17 : 19)
+                        .frame(height: 19)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -633,12 +546,13 @@ private struct HourlyRow: View {
     private func icon(for item: WeatherWidgetEntry.HourlyItem) -> some View {
         if item.isSunset || item.isSunrise {
             Image(systemName: item.isSunset ? "sunset.fill" : "sunrise.fill")
-                .font(.system(size: 21))
+                .font(.system(size: 19))
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(Color(red: 1.0, green: 0.72, blue: 0.10),
-                                 Color.white.opacity(0.9))
+                                 palette.cardSecondary)
         } else {
-            WeatherIcon(code: item.weatherCode, isDay: item.isDay, size: 22)
+            WeatherIcon(code: item.weatherCode, isDay: item.isDay, size: 20,
+                        onLightBackground: palette.cardIconOnLight)
         }
     }
 
@@ -649,410 +563,70 @@ private struct HourlyRow: View {
     }
 }
 
-/// 状况图标+词（苹果式右上）：只有真报霾（代码 49）才按雾霾显示，AQI 高不切。
-private struct ConditionBlock: View {
-    var entry: WeatherWidgetEntry
-    var iconSize: CGFloat = 24
-    var alignment: HorizontalAlignment = .trailing
-
-    private var isHaze: Bool {
-        entry.weatherCode == 49
-    }
-
-    var body: some View {
-        VStack(alignment: alignment, spacing: 1) {
-            if isHaze {
-                Image(systemName: entry.isDay ? "sun.haze.fill" : "moon.haze.fill")
-                    .font(.system(size: iconSize))
-                    .symbolRenderingMode(.palette)
-                    // 照苹果：第一层雾线白色、第二层太阳金黄，中灰底对比清楚
-                    .foregroundStyle(Color.white,
-                                     Color(red: 1.0, green: 0.75, blue: 0.05))
-            } else {
-                WeatherIcon(code: entry.weatherCode, isDay: entry.isDay, size: iconSize)
-            }
-            Text(isHaze ? "雾霾" : WeatherCodeInfo.text(entry.weatherCode))
-                .font(.system(size: 15, weight: .semibold))
-                .lineLimit(1)
-            HighLowText(entry: entry)
-        }
-        .foregroundStyle(.white)
-    }
-}
-
-/// 最高/最低（苹果式：竖排小标签 + 大数字，永不截断）。
-private struct HighLowText: View {
-    var entry: WeatherWidgetEntry
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 5) {
-            highLow(label: "最高", value: entry.high)
-            highLow(label: "最低", value: entry.low)
-        }
-        .foregroundStyle(.white)
-    }
-
-    private func highLow(label: String, value: Double?) -> some View {
-        HStack(spacing: 2) {
-            VStack(spacing: 0) {
-                ForEach(Array(label), id: \.self) { character in
-                    Text(String(character))
-                        .font(.system(size: 10, weight: .medium))
-                        .lineLimit(1)
-                }
-            }
-            Text(Format.temp(value))
-                .font(.system(size: 19, weight: .medium).monospacedDigit())
-                .lineLimit(1)
-        }
-    }
-}
-
-// MARK: - 桌面小尺寸（苹果式：城市、温度、图标状况、高低温）
-
-struct SmallWidgetView: View {
-    var entry: WeatherWidgetEntry
-
-    var body: some View {
-        CurrentWeatherBlock(entry: entry)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
-}
-
-// MARK: - 桌面中尺寸（苹果式：左当前天气，右 5 小时逐小时）
-
-struct MediumWidgetView: View {
-    @Environment(\.colorScheme) private var colorScheme
-    var entry: WeatherWidgetEntry
-
-    var body: some View {
-        // 夜晚模式随系统外观：系统深色切苹果夜间版（左当前+一句话、
-        // 右 5 天预报），系统浅色保持逐时版，不按日落切。
-        if colorScheme == .dark, !entry.daily.isEmpty {
-            NightMediumWidgetView(entry: entry)
-        } else {
-            dayBody
-        }
-    }
-
-    private var dailyRange: ClosedRange<Double> {
-        let lows = entry.daily.prefix(5).compactMap(\.low)
-        let highs = entry.daily.prefix(5).compactMap(\.high)
-        let low = lows.min() ?? 0
-        return low...max(highs.max() ?? low + 1, low + 1)
-    }
-
-    private var dayBody: some View {
-        // 中号高度有限（约 155pt，扣系统边距后可用约 135pt）：
-        // 上排约 64pt + 间距 4 + 逐时约 66pt，完整落在安全区内，
-        // 不再上下裁切（build-85 城市名/图标与逐时温度被切）。
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 3) {
-                        Text(entry.placeName)
-                            .font(.system(size: 15, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        if entry.isCurrentLocation {
-                            Image(systemName: "location.fill")
-                                .font(.system(size: 10, weight: .semibold))
-                        }
-                    }
-                    .frame(height: 17)
-                    Text(Format.temp(entry.temperature))
-                        .font(.system(size: 38, weight: .light).monospacedDigit())
-                        .lineLimit(1)
-                        .frame(height: 40)
-                    if let updated = entry.updatedText {
-                        Text(updated)
-                            .font(.system(size: 8))
-                            .opacity(0.6)
-                            .lineLimit(1)
-                            .frame(height: 9)
-                    }
-                }
-                Spacer(minLength: 0)
-                ConditionBlock(entry: entry, iconSize: 20)
-            }
-            .foregroundStyle(.white)
-            if !entry.hourly.isEmpty {
-                HourlyRow(entry: entry, compact: true)
-            } else if !entry.daily.isEmpty {
-                // 高德无逐小时：下半截用 5 天行，不留空白。
-                VStack(spacing: 0) {
-                    ForEach(Array(entry.daily.prefix(3).enumerated()), id: \.offset) { _, day in
-                        NightDailyRow(day: day, range: dailyRange)
-                            .frame(maxHeight: .infinity)
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
-// MARK: - 桌面中尺寸夜间版（照苹果天气小组件晚上样式，da 2026-12-28 截图）
-// 深色底；左：城市 / 大温度 / 温度计图标 + 一句话提示；
-// 右：5 天预报行（星期 / 图标 / 低温 / 温度条 / 高温，数字不带 °）。
-
-struct NightMediumWidgetView: View {
-    var entry: WeatherWidgetEntry
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 3) {
-                    Text(entry.placeName)
-                        .font(.system(size: 16, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    if entry.isCurrentLocation {
-                        Image(systemName: "location.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                }
-                Text(Format.temp(entry.temperature))
-                    .font(.system(size: 50, weight: .light).monospacedDigit())
-                    .lineLimit(1)
-                    .frame(height: 54)
-                Spacer(minLength: 2)
-                if let hint = entry.tomorrowHint {
-                    Image(systemName: "thermometer.medium")
-                        .font(.system(size: 15, weight: .medium))
-                        .padding(.bottom, 3)
-                    Text(hint)
-                        .font(.system(size: 13, weight: .medium))
-                        .lineSpacing(2)
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(width: 126, alignment: .leading)
-
-            VStack(spacing: 0) {
-                ForEach(Array(entry.daily.prefix(5).enumerated()), id: \.offset) { _, day in
-                    NightDailyRow(day: day, range: temperatureRange,
-                                  nightMode: true)
-                        .frame(maxHeight: .infinity)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    private var temperatureRange: ClosedRange<Double> {
-        let lows = entry.daily.prefix(5).compactMap(\.low)
-        let highs = entry.daily.prefix(5).compactMap(\.high)
-        let low = lows.min() ?? 0
-        let high = highs.max() ?? low + 1
-        return low...max(high, low + 1)
-    }
-}
-
-private struct NightDailyRow: View {
-    var day: WeatherWidgetEntry.DailyItem
-    var range: ClosedRange<Double>
-    /// 夜间版：今天行用夜间图标、未来用白天图标；白天版全用白天值。
-    var nightMode: Bool = false
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(day.weekday.isEmpty ? day.label : day.weekday)
-                .font(.system(size: 14, weight: .medium))
-                .lineLimit(1)
-                .frame(width: 32, alignment: .leading)
-            WeatherIcon(code: nightMode && day.isToday
-                            ? (day.nightWeatherCode ?? day.weatherCode)
-                            : day.weatherCode,
-                        isDay: !(nightMode && day.isToday), size: 16)
-                .frame(width: 26, height: 18)
-            Text(number(day.low))
-                .font(.system(size: 14).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.75))
-                .lineLimit(1)
-                .frame(width: 26, alignment: .trailing)
-            temperatureBar
-            Text(number(day.high))
-                .font(.system(size: 14, weight: .medium).monospacedDigit())
-                .lineLimit(1)
-                .frame(width: 26, alignment: .trailing)
-        }
-        .frame(minHeight: 23)
-    }
-
-    private func number(_ value: Double?) -> String {
-        guard let value else { return "—" }
-        return "\(Int(value.rounded()))"
-    }
-
-    private var temperatureBar: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let start = fraction(day.low) * width
-            let end = fraction(day.high) * width
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color.white.opacity(0.18))
-                    .frame(height: 4)
-                Capsule()
-                    .fill(LinearGradient(
-                        colors: [Color(red: 0.35, green: 0.75, blue: 0.85),
-                                 Color(red: 0.45, green: 0.85, blue: 0.80)],
-                        startPoint: .leading, endPoint: .trailing))
-                    .frame(width: min(max(end - start, 6), max(width - start, 0)), height: 4)
-                    .offset(x: start)
-            }
-            .frame(height: geometry.size.height, alignment: .center)
-        }
-        .frame(height: 12)
-    }
-
-    private func fraction(_ value: Double?) -> CGFloat {
-        guard let value else { return 0 }
-        let span = range.upperBound - range.lowerBound
-        guard span > 0 else { return 0 }
-        return CGFloat(min(max((value - range.lowerBound) / span, 0), 1))
-    }
-}
-
-// MARK: - 桌面大尺寸（苹果式：上当前+逐小时，下 5 日预报温度条）
-
-struct LargeWidgetView: View {
-    var entry: WeatherWidgetEntry
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 3) {
-                        Text(entry.placeName)
-                            .font(.system(size: 17, weight: .semibold))
-                            .lineLimit(1)
-                        if entry.isCurrentLocation {
-                            Image(systemName: "location.fill")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                    }
-                    Text(Format.temp(entry.temperature))
-                        .font(.system(size: 44, weight: .light).monospacedDigit())
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                ConditionBlock(entry: entry, iconSize: 26)
-            }
-            .foregroundStyle(.white)
-
-            if !entry.hourly.isEmpty {
-                HourlyRow(entry: entry, compact: true)
-            }
-
-            if !entry.daily.isEmpty {
-                Divider().overlay(Color.white.opacity(0.35))
-                VStack(spacing: 0) {
-                    ForEach(Array(entry.daily.prefix(5).enumerated()), id: \.offset) { _, day in
-                        DailyRow(day: day, range: temperatureRange,
-                                 current: entry.temperature)
-                    }
-                }
-            }
-
-            Spacer(minLength: 0)
-            if let updated = entry.updatedText {
-                Text(updated)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.65))
-                    .lineLimit(1)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
-
-    /// 5 日温度条的全局刻度（最低的最低 ~ 最高的最高）。
-    private var temperatureRange: ClosedRange<Double> {
-        let lows = entry.daily.prefix(5).compactMap(\.low)
-        let highs = entry.daily.prefix(5).compactMap(\.high)
-        let low = lows.min() ?? 0
-        let high = highs.max() ?? low + 1
-        return low...max(high, low + 1)
-    }
-}
-
-/// 大尺寸逐日一行：星期 / 图标（+降水概率）/ 低温 / 渐变温度条 / 高温，
-/// 今天的条上带当前温度白点，同苹果 10 日预报行。
+/// 逐日一行（大号/无逐小时回退共用）：星期 / 图标 / 低温 / 温度条 / 高温。
 private struct DailyRow: View {
     var day: WeatherWidgetEntry.DailyItem
     var range: ClosedRange<Double>
     var current: Double?
+    var palette: WidgetPalette
+    var compact: Bool = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(day.label)
-                .font(.system(size: 15, weight: .medium))
+        HStack(spacing: 7) {
+            Text(day.weekday.isEmpty ? day.label : day.weekday)
+                .font(.system(size: compact ? 13 : 15, weight: .medium))
+                .foregroundStyle(palette.cardInk)
                 .lineLimit(1)
-                .frame(width: 44, alignment: .leading)
-            VStack(spacing: 0) {
-                WeatherIcon(code: day.weatherCode, isDay: true, size: 19)
-                    .frame(width: 28, height: 21)
-                Text(precipText)
-                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Color(red: 0.62, green: 0.85, blue: 1.0))
-                    .lineLimit(1)
-                    .frame(height: 11)
-            }
-            .frame(width: 34)
+                .frame(width: compact ? 36 : 44, alignment: .leading)
+            WeatherIcon(code: day.weatherCode, isDay: true,
+                        size: compact ? 16 : 19,
+                        onLightBackground: palette.cardIconOnLight)
+                .frame(width: 26, height: compact ? 18 : 22)
             Text(Format.temp(day.low))
-                .font(.system(size: 15).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.75))
+                .font(.system(size: compact ? 13 : 15).monospacedDigit())
+                .foregroundStyle(palette.cardSecondary)
                 .lineLimit(1)
-                .frame(width: 34, alignment: .trailing)
+                .frame(width: 32, alignment: .trailing)
             temperatureBar
             Text(Format.temp(day.high))
-                .font(.system(size: 15, weight: .medium).monospacedDigit())
+                .font(.system(size: compact ? 13 : 15, weight: .medium)
+                    .monospacedDigit())
+                .foregroundStyle(palette.cardInk)
                 .lineLimit(1)
-                .frame(width: 34, alignment: .leading)
+                .frame(width: 32, alignment: .leading)
         }
-        .foregroundStyle(.white)
-        .frame(height: 30)
-    }
-
-    private var precipText: String {
-        guard let probability = day.precipitationProbability,
-              probability >= 10 else { return " " }
-        return Format.percent(probability)
+        .frame(minHeight: compact ? 22 : 30)
     }
 
     private var temperatureBar: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
-            let span = range.upperBound - range.lowerBound
             let start = fraction(day.low) * width
             let end = fraction(day.high) * width
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.white.opacity(0.28))
+                    .fill(palette.track)
                     .frame(height: 4)
                 Capsule()
                     .fill(LinearGradient(
-                        colors: [Color(red: 0.35, green: 0.78, blue: 0.85),
-                                 Color(red: 0.55, green: 0.85, blue: 0.55),
-                                 Color(red: 0.98, green: 0.75, blue: 0.30),
-                                 Color(red: 0.98, green: 0.52, blue: 0.25)],
+                        colors: [Color(red: 0.30, green: 0.72, blue: 0.85),
+                                 Color(red: 0.45, green: 0.82, blue: 0.55),
+                                 Color(red: 0.98, green: 0.72, blue: 0.28)],
                         startPoint: .leading, endPoint: .trailing))
-                    .frame(width: min(max(end - start, 6), max(width - start, 0)), height: 4)
+                    .frame(width: min(max(end - start, 6), max(width - start, 0)),
+                           height: 4)
                     .offset(x: start)
                 if day.isToday, let current {
                     Circle()
-                        .fill(Color.white)
+                        .fill(palette.card)
+                        .overlay(Circle().strokeBorder(palette.cardSecondary,
+                                                       lineWidth: 1))
                         .frame(width: 7, height: 7)
                         .offset(x: min(max(fraction(current) * width - 3.5, 0),
-                                       width - 7))
+                                       max(width - 7, 0)))
                 }
             }
             .frame(height: geometry.size.height, alignment: .center)
-            .opacity(span > 0 ? 1 : 0)
         }
         .frame(height: 12)
     }
@@ -1062,6 +636,88 @@ private struct DailyRow: View {
         let span = range.upperBound - range.lowerBound
         guard span > 0 else { return 0 }
         return CGFloat(min(max((value - range.lowerBound) / span, 0), 1))
+    }
+}
+
+// MARK: - 桌面小尺寸（同风格：城市/大温度/状况/高低/AQI）
+
+struct SmallWidgetView: View {
+    var entry: WeatherWidgetEntry
+    var palette: WidgetPalette
+
+    var body: some View {
+        LeftColumn(entry: entry, palette: palette, tempSize: 44)
+            .padding(.leading, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - 桌面中尺寸（晚霞版式：左当前+AQI，右白卡弧形条+4 逐小时）
+
+struct MediumWidgetView: View {
+    var entry: WeatherWidgetEntry
+    var palette: WidgetPalette
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            LeftColumn(entry: entry, palette: palette)
+                .padding(.leading, 8)
+                .frame(width: 130, alignment: .leading)
+                .layoutPriority(1)
+            RightCard(entry: entry, palette: palette)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - 桌面大尺寸（上：中号版式；下：白卡 5 日行）
+
+struct LargeWidgetView: View {
+    var entry: WeatherWidgetEntry
+    var palette: WidgetPalette
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                LeftColumn(entry: entry, palette: palette, tempSize: 46)
+                    .padding(.leading, 8)
+                    .frame(width: 140, alignment: .leading)
+                    .layoutPriority(1)
+                RightCard(entry: entry, palette: palette)
+            }
+            .frame(height: 148)
+
+            if !entry.daily.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(entry.daily.prefix(5).enumerated()),
+                            id: \.offset) { _, day in
+                        DailyRow(day: day, range: temperatureRange,
+                                 current: entry.temperature, palette: palette)
+                            .frame(maxHeight: .infinity)
+                        if day.label != entry.daily.prefix(5).last?.label {
+                            Divider().overlay(palette.track)
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(palette.card,
+                            in: RoundedRectangle(cornerRadius: 22,
+                                                 style: .continuous))
+                .shadow(color: Color.black.opacity(0.06), radius: 6, y: 2)
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var temperatureRange: ClosedRange<Double> {
+        let lows = entry.daily.prefix(5).compactMap(\.low)
+        let highs = entry.daily.prefix(5).compactMap(\.high)
+        let low = lows.min() ?? 0
+        return low...max(highs.max() ?? low + 1, low + 1)
     }
 }
 
