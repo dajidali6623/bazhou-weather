@@ -98,12 +98,12 @@ struct MinuteRainView: View {
                 .foregroundStyle(AppTheme.accent)
                 .fixedSize(horizontal: false, vertical: true)
 
-            hourlyBars(outlook)
-
+            // 照截图：2 小时分钟降水图在前，逐小时柱在后。
             if let minutely, showsMinutely {
-                Divider().overlay(AppTheme.hairline)
                 minuteSection(minutely)
+                Divider().overlay(AppTheme.hairline)
             }
+            hourlyBars(outlook)
         }
     }
 
@@ -283,7 +283,7 @@ struct MinuteRainView: View {
 
     @ViewBuilder
     private func minuteSection(_ data: MinutePrecipitation) -> some View {
-        Text("分钟级降水 · \(data.headline(kind: kind))")
+        Text("未来 2 小时\(kind) · \(data.headline(kind: kind))")
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(AppTheme.accent)
             .fixedSize(horizontal: false, vertical: true)
